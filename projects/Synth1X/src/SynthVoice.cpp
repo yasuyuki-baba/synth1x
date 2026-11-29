@@ -321,7 +321,8 @@ namespace synth1x
                 const auto& core=*cores[v];
                 int i=0;
                 while(i<numSamples && nativeFm[v][i].depth==0.0f &&
-                      nativeCoarsePitch[v][i]==core.coarse.target)++i;
+                      nativeCoarsePitch[v][i]==core.coarse.target &&
+                      (core.oscillator.stackDial<0.5f || nativeGlidePitch[v][i]==0.0f))++i;
                 if(i==numSamples)
                     fixedSpan[v]=cores[v]->oscillator.renderFixedSpan(oscillatorSamples[v].data(),numSamples,
                         coreTuning[v].first,coreTuning[v].second,params.pulseWidth,params.oscMix,waveTableBankPtr);

@@ -137,13 +137,15 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
 {
     using synth1x::dsp::OscillatorSection;
     auto bank=generatedBank();
-    for(int first:{0,1,2,3})for(int second:{0,1,2,3})
+    for(float stack:{0.f,37.5f})for(int first:{0,1,2,3})for(int second:{0,1,2,3})
     {
+        if(stack>0 && first!=0)continue;
         OscillatorSection block,scalar;
         for(auto* osc:{&block,&scalar})
         {
             osc->prepare({48000,64,2});
             osc->params={first,second};
+            osc->stackDial=stack;
             osc->resetPhase(.93f);
         }
         OscillatorSection::Input input{.firstFrequency=441,.secondFrequency=991,
@@ -152,6 +154,7 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         ASSERT_TRUE(block.renderFixedSpan(samples.data(),samples.size(),441,991,.41f,.73f,&bank));
         for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
         EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+        EXPECT_EQ(block.stackPhases,scalar.stackPhases);
         EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
         input.fmDepth=1048576.25f;
         input.correctFmPhase=true;
