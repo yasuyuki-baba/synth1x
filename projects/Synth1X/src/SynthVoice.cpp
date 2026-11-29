@@ -314,7 +314,7 @@ namespace synth1x
         // pitch or pulse-width envelope reader, so their storage is available.
         auto& oscillatorSamples=nativeModPitch;
         std::array<bool,8> fixedSpan{};
-        if(audioFactor==1 && !ringEnabled && params.subOscGain==0.0f &&
+        if(audioFactor==1 && !ringEnabled &&
            !oscillatorAudio.pitchEnvelope && !oscillatorAudio.pulseEnvelope)
         {
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
@@ -326,7 +326,7 @@ namespace synth1x
                       nativeCoarsePitch[v][i]==core.coarse.target)++i;
                 if(i!=numSamples)continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
-                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.sync=syncEnabled};
+                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled};
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples);
                 fixedSpan[v]=true;
