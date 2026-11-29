@@ -83,7 +83,7 @@ namespace synth1x::dsp {
             // Limit after modulation, before table selection and phase advancement.
             f1=std::min(f1,22000.0f);
             f2=std::min(f2,22000.0f);
-            const bool nativeStack=std::lround(stackDial)>0 && input.bank != nullptr;
+            const bool nativeStack=stackDial>=0.5f && input.bank != nullptr;
             const uint32_t firstStart = osc1.getPhaseFixed27();
             osc1.updatePhaseIncrement(f1);
             osc2.updatePhaseIncrement(f2);
