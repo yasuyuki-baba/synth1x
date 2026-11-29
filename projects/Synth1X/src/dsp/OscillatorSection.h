@@ -126,25 +126,9 @@ namespace synth1x::dsp {
                     return stackTable[WaveTableRead::index(phase)];
                 });
                 const float gain=pulse ? 0.15f : 0.3f;
-                for(int i=0;i<count;++i)
-                {
-                    const float s2=second.at(osc2.getPhaseFixed27());
-                    output[i]=((output[i]*gain)*vol1+s2*mix)*scale;
-                    osc2.advancePhase();
-                }
-                osc1.setPhaseFixed27(osc1.getPhaseFixed27()+osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count));
+                mixFixedSpan(output,count,second,mix,scale,[&](int i,uint32_t) {return output[i]*gain;});
             }
-            else
-            {
-                for(int i=0;i<count;++i)
-                {
-                    const float s1=first.at(osc1.getPhaseFixed27());
-                    const float s2=second.at(osc2.getPhaseFixed27());
-                    output[i]=(s1*vol1+s2*mix)*scale;
-                    osc1.advancePhase();
-                    osc2.advancePhase();
-                }
-            }
+            else mixFixedSpan(output,count,second,mix,scale,[&](int,uint32_t phase) {return first.at(phase);});
             if(input.subGain>0)
                 addFixedSub(output,count,input,f1,stack,stackTable!=nullptr,vol1,scale);
             subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
@@ -164,6 +148,31 @@ namespace synth1x::dsp {
         }
 
     private:
+        template<class First>
+        void mixFixedSpan(float* output,int count,const Oscillator::WaveRead& second,
+                          float mix,float scale,First first)
+        {
+            const uint32_t firstStart=osc1.getPhaseFixed27(),secondStart=osc2.getPhaseFixed27();
+            const uint32_t firstStep=osc1.getPhaseIncFixed27(),secondStep=osc2.getPhaseIncFixed27();
+            if(mix==0.0f)
+            {
+                for(int i=0;i<count;++i)
+                {
+                    const float s1=first(i,firstStart+i*firstStep);
+                    // Preserve the sign of a summed zero at waveform crossings.
+                    output[i]=(s1!=0.0f ? s1 : s1+second.at(secondStart+i*secondStep)*mix)*scale;
+                }
+            }
+            else
+            {
+                const float vol1=1.0f-mix;
+                for(int i=0;i<count;++i)
+                    output[i]=(first(i,firstStart+i*firstStep)*vol1+second.at(secondStart+i*secondStep)*mix)*scale;
+            }
+            osc1.setPhaseFixed27(firstStart+count*firstStep);
+            osc2.setPhaseFixed27(secondStart+count*secondStep);
+        }
+
         static float readFrequency(float base,float pitch,bool modulated)
         {
             return std::min(modulated ? ModulationEnvelope::pitchFrequency(base,pitch) : base,22000.0f);
