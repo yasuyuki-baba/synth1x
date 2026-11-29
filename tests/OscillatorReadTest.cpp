@@ -133,6 +133,34 @@ TEST(OscillatorRead, RingAlwaysUsesProductMixAndSuppressesFmPhaseOffsets)
     }
 }
 
+TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
+{
+    using synth1x::dsp::OscillatorSection;
+    auto bank=generatedBank();
+    for(int first:{0,1,2,3})for(int second:{0,1,2,3})
+    {
+        OscillatorSection block,scalar;
+        for(auto* osc:{&block,&scalar})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={first,second};
+            osc->resetPhase(.93f);
+        }
+        OscillatorSection::Input input{.firstFrequency=441,.secondFrequency=991,
+            .pulseWidth=.41f,.mix=.73f,.bank=&bank};
+        std::array<float,73> samples;
+        ASSERT_TRUE(block.renderFixedSpan(samples.data(),samples.size(),441,991,.41f,.73f,&bank));
+        for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
+        EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+        EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
+        input.fmDepth=1048576.25f;
+        input.correctFmPhase=true;
+        EXPECT_EQ(block.processSample(input),scalar.processSample(input));
+        EXPECT_FALSE(block.renderFixedSpan(samples.data(),samples.size(),441,991,.41f,.73f,&bank));
+        EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+    }
+}
+
 TEST(OscillatorRead, StackPhaseTracksPitchRateAndDetuneEdits)
 {
     using namespace synth1x::dsp;

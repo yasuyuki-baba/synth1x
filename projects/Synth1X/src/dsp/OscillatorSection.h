@@ -65,6 +65,32 @@ namespace synth1x::dsp {
             renderFrame<true>(output,factor,input);
         }
 
+        // The caller supplies constant frequencies and width, with zero FM and
+        // sub level and no sync or ring. A previous FM clock may still be live.
+        bool renderFixedSpan(float* output,int count,float firstHz,float secondHz,
+                             float width,float mix,const WaveTableBank* bank)
+        {
+            if(count<=0 || fmPhase.hasHistory() || params.osc1Wave==4 || params.osc2Wave==4 || stackDial>=0.5f)
+                return false;
+            osc1.updatePhaseIncrement(std::min(firstHz,22000.0f));
+            osc2.updatePhaseIncrement(std::min(secondHz,22000.0f));
+            const float bins=resolvePulseWidth(width,0.0f);
+            const auto first=osc1.prepareRead(params.osc1Wave,width,bank,bins);
+            const auto second=osc2.prepareRead(params.osc2Wave,width,bank,bins);
+            const float vol1=1.0f-mix;
+            const float scale=SubOscillatorStack::normalizer(0.0f,mix);
+            for(int i=0;i<count;++i)
+            {
+                const float s1=first.at(osc1.getPhaseFixed27());
+                const float s2=second.at(osc2.getPhaseFixed27());
+                output[i]=(s1*vol1+s2*mix)*scale;
+                osc1.advancePhase();
+                osc2.advancePhase();
+            }
+            subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
+            return true;
+        }
+
     private:
         template<bool oversampled>
         void renderFrame(float* output,int factor,const Input& input)
