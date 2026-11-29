@@ -313,33 +313,27 @@ namespace synth1x
         std::array<dsp::VoiceControlBuffer,8> oscillatorSamples;
         std::array<bool,8> fixedSpan{};
         if(audioFactor==1 && !syncEnabled && !ringEnabled && params.subOscGain==0.0f &&
-           !oscillatorAudio.pitchReceiver && !oscillatorAudio.pitchEnvelope &&
-           !oscillatorAudio.pulseReceiver && !oscillatorAudio.pulseEnvelope)
+           !oscillatorAudio.pitchEnvelope && !oscillatorAudio.pulseEnvelope)
         {
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
             {
-                const auto& core=*cores[v];
+                auto& core=*cores[v];
+                if(!core.oscillator.supportsFixedSpan(waveTableBankPtr))continue;
                 int i=0;
                 while(i<numSamples && nativeFm[v][i].depth==0.0f &&
-                      nativeCoarsePitch[v][i]==core.coarse.target &&
-                      (core.oscillator.stackDial<0.5f || nativeGlidePitch[v][i]==0.0f))++i;
-                if(i==numSamples)
-                    fixedSpan[v]=cores[v]->oscillator.renderFixedSpan(oscillatorSamples[v].data(),numSamples,
-                        coreTuning[v].first,coreTuning[v].second,params.pulseWidth,params.oscMix,waveTableBankPtr);
+                      nativeCoarsePitch[v][i]==core.coarse.target)++i;
+                if(i!=numSamples)continue;
+                const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
+                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix};
+                dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
+                    nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples);
+                fixedSpan[v]=true;
             }
         }
 
         for (int i = 0; i < numSamples; ++i)
         {
-            float firstPitch=0,secondPitch=0;
-            if(lfoView.available)for(size_t slot=0;slot<2;++slot)
-                if(lfoView.receivers[slot].enabled)
-                {
-                    const auto destination=lfoView.receivers[slot].destination;
-                    const float value=lfoView.values[slot][i];
-                    if(destination==LfoDestination::BothOscillators)firstPitch+=value;
-                    if(destination==LfoDestination::Oscillator2 || destination==LfoDestination::BothOscillators)secondPitch+=value;
-                }
+            const auto pitch=dsp::OscillatorAudioRenderer::pitchAt(lfoView,i);
 
             float combinedL = 0.0f;
             float combinedR = 0.0f;
@@ -367,8 +361,8 @@ namespace synth1x
                 }
                 const dsp::OscillatorAudioInput oscillatorInput {
                     coreFrequency.first,coreFrequency.second,params.pulseWidth,params.oscMix,params.subOscGain,syncEnabled,ringEnabled,
-                    firstPitch+bend,
-                    secondPitch+bend,
+                    pitch[0]+bend,
+                    pitch[1]+bend,
                     nativeGlidePitch[v][i],nativeModPitch[v][i],
                     nativeFm[v][i],
                     0};
