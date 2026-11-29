@@ -133,6 +133,34 @@ TEST(OscillatorRead, RingAlwaysUsesProductMixAndSuppressesFmPhaseOffsets)
     }
 }
 
+TEST(OscillatorRead, StackPhaseTracksPitchRateAndDetuneEdits)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    OscillatorSection section;
+    OscillatorSection::Input input{.firstFrequency=440,.secondFrequency=220,.bank=&bank};
+    std::array<uint32_t,8> expected{};
+    for(float rate:{48000.f,44100.f})
+    {
+        section.prepare({rate,64,2});
+        for(float base:{440.f,880.f})for(float dial:{32.f,64.f})for(float pitch:{0.f,1.25f,1.25f,-.5f})
+        {
+            input.firstFrequency=base;
+            input.firstPitch=pitch;
+            input.pitchReceiver=true;
+            section.stackDial=dial;
+            section.processSample(input);
+            const auto frequencies=OscillatorStack::frequencies(base,dial);
+            for(size_t lane=0;lane<expected.size();++lane)
+            {
+                const float hz=pitch==0 ? frequencies[lane] : ModulationEnvelope::pitchFrequency(frequencies[lane],pitch);
+                expected[lane]+=compatiblePhaseIncrement(hz,rate);
+            }
+            EXPECT_EQ(section.stackPhases,expected);
+        }
+    }
+}
+
 TEST(OscillatorRead, SubTableSelectionFollowsBankBandShapeAndStackEdits)
 {
     using synth1x::dsp::OscillatorSection;

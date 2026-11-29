@@ -126,6 +126,7 @@ namespace synth1x::dsp {
                 if(stackBase != base1 || cachedStackDial != stackDial)
                 {
                     stackFrequencies=OscillatorStack::frequencies(base1,stackDial);
+                    stackIncrementRate=0;
                     stackBase=base1;cachedStackDial=stackDial;
                 }
                 const int shape=params.osc1Wave==1 ? 5 : params.osc1Wave;
@@ -137,13 +138,22 @@ namespace synth1x::dsp {
             // tables and follow the signed advance up to the next host boundary.
             std::array<int64_t,8> laneAdvance;
             if(stackTable)
-                for(size_t lane=0;lane<stackPhases.size();++lane)
+            {
+                if(stackIncrementRate!=sampleRate || stackIncrementPitch!=input.firstPitch)
                 {
-                    const float frequency=input.firstPitch!=0
-                        ? ModulationEnvelope::pitchFrequency(stackFrequencies[lane],input.firstPitch)
-                        : std::min(stackFrequencies[lane],22000.0f);
-                    laneAdvance[lane]=int64_t(compatiblePhaseIncrement(frequency,sampleRate))+static_cast<int32_t>(phaseAdd);
+                    for(size_t lane=0;lane<stackPhases.size();++lane)
+                    {
+                        const float frequency=input.firstPitch!=0
+                            ? ModulationEnvelope::pitchFrequency(stackFrequencies[lane],input.firstPitch)
+                            : std::min(stackFrequencies[lane],22000.0f);
+                        stackIncrements[lane]=compatiblePhaseIncrement(frequency,sampleRate);
+                    }
+                    stackIncrementRate=sampleRate;
+                    stackIncrementPitch=input.firstPitch;
                 }
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                    laneAdvance[lane]=int64_t(stackIncrements[lane])+static_cast<int32_t>(phaseAdd);
+            }
             for(int step=0;step<sampleCount;++step)
             {
                 const auto offset=[&](int64_t delta) {
@@ -223,6 +233,8 @@ namespace synth1x::dsp {
         Oscillator osc1, osc2;
         FmPhaseCorrection fmPhase;
     private:
+        std::array<uint32_t,8> stackIncrements {};
+        float stackIncrementRate {},stackIncrementPitch {};
         struct SubTableRead
         {
             const WaveTableBank* bank {};
