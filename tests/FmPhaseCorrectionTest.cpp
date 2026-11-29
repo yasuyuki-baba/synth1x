@@ -138,6 +138,19 @@ TEST(FmPhaseCorrection, QuarterStepsAccumulateUntilModulationStops)
     }
 }
 
+TEST(FmPhaseCorrection, ZeroDepthRetainsFractionalCarryUntilFmResumes)
+{
+    synth1x::dsp::FmPhaseCorrection correction;
+    constexpr uint32_t increment=400000;
+    auto first=correction.advance(.75f,1,increment,0,true);
+    ASSERT_EQ(first.audibleOffset,0u);
+    auto silent=correction.advance(0,1,increment,increment,true);
+    EXPECT_EQ(silent.referenceAfter,2*increment);
+    auto resumed=correction.advance(.25f,1,increment,2*increment,true);
+    EXPECT_EQ(resumed.audibleOffset,1u);
+    EXPECT_EQ(resumed.referenceOffset,0u);
+}
+
 TEST(FmPhaseCorrection, ControlChangesRetainBothPhaseHistories)
 {
     synth1x::dsp::FmPhaseCorrection correction;uint32_t phase=0;

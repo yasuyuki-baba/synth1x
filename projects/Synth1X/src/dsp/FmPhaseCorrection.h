@@ -17,6 +17,13 @@ namespace synth1x::dsp
         Advance advance(float depth,float source,uint32_t increment,uint32_t phase,bool enabled) noexcept
         {
             constexpr uint32_t mask=0x07ffffffu;
+            // An unmodulated oscillator with aligned clocks has no correction
+            // to carry forward. The next FM sample can initialize from its phase.
+            if(depth==0.0f && (!ready || phase!=lastPhase || (phaseCarry==0.0 && reference==phase)))
+            {
+                ready=false;
+                return {0,0,phase,(phase+increment)&mask};
+            }
             // Only the compatible Sync/noise reference retains the float product.
             const int32_t native=static_cast<int32_t>(static_cast<float>(depth)*static_cast<float>(source));
             if(!enabled)
