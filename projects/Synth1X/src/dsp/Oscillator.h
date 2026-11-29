@@ -63,6 +63,9 @@ namespace synth1x::dsp {
                 const float origin=readTable(table,phase);
                 if(!pulseOffset)return origin;
                 const float first=.5f*(origin-readTable(table,phase+pulseOffset));
+                // An integral pulse width selects the first endpoint. Keep the
+                // original zero calculation to preserve its floating-point sign.
+                if(pulseFraction==0.0f && first!=0.0f)return first;
                 const float second=.5f*(origin-readTable(table,phase+pulseOffset+(1u<<16)));
                 return interpolate(first,second,pulseFraction);
             }
