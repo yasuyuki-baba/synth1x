@@ -33,6 +33,12 @@ namespace synth1x
         int   type     { 0 };     // p82
         float spread   { 0.5f };  // p83
         float tone     { 0.5f };  // p98
+
+        bool operator==(const DelaySettings& other) const noexcept
+        {
+            return enable == other.enable && time == other.time && feedback == other.feedback
+                && level == other.level && type == other.type && spread == other.spread && tone == other.tone;
+        }
     };
 
     /**
@@ -47,6 +53,12 @@ namespace synth1x
         float rate { 0.5f };
         float feedback { 0.2f };
         float level { 0.5f };
+
+        bool operator==(const ChorusSettings& other) const noexcept
+        {
+            return enabled == other.enabled && type == other.type && time == other.time && depth == other.depth
+                && rate == other.rate && feedback == other.feedback && level == other.level;
+        }
     };
 
     /**
