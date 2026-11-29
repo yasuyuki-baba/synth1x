@@ -59,6 +59,10 @@ namespace synth1x::dsp {
             uint32_t pulseOffset {};
             float pulseFraction {};
 
+            PulseWidthRead::Coordinate widthCoordinate() const noexcept {
+                return {pulseOffset/WaveTableRead::phaseStep,pulseFraction};
+            }
+
             float at(uint32_t phase) const noexcept {
                 if(!table)return held;
                 const float origin=WaveTableRead::linear(table,phase);
@@ -94,10 +98,9 @@ namespace synth1x::dsp {
             }
             if(cachedPulse)
             {
-                const float bins=std::clamp(nativePulseWidthBins>=0 ? nativePulseWidthBins
-                    : ModulationEnvelope::pulseWidthForDial(fractionalDial(pulseWidth),0.0f),10.0f,2037.0f);
-                const auto low=static_cast<uint32_t>(bins);
-                return {cachedTable,0.0f,low<<16,bins-low};
+                const auto width=PulseWidthRead::prepare(nativePulseWidthBins>=0 ? nativePulseWidthBins
+                    : ModulationEnvelope::pulseWidthForDial(fractionalDial(pulseWidth),0.0f));
+                return {cachedTable,0.0f,width.low*WaveTableRead::phaseStep,width.fraction};
             }
             return {cachedTable};
         }

@@ -39,7 +39,7 @@ namespace synth1x::dsp
         // The staged FM and coarse receivers have been checked for the span.
         static void renderFixedRuns(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             OscillatorAudioInput input,const ReceiverLfoView& lfos,const VoiceControlBuffer& glide,
-            int bend,const WaveTableBank* bank,float* output,int count)
+            int bend,const WaveTableBank* bank,float* output,int count,const FmControl* coupledFm=nullptr)
         {
             std::array<const float*,3> varying;
             int signals=0;
@@ -67,7 +67,9 @@ namespace synth1x::dsp
                 input.firstPitch=pitch[0]+bend;
                 input.secondPitch=pitch[1]+bend;
                 input.glidePitch=glide[begin];
-                oscillator.renderFixedSpan(output+begin,end-begin,sectionInput(oscillator,config,input,lfos,begin,bank));
+                const auto frame=sectionInput(oscillator,config,input,lfos,begin,bank);
+                if(coupledFm)oscillator.renderCoupledRun(output+begin,end-begin,frame,coupledFm+begin);
+                else oscillator.renderFixedSpan(output+begin,end-begin,frame);
                 begin=end;
             }
         }

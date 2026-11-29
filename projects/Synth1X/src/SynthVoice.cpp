@@ -314,21 +314,23 @@ namespace synth1x
         // pitch or pulse-width envelope reader, so their storage is available.
         auto& oscillatorSamples=nativeModPitch;
         std::array<bool,8> fixedSpan{};
-        if(audioFactor==1 && !ringEnabled &&
+        if(audioFactor==1 &&
            !oscillatorAudio.pitchEnvelope && !oscillatorAudio.pulseEnvelope)
         {
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
             {
                 auto& core=*cores[v];
-                if(!core.oscillator.supportsFixedSpan(waveTableBankPtr,syncEnabled))continue;
+                const bool tonal=core.oscillator.params.osc1Wave!=4 && core.oscillator.params.osc2Wave!=4;
+                bool coupled=ringEnabled || !core.oscillator.supportsFixedSpan(waveTableBankPtr,syncEnabled);
                 int i=0;
-                while(i<numSamples && nativeFm[v][i].depth==0.0f &&
-                      nativeCoarsePitch[v][i]==core.coarse.target)++i;
-                if(i!=numSamples)continue;
+                for(;i<numSamples && nativeCoarsePitch[v][i]==core.coarse.target;++i)
+                    coupled|=nativeFm[v][i].depth!=0.0f;
+                if(i!=numSamples || (coupled && !tonal))continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
-                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled};
+                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
-                    nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples);
+                    nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
+                    coupled ? nativeFm[v].data() : nullptr);
                 fixedSpan[v]=true;
             }
         }
