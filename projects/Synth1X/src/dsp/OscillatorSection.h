@@ -70,7 +70,9 @@ namespace synth1x::dsp {
         bool renderFixedSpan(float* output,int count,float firstHz,float secondHz,
                              float width,float mix,const WaveTableBank* bank)
         {
-            if(count<=0 || fmPhase.hasHistory() || params.osc1Wave==4 || params.osc2Wave==4 || stackDial>=0.5f)
+            const bool stack=stackDial>=0.5f && bank;
+            if(count<=0 || fmPhase.hasHistory() || params.osc1Wave==4 || params.osc2Wave==4 ||
+               (stack && params.osc1Wave!=0))
                 return false;
             osc1.updatePhaseIncrement(std::min(firstHz,22000.0f));
             osc2.updatePhaseIncrement(std::min(secondHz,22000.0f));
@@ -79,19 +81,84 @@ namespace synth1x::dsp {
             const auto second=osc2.prepareRead(params.osc2Wave,width,bank,bins);
             const float vol1=1.0f-mix;
             const float scale=SubOscillatorStack::normalizer(0.0f,mix);
-            for(int i=0;i<count;++i)
+            if(stack)updateStackFrequencies(firstHz);
+            if(stack && first.table)
             {
-                const float s1=first.at(osc1.getPhaseFixed27());
-                const float s2=second.at(osc2.getPhaseFixed27());
-                output[i]=(s1*vol1+s2*mix)*scale;
-                osc1.advancePhase();
-                osc2.advancePhase();
+                updateStackIncrements(0.0f);
+                renderSawStack(output,count,first.table);
+                for(int i=0;i<count;++i)
+                {
+                    const float s2=second.at(osc2.getPhaseFixed27());
+                    output[i]=((output[i]*0.3f)*vol1+s2*mix)*scale;
+                    osc2.advancePhase();
+                }
+                osc1.setPhaseFixed27(osc1.getPhaseFixed27()+osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count));
+            }
+            else
+            {
+                for(int i=0;i<count;++i)
+                {
+                    const float s1=first.at(osc1.getPhaseFixed27());
+                    const float s2=second.at(osc2.getPhaseFixed27());
+                    output[i]=(s1*vol1+s2*mix)*scale;
+                    osc1.advancePhase();
+                    osc2.advancePhase();
+                }
             }
             subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
             return true;
         }
 
     private:
+        void updateStackFrequencies(float base)
+        {
+            if(stackBase != base || cachedStackDial != stackDial)
+            {
+                stackFrequencies=OscillatorStack::frequencies(base,stackDial);
+                stackIncrementRate=0;
+                stackBase=base;cachedStackDial=stackDial;
+            }
+        }
+
+        void updateStackIncrements(float pitch)
+        {
+            if(stackIncrementRate!=sampleRate || stackIncrementPitch!=pitch)
+            {
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                {
+                    const float frequency=pitch!=0
+                        ? ModulationEnvelope::pitchFrequency(stackFrequencies[lane],pitch)
+                        : std::min(stackFrequencies[lane],22000.0f);
+                    stackIncrements[lane]=compatiblePhaseIncrement(frequency,sampleRate);
+                }
+                stackIncrementRate=sampleRate;
+                stackIncrementPitch=pitch;
+            }
+        }
+
+        void renderSawStack(float* output,int count,const float* table)
+        {
+            uint32_t main=osc1.getPhaseFixed27();
+            uint32_t phase=stackPhases[0];
+            for(int i=0;i<count;++i)
+            {
+                output[i]=table[WaveTableRead::index(phase)]+table[WaveTableRead::index(main)];
+                phase+=stackIncrements[0];
+                main+=osc1.getPhaseIncFixed27();
+            }
+            stackPhases[0]=phase;
+            for(size_t lane=1;lane<stackPhases.size();++lane)
+            {
+                phase=stackPhases[lane];
+                for(int i=0;i<count;++i)
+                {
+                    output[i]+=table[WaveTableRead::index(phase)];
+                    phase+=stackIncrements[lane];
+                }
+                stackPhases[lane]=phase;
+            }
+        }
+
         template<bool oversampled>
         void renderFrame(float* output,int factor,const Input& input)
         {
@@ -149,12 +216,7 @@ namespace synth1x::dsp {
             const float* stackTable=nullptr;
             if(nativeStack)
             {
-                if(stackBase != base1 || cachedStackDial != stackDial)
-                {
-                    stackFrequencies=OscillatorStack::frequencies(base1,stackDial);
-                    stackIncrementRate=0;
-                    stackBase=base1;cachedStackDial=stackDial;
-                }
+                updateStackFrequencies(base1);
                 const int shape=params.osc1Wave==1 ? 5 : params.osc1Wave;
                 stackTable=(shape==0 || shape==2 || shape==5)
                     ? input.bank->getNativeTableFor(shape,f1).first : input.bank->getTableFor(shape,f1).first;
@@ -165,18 +227,7 @@ namespace synth1x::dsp {
             std::array<int64_t,8> laneAdvance;
             if(stackTable)
             {
-                if(stackIncrementRate!=sampleRate || stackIncrementPitch!=input.firstPitch)
-                {
-                    for(size_t lane=0;lane<stackPhases.size();++lane)
-                    {
-                        const float frequency=input.firstPitch!=0
-                            ? ModulationEnvelope::pitchFrequency(stackFrequencies[lane],input.firstPitch)
-                            : std::min(stackFrequencies[lane],22000.0f);
-                        stackIncrements[lane]=compatiblePhaseIncrement(frequency,sampleRate);
-                    }
-                    stackIncrementRate=sampleRate;
-                    stackIncrementPitch=input.firstPitch;
-                }
+                updateStackIncrements(input.firstPitch);
                 for(size_t lane=0;lane<stackPhases.size();++lane)
                     laneAdvance[lane]=int64_t(stackIncrements[lane])+static_cast<int32_t>(phaseAdd);
             }
