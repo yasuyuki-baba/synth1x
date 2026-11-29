@@ -310,21 +310,23 @@ namespace synth1x
         const bool syncEnabled = params.osc2Sync > 0.0f;
         const bool ringEnabled = params.ringMod > 0.0f;
 
-        std::array<dsp::VoiceControlBuffer,8> oscillatorSamples;
+        // FM has consumed this envelope. Prepared cores have no remaining
+        // pitch or pulse-width envelope reader, so their storage is available.
+        auto& oscillatorSamples=nativeModPitch;
         std::array<bool,8> fixedSpan{};
-        if(audioFactor==1 && !syncEnabled && !ringEnabled && params.subOscGain==0.0f &&
+        if(audioFactor==1 && !ringEnabled && params.subOscGain==0.0f &&
            !oscillatorAudio.pitchEnvelope && !oscillatorAudio.pulseEnvelope)
         {
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
             {
                 auto& core=*cores[v];
-                if(!core.oscillator.supportsFixedSpan(waveTableBankPtr))continue;
+                if(!core.oscillator.supportsFixedSpan(waveTableBankPtr,syncEnabled))continue;
                 int i=0;
                 while(i<numSamples && nativeFm[v][i].depth==0.0f &&
                       nativeCoarsePitch[v][i]==core.coarse.target)++i;
                 if(i!=numSamples)continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
-                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix};
+                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.sync=syncEnabled};
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples);
                 fixedSpan[v]=true;
