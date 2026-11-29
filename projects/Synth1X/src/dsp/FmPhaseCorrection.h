@@ -14,6 +14,7 @@ namespace synth1x::dsp
             uint32_t audibleOffset {},referenceOffset {},referenceBefore {},referenceAfter {};
         };
         void reset() noexcept { ready=false; }
+        bool hasHistory() const noexcept { return ready; }
         Advance advance(float depth,float source,uint32_t increment,uint32_t phase,bool enabled) noexcept
         {
             constexpr uint32_t mask=0x07ffffffu;

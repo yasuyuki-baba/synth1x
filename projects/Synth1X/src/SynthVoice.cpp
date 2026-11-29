@@ -310,6 +310,24 @@ namespace synth1x
         const bool syncEnabled = params.osc2Sync > 0.0f;
         const bool ringEnabled = params.ringMod > 0.0f;
 
+        std::array<dsp::VoiceControlBuffer,8> oscillatorSamples;
+        std::array<bool,8> fixedSpan{};
+        if(audioFactor==1 && !syncEnabled && !ringEnabled && params.subOscGain==0.0f &&
+           !oscillatorAudio.pitchReceiver && !oscillatorAudio.pitchEnvelope &&
+           !oscillatorAudio.pulseReceiver && !oscillatorAudio.pulseEnvelope)
+        {
+            for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
+            {
+                const auto& core=*cores[v];
+                int i=0;
+                while(i<numSamples && nativeFm[v][i].depth==0.0f &&
+                      nativeCoarsePitch[v][i]==core.coarse.target)++i;
+                if(i==numSamples)
+                    fixedSpan[v]=cores[v]->oscillator.renderFixedSpan(oscillatorSamples[v].data(),numSamples,
+                        coreTuning[v].first,coreTuning[v].second,params.pulseWidth,params.oscMix,waveTableBankPtr);
+            }
+        }
+
         for (int i = 0; i < numSamples; ++i)
         {
             float firstPitch=0,secondPitch=0;
@@ -356,7 +374,7 @@ namespace synth1x
                 float vEnveloped;
                 if(audioFactor==1)
                 {
-                    const float oscSignal=dsp::OscillatorAudioRenderer::process(cores[v]->oscillator,
+                    const float oscSignal=fixedSpan[v] ? oscillatorSamples[v][i] : dsp::OscillatorAudioRenderer::process(cores[v]->oscillator,
                         oscillatorAudio,oscillatorInput,lfoView,i,waveTableBankPtr);
 
                     const float vFiltered=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
