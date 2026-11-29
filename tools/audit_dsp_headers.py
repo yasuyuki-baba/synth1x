@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT_HEADERS = (
-    'HistoryQueue.h', 'Oscillator.h', 'OscillatorSection.h', 'LfoBlock.h',
+    'HistoryQueue.h', 'WaveTableRead.h', 'Oscillator.h', 'OscillatorSection.h', 'LfoBlock.h',
     'StereoBalance.h', 'FractionalDial.h', 'ModulationSettings.h', 'OscillatorControlRenderer.h',
     'FilterControlRenderer.h', 'AmplitudeBlockRenderer.h', 'OscillatorAudioRenderer.h',
     'FilterAudioRenderer.h', 'VoiceTuning.h', 'VoiceLifecycle.h',
@@ -19,7 +19,7 @@ COMPONENT_HEADERS = (
     'LfoHistoryEvent.h', 'EffectSettings.h', 'PitchBendSmoother.h', 'OscillatorCoarsePitch.h', 'FmPhaseCorrection.h', 'PulseWidthRead.h',
 )
 STANDARD_HEADERS = (
-    'HistoryQueue.h', 'Oscillator.h', 'OscillatorSection.h', 'LfoBlock.h',
+    'HistoryQueue.h', 'WaveTableRead.h', 'Oscillator.h', 'OscillatorSection.h', 'LfoBlock.h',
     'StereoBalance.h', 'FractionalDial.h', 'ModulationSettings.h', 'OscillatorControlRenderer.h', 'FilterControlRenderer.h',
     'AmplitudeBlockRenderer.h', 'VoiceTuning.h', 'VoiceLifecycle.h', 'VoiceCorePolicy.h',
     'VoiceEnvelopeConfigurator.h', 'SharedModulationSettings.h',

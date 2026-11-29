@@ -3,6 +3,7 @@
 | Component | Input boundary | Mutable state owner |
 | --- | --- | --- |
 | OscillatorAudioRenderer | Oscillator settings, frequencies, control words and read-only LFO view | Caller-owned OscillatorSection |
+| WaveTableRead | Selected table and fixed-point read phase | Stateless |
 | PulseWidthRead | Real pulse-offset coordinate and caller-provided sample lookup | Stateless |
 | FmPhaseCorrection | Applied FM depth/source, phase increment and native correction enable | Caller-owned OscillatorSection |
 | FilterAudioRenderer | Filter mode/resonance/saturation, signal and resolved real cutoff index | Caller-owned Filter |
@@ -22,6 +23,12 @@ See [audio rendering](../contracts/audio-rendering.md). Public checks in
 [FilterBehaviorTest.cpp](../../tests/FilterBehaviorTest.cpp) use generated signals
 for oscillator pitch, envelope lifecycle and filter properties. They do not
 establish every receiver history or original-engine sample identity.
+
+OSC1 and OSC2 use the same Oscillator class. Both and the sub oscillator use
+WaveTableRead for cyclic indexing and linear interpolation. The sub scales the
+fraction after multiplying the sample delta to preserve its rounding order.
+Stack lanes use the same index with discrete sample reads. The section advances
+the sub phase with OSC1, retaining the extra octave bit even while muted.
 
 OscillatorSection owns the common native FM phase correction and the compatible
 local phase used by Sync/slave/noise resets. Keep that reference distinct from the

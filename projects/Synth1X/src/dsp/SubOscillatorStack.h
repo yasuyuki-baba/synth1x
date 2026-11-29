@@ -1,4 +1,5 @@
 #pragma once
+#include "WaveTableRead.h"
 #include <algorithm>
 #include <cstdint>
 
@@ -20,9 +21,9 @@ namespace synth1x::dsp
             return 1.0f/denominator(level,mix);
         }
         // Kernels share OSC1's full accumulator. Bit 27 is significant below.
-        static uint32_t tableIndex(uint32_t phase,bool down) noexcept
+        static uint32_t readPhase(uint32_t phase,bool down) noexcept
         {
-            return (phase>>(down ? 17 : 16))&2047u;
+            return down ? phase >> 1 : phase;
         }
     };
 }
