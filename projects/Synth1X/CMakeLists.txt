@@ -89,6 +89,14 @@ foreach(format IN LISTS synth1x_iplug_formats)
     endif()
 endforeach()
 
+if(APPLE AND "AU" IN_LIST synth1x_iplug_formats)
+    # Keep the SDK checkout intact while owning the AU view lifetime boundary.
+    include("${IPLUG2_DIR}/Scripts/cmake/AUv2.cmake")
+    get_target_property(synth1x_au_sources iPlug2::AUv2 INTERFACE_SOURCES)
+    list(REMOVE_ITEM synth1x_au_sources "${IPLUG2_DIR}/IPlug/AUv2/IPlugAU_view_factory.mm")
+    set_property(TARGET iPlug2::AUv2 PROPERTY INTERFACE_SOURCES "${synth1x_au_sources}")
+endif()
+
 iplug_add_plugin(Synth1X
     SOURCES Synth1X.cpp ${synth1x_editor_sources} Synth1X.h config.h
     FORMATS ${synth1x_iplug_formats}
@@ -96,6 +104,10 @@ iplug_add_plugin(Synth1X
     DEFINES _USE_MATH_DEFINES
     LINK Synth1XCore Synth1XEditorFonts
 )
+
+if(TARGET Synth1X-au)
+    target_sources(Synth1X-au PRIVATE editor/EditorAuViewFactory.mm)
+endif()
 
 if(TARGET Synth1X-vst3)
     target_sources(Synth1X-vst3 PRIVATE Synth1XVst3.cpp)
