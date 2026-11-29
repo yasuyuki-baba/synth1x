@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "dsp/OscillatorAudioRenderer.h"
 #include "dsp/AudioOversampler.h"
+#include <bit>
 #include <cmath>
 
 namespace {
@@ -169,6 +170,41 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         EXPECT_EQ(block.processSample(input),scalar.processSample(input));
         EXPECT_FALSE(block.supportsFixedSpan(&bank));
         EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+    }
+}
+
+TEST(OscillatorRead, MutedTonalOscillatorKeepsSignedZeroAndPhaseThroughUnmute)
+{
+    using synth1x::dsp::OscillatorSection;
+    auto bank=generatedBank();
+    synth1x::ShapeTables first;
+    first.infos.push_back({0,2048,100000});
+    first.data.assign(2048,-1.f);
+    first.data[0]=-0.f;
+    bank.setShapeTables(0,std::move(first));
+    for(float stack:{0.f,37.5f})for(uint32_t slave:{0u,0x06000000u})
+    {
+        OscillatorSection run,scalar;
+        for(auto* osc:{&run,&scalar})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={0,1};
+            osc->stackDial=stack;
+            osc->osc2.setPhaseFixed27(slave);
+        }
+        OscillatorSection::Input input{.firstFrequency=441,.secondFrequency=997,
+            .bank=&bank,.pulseWidthBins=333.75f};
+        std::array<float,73> samples;
+        for(float mix:{0.f,.5f,-0.f,1.f})
+        {
+            input.mix=mix;
+            run.renderFixedSpan(samples.data(),samples.size(),input);
+            for(float sample:samples)
+                EXPECT_EQ(std::bit_cast<uint32_t>(sample),std::bit_cast<uint32_t>(scalar.processSample(input)));
+            EXPECT_EQ(run.readPhaseWords(),scalar.readPhaseWords());
+            EXPECT_EQ(run.stackPhases,scalar.stackPhases);
+            EXPECT_EQ(run.subSharedPhase,scalar.subSharedPhase);
+        }
     }
 }
 
