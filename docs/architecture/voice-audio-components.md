@@ -31,8 +31,9 @@ Stack lanes use the same index with discrete sample reads. At 1x a dry voice
 can render independent oscillator spans before the filter. OscillatorAudioRenderer
 splits spans at changes in the pitch, glide or pulse-width signals. The section
 prepares the table reads once per run. Non-pulse Stack lanes can accumulate
-across the run in their original lane order. Active FM history, sync, ring,
-noise and sub rendering use the frame renderer. The section advances
+across the run in their original lane order. A non-Stack OSC2 noise slave
+draws once per frame and synchronizes on the same master wraps. Active FM
+history, tonal sync, ring and sub rendering use the frame renderer. The section advances
 the sub phase with OSC1, retaining the extra octave bit even while muted.
 
 OscillatorSection owns the common native FM phase correction and the compatible

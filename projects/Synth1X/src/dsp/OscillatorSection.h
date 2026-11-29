@@ -66,11 +66,12 @@ namespace synth1x::dsp {
         }
 
         // The caller supplies constant frequencies and width, with zero FM and
-        // sub level and no sync or ring. A previous FM clock may still be live.
-        bool supportsFixedSpan(const WaveTableBank* bank) const noexcept
+        // sub level and no ring. Only the noise slave handles sync in this path.
+        bool supportsFixedSpan(const WaveTableBank* bank,bool sync=false) const noexcept
         {
             const bool stack=stackDial>=0.5f && bank;
-            return !fmPhase.hasHistory() && params.osc1Wave!=4 && params.osc2Wave!=4 &&
+            return !fmPhase.hasHistory() && params.osc1Wave!=4 && (!sync || params.osc2Wave==4) &&
+                   (!stack || params.osc2Wave!=4) &&
                    (!stack || params.osc1Wave==0 || params.osc1Wave==2 || params.osc1Wave==3);
         }
 
@@ -82,9 +83,22 @@ namespace synth1x::dsp {
             osc1.updatePhaseIncrement(f1);
             osc2.updatePhaseIncrement(f2);
             const auto first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
-            const auto second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
             const float mix=input.mix,vol1=1.0f-mix;
             const float scale=SubOscillatorStack::normalizer(0.0f,mix);
+            if(params.osc2Wave==4)
+            {
+                for(int i=0;i<count;++i)
+                {
+                    const uint32_t master=osc1.getPhaseFixed27();
+                    const float s2=osc2.readSample(4,input.pulseWidth,0,input.bank)*.65f;
+                    output[i]=(first.at(master)*vol1+s2*mix)*scale;
+                    osc1.advancePhase();
+                    if(input.sync)osc2.synchronizeNoise(master,osc1.getPhaseFixed27());
+                }
+                subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
+                return;
+            }
+            const auto second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
             const float* stackTable=nullptr;
             if(stack)
             {

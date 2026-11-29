@@ -166,6 +166,33 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
     }
 }
 
+TEST(OscillatorRead, FixedNoiseSpansKeepDrawAndSyncHistory)
+{
+    using namespace synth1x::dsp;
+    auto bank=generatedBank();
+    OscillatorSection block,scalar;
+    for(auto* osc:{&block,&scalar})
+    {
+        osc->prepare({48000,64,2});
+        osc->params={1,4};
+        osc->resetPhase(.98f);
+    }
+    OscillatorSection::Input input{.firstFrequency=3501,.secondFrequency=990,.pulseWidth=.31f,
+        .mix=.73f,.bank=&bank,.pulseWidthBins=333.25f};
+    for(bool sync:{false,true,true,false})
+    {
+        input.sync=sync;
+        ASSERT_TRUE(block.supportsFixedSpan(&bank,sync));
+        std::array<float,127> samples;
+        block.renderFixedSpan(samples.data(),samples.size(),input);
+        for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
+        EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+        EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
+    }
+    block.params.osc2Wave=1;
+    EXPECT_FALSE(block.supportsFixedSpan(&bank,true));
+}
+
 TEST(OscillatorRead, FixedRunsSplitAtPitchWidthAndGlideChanges)
 {
     using namespace synth1x::dsp;
