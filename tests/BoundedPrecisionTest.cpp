@@ -748,6 +748,26 @@ TEST(BoundedPrecision, PitchModulationUsesFloatFrequencyWords)
     EXPECT_EQ(ModulationEnvelope::pitchFrequency(22000,128),22000);
 }
 
+TEST(BoundedPrecision, PitchReceiverMatchesOctaveScalingAcrossItsFullRange)
+{
+    using namespace synth1x::dsp;
+    for(float frequency:{55.0f,440.0f,21999.0f})
+    {
+        const auto knot=[&](int value) {
+            const float ratio=pitchRatioWords[value%128+128]*std::ldexp(1.0f,value/128);
+            return std::min(frequency*ratio,22000.0f);
+        };
+        for(int step=-1280;step<=1280;++step)
+        {
+            const float first=knot(step);
+            ASSERT_EQ(ModulationEnvelope::pitchFrequency(frequency,static_cast<float>(step)),first);
+            if(step<1280)
+                ASSERT_EQ(ModulationEnvelope::pitchFrequency(frequency,step+.25f),
+                    first+(knot(step+1)-first)*.25f);
+        }
+    }
+}
+
 TEST(BoundedPrecision, DurationUsesFloatProductBeforeIntegerFrameConversion)
 {
     using synth1x::dsp::ReleaseRamp;
