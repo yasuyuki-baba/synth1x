@@ -67,25 +67,36 @@ namespace synth1x::dsp {
 
         // The caller supplies constant frequencies and width, with zero FM and
         // sub level and no sync or ring. A previous FM clock may still be live.
-        bool renderFixedSpan(float* output,int count,float firstHz,float secondHz,
-                             float width,float mix,const WaveTableBank* bank)
+        bool supportsFixedSpan(const WaveTableBank* bank) const noexcept
         {
             const bool stack=stackDial>=0.5f && bank;
-            if(count<=0 || fmPhase.hasHistory() || params.osc1Wave==4 || params.osc2Wave==4 ||
-               (stack && params.osc1Wave!=0))
-                return false;
-            osc1.updatePhaseIncrement(std::min(firstHz,22000.0f));
-            osc2.updatePhaseIncrement(std::min(secondHz,22000.0f));
-            const float bins=resolvePulseWidth(width,0.0f);
-            const auto first=osc1.prepareRead(params.osc1Wave,width,bank,bins);
-            const auto second=osc2.prepareRead(params.osc2Wave,width,bank,bins);
-            const float vol1=1.0f-mix;
+            return !fmPhase.hasHistory() && params.osc1Wave!=4 && params.osc2Wave!=4 &&
+                   (!stack || params.osc1Wave==0 || params.osc1Wave==2 || params.osc1Wave==3);
+        }
+
+        void renderFixedSpan(float* output,int count,const Input& input)
+        {
+            const bool stack=stackDial>=0.5f && input.bank;
+            const float f1=readFrequency(input.firstFrequency,input.firstPitch,input.pitchReceiver);
+            const float f2=readFrequency(input.secondFrequency,input.secondPitch,input.pitchReceiver);
+            osc1.updatePhaseIncrement(f1);
+            osc2.updatePhaseIncrement(f2);
+            const auto first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
+            const auto second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
+            const float mix=input.mix,vol1=1.0f-mix;
             const float scale=SubOscillatorStack::normalizer(0.0f,mix);
-            if(stack)updateStackFrequencies(firstHz);
-            if(stack && first.table)
+            const float* stackTable=nullptr;
+            if(stack)
             {
-                updateStackIncrements(0.0f);
-                renderSawStack(output,count,first.table);
+                updateStackFrequencies(input.firstFrequency);
+                // Sine Stack uses the requested frequency. The scalar sine can
+                // select a different band at the quantized increment's frequency.
+                stackTable=params.osc1Wave==3 ? input.bank->getTableFor(3,f1).first : first.table;
+            }
+            if(stackTable)
+            {
+                updateStackIncrements(input.firstPitch);
+                renderStackLanes(output,count,stackTable);
                 for(int i=0;i<count;++i)
                 {
                     const float s2=second.at(osc2.getPhaseFixed27());
@@ -106,10 +117,14 @@ namespace synth1x::dsp {
                 }
             }
             subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
-            return true;
         }
 
     private:
+        static float readFrequency(float base,float pitch,bool modulated)
+        {
+            return std::min(modulated ? ModulationEnvelope::pitchFrequency(base,pitch) : base,22000.0f);
+        }
+
         void updateStackFrequencies(float base)
         {
             if(stackBase != base || cachedStackDial != stackDial)
@@ -136,7 +151,7 @@ namespace synth1x::dsp {
             }
         }
 
-        void renderSawStack(float* output,int count,const float* table)
+        void renderStackLanes(float* output,int count,const float* table)
         {
             uint32_t main=osc1.getPhaseFixed27();
             uint32_t phase=stackPhases[0];
@@ -163,20 +178,11 @@ namespace synth1x::dsp {
         void renderFrame(float* output,int factor,const Input& input)
         {
             const int sampleCount=oversampled ? factor : 1;
-            float f1=input.firstFrequency;
-            float f2=input.secondFrequency;
-            const float base1=f1;
+            const float base1=input.firstFrequency;
+            const float f1=readFrequency(base1,input.firstPitch,input.pitchReceiver);
+            const float f2=readFrequency(input.secondFrequency,input.secondPitch,input.pitchReceiver);
             const float pulseBins=input.pulseWidthBins>=0 ? input.pulseWidthBins
                 : resolvePulseWidth(input.pulseWidth,0.0f);
-            if(input.pitchReceiver)
-            {
-                f1=ModulationEnvelope::pitchFrequency(f1,input.firstPitch);
-                f2=ModulationEnvelope::pitchFrequency(f2,input.secondPitch);
-            }
-            // The fixed VCO ceiling also applies without an active pitch receiver.
-            // Limit after modulation, before table selection and phase advancement.
-            f1=std::min(f1,22000.0f);
-            f2=std::min(f2,22000.0f);
             const bool nativeStack=stackDial>=0.5f && input.bank != nullptr;
             const uint32_t firstStart = osc1.getPhaseFixed27();
             osc1.updatePhaseIncrement(f1);

@@ -139,7 +139,7 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
     auto bank=generatedBank();
     for(float stack:{0.f,37.5f})for(int first:{0,1,2,3})for(int second:{0,1,2,3})
     {
-        if(stack>0 && first!=0)continue;
+        if(stack>0 && first==1)continue;
         OscillatorSection block,scalar;
         for(auto* osc:{&block,&scalar})
         {
@@ -151,7 +151,9 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         OscillatorSection::Input input{.firstFrequency=441,.secondFrequency=991,
             .pulseWidth=.41f,.mix=.73f,.bank=&bank};
         std::array<float,73> samples;
-        ASSERT_TRUE(block.renderFixedSpan(samples.data(),samples.size(),441,991,.41f,.73f,&bank));
+        ASSERT_TRUE(block.supportsFixedSpan(&bank));
+        input.pulseWidthBins=block.resolvePulseWidth(.41f,0.0f);
+        block.renderFixedSpan(samples.data(),samples.size(),input);
         for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
         EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
         EXPECT_EQ(block.stackPhases,scalar.stackPhases);
@@ -159,8 +161,52 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         input.fmDepth=1048576.25f;
         input.correctFmPhase=true;
         EXPECT_EQ(block.processSample(input),scalar.processSample(input));
-        EXPECT_FALSE(block.renderFixedSpan(samples.data(),samples.size(),441,991,.41f,.73f,&bank));
+        EXPECT_FALSE(block.supportsFixedSpan(&bank));
         EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+    }
+}
+
+TEST(OscillatorRead, FixedRunsSplitAtPitchWidthAndGlideChanges)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    constexpr int count=73;
+    VoiceControlBuffer pitch{},width{},glide{};
+    for(int i=0;i<count;++i)
+    {
+        pitch[i]=i<19 ? 1.25f : -3.5f;
+        width[i]=i%7==0 ? 2.5f : 7.75f;
+        glide[i]=i<51 ? .5f : 1.75f;
+    }
+    ReceiverLfoView lfos;
+    lfos.available=true;
+    lfos.receivers={{{true,synth1x::LfoDestination::BothOscillators},{true,synth1x::LfoDestination::PulseWidth}}};
+    lfos.values={pitch.data(),width.data()};
+    const OscillatorAudioSettings config{.secondTracksKeyboard=true,.pitchReceiver=true,
+        .pulseReceiver=true,.pulseWidth=.41f};
+    for(float dial:{0.f,37.5f})
+    {
+        OscillatorSection block,scalar;
+        for(auto* osc:{&block,&scalar})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,1};
+            osc->stackDial=dial;
+            osc->resetPhase(.93f);
+        }
+        OscillatorAudioInput input{.firstFrequency=523.25f,.secondFrequency=991,
+            .pulseWidth=.41f,.mix=.73f};
+        std::array<float,count> output;
+        OscillatorAudioRenderer::renderFixedRuns(block,config,input,lfos,glide,2,&bank,output.data(),count);
+        for(int i=0;i<count;++i)
+        {
+            input.firstPitch=input.secondPitch=pitch[i]+2;
+            input.glidePitch=glide[i];
+            EXPECT_EQ(output[i],OscillatorAudioRenderer::process(scalar,config,input,lfos,i,&bank));
+        }
+        EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+        EXPECT_EQ(block.stackPhases,scalar.stackPhases);
+        EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
     }
 }
 

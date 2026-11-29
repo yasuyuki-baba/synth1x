@@ -27,7 +27,12 @@ establish every receiver history or original-engine sample identity.
 OSC1 and OSC2 use the same Oscillator class. Both and the sub oscillator use
 WaveTableRead for cyclic indexing and linear interpolation. The sub scales the
 fraction after multiplying the sample delta to preserve its rounding order.
-Stack lanes use the same index with discrete sample reads. The section advances
+Stack lanes use the same index with discrete sample reads. At 1x a dry voice
+can render independent oscillator spans before the filter. OscillatorAudioRenderer
+splits spans at changes in the pitch, glide or pulse-width signals. The section
+prepares the table reads once per run. Non-pulse Stack lanes can accumulate
+across the run in their original lane order. Active FM history, sync, ring,
+noise and sub rendering use the frame renderer. The section advances
 the sub phase with OSC1, retaining the extra octave bit even while muted.
 
 OscillatorSection owns the common native FM phase correction and the compatible
