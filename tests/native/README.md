@@ -1,5 +1,12 @@
 # Built-plugin audio smoke tests
 
+On macOS, native smoke builds also provide `NativeEditorSmoke-au`. It opens the
+actual build-tree AU Cocoa editor five times per instance with unattached views,
+closed host windows and explicit view detachment. The factory closes the previous
+delegate-owned editor before creating another view, preventing graphics deletion
+inside its own `OpenWindow` call. This GUI test needs a logged-in graphical session
+and checks view lifetime, not REAPER interaction, appearance or audio devices.
+
 `Synth1XAudioSmoke` loads the actual build-tree VST3/CLAP modules on Linux,
 Windows and macOS, plus AUv2 on macOS. It creates no editor, audio device or DAW.
 Each adapter uses the public format's module lifecycle, state restoration,
