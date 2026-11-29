@@ -145,6 +145,8 @@ namespace synth1x::dsp
         // smoothed MIDI target relative to that gain after effects.
         for (int offset = 0; offset < outputFrames;)
         {
+            if (buffer.getNumChannels() >= 2 && target == OutputGain::defaultTarget && outputGain.value() == target)
+                return;
             const int size = std::min ({capacity, 256, outputFrames - offset});
             for (int i = 0; i < size; ++i)
             {
