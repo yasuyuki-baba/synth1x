@@ -8,6 +8,7 @@
 #include "ModulationEnvelope.h"
 #include "PulseWidthRead.h"
 #include "WaveTableBank.h"
+#include "WaveTableRead.h"
 
 namespace synth1x::dsp {
 
@@ -60,14 +61,14 @@ namespace synth1x::dsp {
 
             float at(uint32_t phase) const noexcept {
                 if(!table)return held;
-                const float origin=readTable(table,phase);
+                const float origin=WaveTableRead::linear(table,phase);
                 if(!pulseOffset)return origin;
-                const float first=.5f*(origin-readTable(table,phase+pulseOffset));
+                const float first=.5f*(origin-WaveTableRead::linear(table,phase+pulseOffset));
                 // An integral pulse width selects the first endpoint. Keep the
                 // original zero calculation to preserve its floating-point sign.
                 if(pulseFraction==0.0f && first!=0.0f)return first;
-                const float second=.5f*(origin-readTable(table,phase+pulseOffset+(1u<<16)));
-                return interpolate(first,second,pulseFraction);
+                const float second=.5f*(origin-WaveTableRead::linear(table,phase+pulseOffset+WaveTableRead::phaseStep));
+                return first+(second-first)*pulseFraction;
             }
         };
 
@@ -127,14 +128,6 @@ namespace synth1x::dsp {
         }
 
     private:
-        static float interpolate(float first,float second,float fraction) noexcept
-        {return first+(second-first)*fraction;}
-        static float readTable(const float* data,uint32_t phase) noexcept
-        {
-            const uint32_t index=(phase>>16)&2047u;
-            return interpolate(data[index],data[(index+1)&2047u],
-                static_cast<float>(phase&65535u)*(1.0f/65536.0f));
-        }
         uint32_t phaseAcc32{0}, phaseIncFixed27{1};
         NoiseGenerator noise;
         float sampleRate{44100.0f};

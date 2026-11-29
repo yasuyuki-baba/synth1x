@@ -158,15 +158,15 @@ namespace synth1x::dsp {
                 if(stackTable)
                 {
                     const auto read=[&](uint32_t phase) {
-                        const uint32_t index=(phase>>16)&2047;
+                        const uint32_t index=WaveTableRead::index(phase);
                         const float value=stackTable[index];
                         if(params.osc1Wave!=1)return value;
                         return PulseWidthRead::interpolate(pulseBins,[&](uint32_t width) {
-                            return value-stackTable[(index+width)&2047];
+                            return value-stackTable[(index+width)&WaveTableRead::indexMask];
                         });
                     };
                     const auto readSub=[&](uint32_t phase) {
-                        return subTable[SubOscillatorStack::tableIndex(phase,down)];
+                        return subTable[WaveTableRead::index(SubOscillatorStack::readPhase(phase,down))];
                     };
                     const uint32_t lane0=stackPhases[0]+offset(laneAdvance[0]);
                     s1=read(lane0)+read(firstPhase);
@@ -187,10 +187,8 @@ namespace synth1x::dsp {
                     combined+=(sub*vol1*input.subGain)*scale;
                 else if(subTable)
                 {
-                    const uint32_t phase=down ? subPhase>>1 : subPhase;
-                    const uint32_t index=(phase>>16)&2047u;
-                    float value=subTable[(index+1)&2047u]-subTable[index];
-                    value*=static_cast<float>(phase&65535u);value*=1.0f/65536.0f;value+=subTable[index];
+                    const auto phase=SubOscillatorStack::readPhase(subPhase,down);
+                    const float value=WaveTableRead::linear<WaveTableRead::FractionScale::afterMultiply>(subTable,phase);
                     combined+=(value*(vol1*scale))*input.subGain;
                 }
                 output[step]=combined;
