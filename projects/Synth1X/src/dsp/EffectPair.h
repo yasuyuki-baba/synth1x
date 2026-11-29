@@ -2,6 +2,7 @@
 #include "DelayKernel.h"
 #include "ChorusKernel.h"
 #include "EffectControls.h"
+#include "EffectSettings.h"
 #include "FractionalDial.h"
 #include <memory>
 
@@ -14,12 +15,14 @@ namespace synth1x::dsp
     public:
         void prepare(float rate) noexcept {sampleRate=static_cast<int>(std::clamp(rate,1.0f,384000.0f));reset();}
         void reset() noexcept {delay->reset();chorus.reset();initialized=false;}
-        template<class DelaySettings,class ChorusSettings>
         void setParams(const DelaySettings& d,const ChorusSettings& c,float bpm) noexcept
         {
+            if (!std::isfinite(bpm) || bpm <= 0) bpm = 120;
+            if (initialized && bpm == tempo && d == lastDelay && c == lastChorus) return;
+            lastDelay = d;
+            lastChorus = c;
             std::array<float,12> next={fractionalDial(d.time),fractionalDial(d.feedback),fractionalDial(d.level),static_cast<float>(std::clamp(d.type,0,2)),fractionalDial(d.spread),fractionalDial(d.tone),
                 static_cast<float>(c.type==1 || c.type==4 ? c.type : 2),fractionalDial(c.time),fractionalDial(c.depth),fractionalDial(c.rate),fractionalDial(c.feedback),fractionalDial(c.level)};
-            if(!std::isfinite(bpm) || bpm<=0)bpm=120;
             auto seconds=[&]{return interpolateDial(next[0],[&](int value){return EffectControls::delaySeconds(value,bpm);});};
             auto spread=[&]{return interpolateDial(next[4],[](int value){return EffectControls::spreadSeconds(value);});};
             auto integer=[](float value){return static_cast<int>(std::round(value));};
@@ -131,6 +134,8 @@ namespace synth1x::dsp
         std::unique_ptr<DelayKernel> delay=std::make_unique<DelayKernel>();
         ChorusKernel chorus;
         std::array<float,512> dry {},send {};
+        DelaySettings lastDelay;
+        ChorusSettings lastChorus;
         std::array<float,12> previous {};
         int sampleRate{44100};float tempo{120};bool initialized{};
     };
