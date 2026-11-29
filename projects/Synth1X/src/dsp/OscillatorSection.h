@@ -65,8 +65,8 @@ namespace synth1x::dsp {
             renderFrame<true>(output,factor,input);
         }
 
-        // The caller supplies constant frequencies and width, with zero FM and
-        // sub level and no ring. Only the noise slave handles sync in this path.
+        // The caller supplies constant frequencies and width, with zero FM
+        // and no ring. Only the noise slave handles sync in this path.
         bool supportsFixedSpan(const WaveTableBank* bank,bool sync=false) const noexcept
         {
             const bool stack=stackDial>=0.5f && bank;
@@ -84,7 +84,7 @@ namespace synth1x::dsp {
             osc2.updatePhaseIncrement(f2);
             const auto first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
             const float mix=input.mix,vol1=1.0f-mix;
-            const float scale=SubOscillatorStack::normalizer(0.0f,mix);
+            const float scale=SubOscillatorStack::normalizer(input.subGain,mix);
             if(params.osc2Wave==4)
             {
                 for(int i=0;i<count;++i)
@@ -95,6 +95,8 @@ namespace synth1x::dsp {
                     osc1.advancePhase();
                     if(input.sync)osc2.synchronizeNoise(master,osc1.getPhaseFixed27());
                 }
+                if(input.subGain>0)
+                    addFixedSub(output,count,input,f1,false,false,vol1,scale);
                 subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
                 return;
             }
@@ -115,14 +117,14 @@ namespace synth1x::dsp {
                 if(pulse)
                 {
                     const auto width=PulseWidthRead::prepare(input.pulseWidthBins);
-                    renderStackLanes(output,count,[&](uint32_t phase) {
+                    renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
                         const auto index=WaveTableRead::index(phase);
                         return width.at([&](uint32_t offset) {
                             return stackTable[index]-stackTable[(index+offset)&WaveTableRead::indexMask];
                         });
                     });
                 }
-                else renderStackLanes(output,count,[&](uint32_t phase) {
+                else renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
                     return stackTable[WaveTableRead::index(phase)];
                 });
                 const float gain=pulse ? 0.15f : 0.3f;
@@ -145,6 +147,8 @@ namespace synth1x::dsp {
                     osc2.advancePhase();
                 }
             }
+            if(input.subGain>0)
+                addFixedSub(output,count,input,f1,stack,stackTable!=nullptr,vol1,scale);
             subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
         }
 
@@ -180,26 +184,75 @@ namespace synth1x::dsp {
             }
         }
 
-        template<class Read> void renderStackLanes(float* output,int count,Read read)
+        template<class Read> void renderStackLanes(float* output,int count,uint32_t main,
+                                                  std::array<uint32_t,8>& phases,Read read,bool mainFirst=false) const
         {
-            uint32_t main=osc1.getPhaseFixed27();
-            uint32_t phase=stackPhases[0];
+            uint32_t phase=phases[0];
             for(int i=0;i<count;++i)
             {
-                output[i]=read(phase)+read(main);
+                output[i]=mainFirst ? read(main)+read(phase) : read(phase)+read(main);
                 phase+=stackIncrements[0];
                 main+=osc1.getPhaseIncFixed27();
             }
-            stackPhases[0]=phase;
-            for(size_t lane=1;lane<stackPhases.size();++lane)
+            phases[0]=phase;
+            for(size_t lane=1;lane<phases.size();++lane)
             {
-                phase=stackPhases[lane];
+                phase=phases[lane];
                 for(int i=0;i<count;++i)
                 {
                     output[i]+=read(phase);
                     phase+=stackIncrements[lane];
                 }
-                stackPhases[lane]=phase;
+                phases[lane]=phase;
+            }
+        }
+
+        const float* selectSubTable(const Input& input,float f1,bool stack)
+        {
+            if(!input.bank || !(input.subGain>0))return nullptr;
+            const bool native=!stack || (input.subShape>=0 && input.subShape<=2);
+            const float hz=f1*(input.subOctave<0 ? 0.5f : 1.0f);
+            return subRead.select(*input.bank,input.subShape,hz,native);
+        }
+
+        void addFixedSub(float* output,int count,const Input& input,float f1,bool stack,
+                         bool lanesAdvanced,float vol1,float scale)
+        {
+            const auto* table=selectSubTable(input,f1,stack);
+            const bool down=input.subOctave<0;
+            uint32_t main=subSharedPhase;
+            if(!stack)
+            {
+                if(!table)return;
+                for(int i=0;i<count;++i)
+                {
+                    const auto phase=SubOscillatorStack::readPhase(main,down);
+                    const float sub=WaveTableRead::linear<WaveTableRead::FractionScale::afterMultiply>(table,phase);
+                    output[i]+=(sub*(vol1*scale))*input.subGain;
+                    main+=osc1.getPhaseIncFixed27();
+                }
+                return;
+            }
+            if(!lanesAdvanced || !table)
+            {
+                for(int i=0;i<count;++i)output[i]+=(0.0f*vol1*input.subGain)*scale;
+                return;
+            }
+            // Replay the unsigned lane increments from their starting words.
+            // Only the primary render commits lane state.
+            auto phases=stackPhases;
+            for(size_t lane=0;lane<phases.size();++lane)
+                phases[lane]-=stackIncrements[lane]*static_cast<uint32_t>(count);
+            std::array<float,64> sub;
+            for(int pos=0;pos<count;)
+            {
+                const int n=std::min(count-pos,static_cast<int>(sub.size()));
+                renderStackLanes(sub.data(),n,main,phases,[&](uint32_t phase) {
+                    return table[WaveTableRead::index(SubOscillatorStack::readPhase(phase,down))];
+                },down);
+                for(int i=0;i<n;++i)output[pos+i]+=((sub[i]*0.3f)*vol1*input.subGain)*scale;
+                main+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(n);
+                pos+=n;
             }
         }
 
@@ -241,13 +294,7 @@ namespace synth1x::dsp {
             const int64_t firstAdvance=int64_t(osc1.getPhaseIncFixed27())+static_cast<int32_t>(phaseAdd);
             const auto firstRead=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,pulseBins);
             const bool down=input.subOctave<0;
-            const float* subTable=nullptr;
-            if(input.subGain>0 && input.bank)
-            {
-                const float frequency=f1*(down ? 0.5f : 1.0f);
-                const bool nativeSub=!nativeStack || (input.subShape>=0 && input.subShape<=2);
-                subTable=subRead.select(*input.bank,input.subShape,frequency,nativeSub);
-            }
+            const float* subTable=selectSubTable(input,f1,nativeStack);
             const float* stackTable=nullptr;
             if(nativeStack)
             {

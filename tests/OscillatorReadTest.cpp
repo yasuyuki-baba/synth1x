@@ -151,12 +151,19 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
             .pulseWidth=.41f,.mix=.73f,.bank=&bank};
         std::array<float,73> samples;
         ASSERT_TRUE(block.supportsFixedSpan(&bank));
-        input.pulseWidthBins=block.resolvePulseWidth(.41f,0.0f);
-        block.renderFixedSpan(samples.data(),samples.size(),input);
-        for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
-        EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
-        EXPECT_EQ(block.stackPhases,scalar.stackPhases);
-        EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
+        for(float width:{10.f,333.75f,2037.f})for(int octave:{-1,0})
+        for(float level:{0.f,.375f,0.f})
+        {
+            input.pulseWidthBins=width;
+            input.subGain=level;
+            input.subShape=second;
+            input.subOctave=octave;
+            block.renderFixedSpan(samples.data(),samples.size(),input);
+            for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
+            EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+            EXPECT_EQ(block.stackPhases,scalar.stackPhases);
+            EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
+        }
         input.fmDepth=1048576.25f;
         input.correctFmPhase=true;
         EXPECT_EQ(block.processSample(input),scalar.processSample(input));
