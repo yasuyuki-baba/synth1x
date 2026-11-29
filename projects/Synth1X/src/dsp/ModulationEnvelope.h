@@ -49,7 +49,9 @@ namespace synth1x::dsp
         {
             control=std::clamp(control,-1280.0f,1280.0f);
             return compatibleControlCurve(control,[&](int value) {
-                const int quotient=value/128,remainder=value%128;
+                const int quotient=value/128;
+                // MSVC 19.44 /O2 can miscompile % 128 at negative multiples of 128 here.
+                const int remainder=value-quotient*128;
                 // The clamped receiver spans ten octaves in either direction.
                 // Form 2^quotient exactly using an integer shift and binary scale.
                 const float octaveScale=static_cast<float>(1u<<(quotient+10))*0x1p-10f;
