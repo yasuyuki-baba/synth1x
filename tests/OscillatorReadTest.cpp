@@ -133,6 +133,43 @@ TEST(OscillatorRead, RingAlwaysUsesProductMixAndSuppressesFmPhaseOffsets)
     }
 }
 
+TEST(OscillatorRead, SubTableSelectionFollowsBankBandShapeAndStackEdits)
+{
+    using synth1x::dsp::OscillatorSection;
+    const auto bands=[](float low,float high) {
+        synth1x::ShapeTables tables;
+        tables.infos={{0,2048,300.f},{2048,2048,2000.f}};
+        tables.data.resize(2048,low);
+        tables.data.resize(4096,high);
+        return tables;
+    };
+    auto bank=generatedBank();
+    bank.setShapeTables(3,bands(.25f,-.5f));
+    auto alternate=bank;
+    alternate.setShapeTables(3,bands(.75f,-.25f));
+    bank.setShapeTables(3,bands(.25f,-.5f));
+    ASSERT_EQ(bank.tableRevision(),alternate.tableRevision());
+    OscillatorSection running;
+    running.prepare({48000,64,2});
+    OscillatorSection::Input input{.firstFrequency=800,.secondFrequency=440,
+        .mix=.25f,.subGain=.5f,.subShape=3,.subOctave=0,.bank=&bank};
+    const auto check=[&] {
+        // A newly prepared reader starts from the same oscillator history.
+        auto fresh=running;
+        fresh.prepare({48000,64,2});
+        EXPECT_EQ(running.processSample(input),fresh.processSample(input));
+    };
+    check();
+    input.firstFrequency=1600;check();
+    input.subOctave=-1;check();
+    running.stackDial=16;check();
+    input.subShape=2;check();
+    input.subShape=3;check();
+    input.bank=&alternate;check();
+    alternate.setShapeTables(3,bands(-.5f,.5f));check();
+    alternate.setAliasBorderHz(100);check();
+}
+
 TEST(OscillatorRead, SubKeepsSharedPhaseAcrossMuteAndFractionalLevelEdits)
 {
     const auto bank=generatedBank();
