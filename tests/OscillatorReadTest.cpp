@@ -139,7 +139,6 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
     auto bank=generatedBank();
     for(float stack:{0.f,37.5f})for(int first:{0,1,2,3})for(int second:{0,1,2,3})
     {
-        if(stack>0 && first==1)continue;
         OscillatorSection block,scalar;
         for(auto* osc:{&block,&scalar})
         {
@@ -217,7 +216,7 @@ TEST(OscillatorRead, FixedRunsSplitAtPitchWidthAndGlideChanges)
         for(auto* osc:{&block,&scalar})
         {
             osc->prepare({48000,64,2});
-            osc->params={3,1};
+            osc->params={1,1};
             osc->stackDial=dial;
             osc->resetPhase(.93f);
         }

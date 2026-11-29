@@ -72,7 +72,7 @@ namespace synth1x::dsp {
             const bool stack=stackDial>=0.5f && bank;
             return !fmPhase.hasHistory() && params.osc1Wave!=4 && (!sync || params.osc2Wave==4) &&
                    (!stack || params.osc2Wave!=4) &&
-                   (!stack || params.osc1Wave==0 || params.osc1Wave==2 || params.osc1Wave==3);
+                   (!stack || (params.osc1Wave>=0 && params.osc1Wave<=3));
         }
 
         void renderFixedSpan(float* output,int count,const Input& input)
@@ -105,16 +105,31 @@ namespace synth1x::dsp {
                 updateStackFrequencies(input.firstFrequency);
                 // Sine Stack uses the requested frequency. The scalar sine can
                 // select a different band at the quantized increment's frequency.
-                stackTable=params.osc1Wave==3 ? input.bank->getTableFor(3,f1).first : first.table;
+                if(params.osc1Wave==3)stackTable=input.bank->getTableFor(3,f1).first;
+                else if(params.osc1Wave!=1 || first.pulseOffset)stackTable=first.table;
             }
             if(stackTable)
             {
                 updateStackIncrements(input.firstPitch);
-                renderStackLanes(output,count,stackTable);
+                const bool pulse=params.osc1Wave==1;
+                if(pulse)
+                {
+                    const auto width=PulseWidthRead::prepare(input.pulseWidthBins);
+                    renderStackLanes(output,count,[&](uint32_t phase) {
+                        const auto index=WaveTableRead::index(phase);
+                        return width.at([&](uint32_t offset) {
+                            return stackTable[index]-stackTable[(index+offset)&WaveTableRead::indexMask];
+                        });
+                    });
+                }
+                else renderStackLanes(output,count,[&](uint32_t phase) {
+                    return stackTable[WaveTableRead::index(phase)];
+                });
+                const float gain=pulse ? 0.15f : 0.3f;
                 for(int i=0;i<count;++i)
                 {
                     const float s2=second.at(osc2.getPhaseFixed27());
-                    output[i]=((output[i]*0.3f)*vol1+s2*mix)*scale;
+                    output[i]=((output[i]*gain)*vol1+s2*mix)*scale;
                     osc2.advancePhase();
                 }
                 osc1.setPhaseFixed27(osc1.getPhaseFixed27()+osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count));
@@ -165,13 +180,13 @@ namespace synth1x::dsp {
             }
         }
 
-        void renderStackLanes(float* output,int count,const float* table)
+        template<class Read> void renderStackLanes(float* output,int count,Read read)
         {
             uint32_t main=osc1.getPhaseFixed27();
             uint32_t phase=stackPhases[0];
             for(int i=0;i<count;++i)
             {
-                output[i]=table[WaveTableRead::index(phase)]+table[WaveTableRead::index(main)];
+                output[i]=read(phase)+read(main);
                 phase+=stackIncrements[0];
                 main+=osc1.getPhaseIncFixed27();
             }
@@ -181,7 +196,7 @@ namespace synth1x::dsp {
                 phase=stackPhases[lane];
                 for(int i=0;i<count;++i)
                 {
-                    output[i]+=table[WaveTableRead::index(phase)];
+                    output[i]+=read(phase);
                     phase+=stackIncrements[lane];
                 }
                 stackPhases[lane]=phase;
