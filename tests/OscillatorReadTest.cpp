@@ -151,7 +151,7 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
             .pulseWidth=.41f,.mix=.73f,.bank=&bank};
         std::array<float,73> samples;
         ASSERT_TRUE(block.supportsFixedSpan(&bank));
-        for(float width:{10.f,333.75f,2037.f})for(int octave:{-1,0})
+        for(float width:{-1.f,10.f,333.75f,2037.f})for(int octave:{-1,0})
         for(float level:{0.f,.375f,0.f})
         {
             input.pulseWidthBins=width;
@@ -169,6 +169,40 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         EXPECT_EQ(block.processSample(input),scalar.processSample(input));
         EXPECT_FALSE(block.supportsFixedSpan(&bank));
         EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
+    }
+}
+
+TEST(OscillatorRead, CoupledPulseRunsFollowChangingFmDepthAndSync)
+{
+    using namespace synth1x::dsp;
+    auto bank=generatedBank();
+    OscillatorSection run,scalar;
+    for(auto* osc:{&run,&scalar})
+    {
+        osc->prepare({48000,64,2});
+        osc->params={1,1};
+        osc->stackDial=35.5f;
+        osc->resetPhase(.97f);
+    }
+    std::array<FmControl,75> fm;
+    std::array<float,75> output;
+    for(size_t i=0;i<fm.size();++i)fm[i]={i%7==0 ? 0.f : 1048576.25f,i%3==0};
+    OscillatorSection::Input input{.firstFrequency=523,.secondFrequency=220,.mix=.37f,
+        .sync=true,.subGain=.7f,.subShape=3,.subOctave=-1,.bank=&bank,
+        .pulseWidthBins=333.75f,.correctFmPhase=true};
+    for(bool ring:{false,true,false})
+    {
+        input.ring=ring;
+        run.renderCoupledRun(output.data(),output.size(),input,fm.data());
+        for(size_t i=0;i<fm.size();++i)
+        {
+            input.fmDepth=fm[i].depth;
+            input.fmTargetActive=fm[i].targetActive;
+            EXPECT_EQ(output[i],scalar.processSample(input));
+        }
+        EXPECT_EQ(run.stackPhases,scalar.stackPhases);
+        EXPECT_EQ(run.subSharedPhase,scalar.subSharedPhase);
+        EXPECT_EQ(run.readPhaseWords(),scalar.readPhaseWords());
     }
 }
 
