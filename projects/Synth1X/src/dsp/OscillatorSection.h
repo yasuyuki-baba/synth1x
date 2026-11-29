@@ -11,11 +11,12 @@ namespace synth1x::dsp {
     class OscillatorSection {
     public:
         void prepare(const ::synth1x::audio::ProcessSpec& spec) {
+            subRead.bank=nullptr;
             sampleRate = spec.sampleRate;
             osc1.setSampleRate(sampleRate);
             osc2.setSampleRate(sampleRate);
         }
-        void reset() { osc1.reset(); osc2.reset(); stackPhases.fill(0); subSharedPhase=0; fmPhase.reset(); }
+        void reset() { subRead.bank=nullptr; osc1.reset(); osc2.reset(); stackPhases.fill(0); subSharedPhase=0; fmPhase.reset(); }
         void resetFmPhase() noexcept { fmPhase.reset(); }
         void resetPhase(float phase01) {
             fmPhase.reset();
@@ -117,8 +118,7 @@ namespace synth1x::dsp {
             {
                 const float frequency=f1*(down ? 0.5f : 1.0f);
                 const bool nativeSub=!nativeStack || (input.subShape>=0 && input.subShape<=2);
-                subTable=nativeSub ? input.bank->getNativeTableFor(input.subShape,frequency).first
-                                   : input.bank->getTableFor(input.subShape,frequency).first;
+                subTable=subRead.select(*input.bank,input.subShape,frequency,nativeSub);
             }
             const float* stackTable=nullptr;
             if(nativeStack)
@@ -225,6 +225,28 @@ namespace synth1x::dsp {
         Oscillator osc1, osc2;
         FmPhaseCorrection fmPhase;
     private:
+        struct SubTableRead
+        {
+            const WaveTableBank* bank {};
+            uint64_t revision {};
+            float frequency {};
+            int shape {};
+            bool native {};
+            const float* table {};
+
+            const float* select(const WaveTableBank& source,int newShape,float hz,bool useNative)
+            {
+                if(bank!=&source || revision!=source.tableRevision() || shape!=newShape
+                    || frequency!=hz || native!=useNative)
+                {
+                    table=useNative ? source.getNativeTableFor(newShape,hz).first
+                                    : source.getTableFor(newShape,hz).first;
+                    bank=&source;revision=source.tableRevision();shape=newShape;
+                    frequency=hz;native=useNative;
+                }
+                return table;
+            }
+        } subRead;
         float pulseWidthSource{},pulseWidthControl{},pulseWidthBins{};
         bool pulseWidthReady{};
     };
