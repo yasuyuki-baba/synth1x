@@ -25,13 +25,12 @@ namespace synth1x::dsp
         */
         void processSample (float input, float gain, float pan, float& outL, float& outR)
         {
-            // Linear gain for now, can be changed to exponential if needed
-            float level = input * gain;
-            
-            // Original-DLL p90 sweeps use balance: both channels at full level
-            // in the centre, fading only the opposite channel toward an edge.
-            const auto balance=StereoBalance::gains(pan);
-            
+            processSample(input, gain, StereoBalance::gains(pan), outL, outR);
+        }
+
+        void processSample(float input, float gain, StereoBalance balance, float& outL, float& outR)
+        {
+            const float level = input * gain;
             // Measured unity-gain, zero-effect sine reference at default native
             // master level. It does not model the original master-volume knob.
             constexpr float outputTrim = OutputGain::defaultTarget;

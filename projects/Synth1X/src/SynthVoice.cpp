@@ -290,11 +290,12 @@ namespace synth1x
         const auto& unison=tuning.unison;
         std::array<dsp::VoiceTuning::Core,8> coreTuning;
         std::array<float,8> coarseFrequencies;
-        std::array<float,8> corePans;
+        std::array<dsp::StereoBalance,8> coreBalances;
         for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
         {
             coreTuning[v]=tuning.prepareCore(unison.pitchCents[layoutSlot(v)]);
-            corePans[v]=dsp::Unison::panOffset(numUnison,layoutSlot(v),params.unisonPan);
+            const float pan=dsp::Unison::panOffset(numUnison,layoutSlot(v),params.unisonPan);
+            coreBalances[v]=dsp::StereoBalance::gains(pan);
             dsp::FilterAudioRenderer::configure(cores[v]->filter,filterAudio);
         }
 
@@ -333,7 +334,7 @@ namespace synth1x
             for (int v = 0; v < activeCoreCount(); ++v)
             {
                 if (!renderCore[v]) continue;
-                const float panAmt = corePans[v];
+                const auto balance = coreBalances[v];
 
                 auto coreFrequency=coreTuning[v];
                 if(nativeCoarsePitch[v][i]!=cores[v]->coarse.target)
@@ -378,14 +379,14 @@ namespace synth1x
                         const float signal=oscillatorFrame[step];
                         const float filtered=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
                             {signal,nativeCutoffIndices[v][i]})*gain;
-                        float left,right;amplifier.processSample(filtered,1.f,panAmt,left,right);
+                        float left,right;amplifier.processSample(filtered,1.f,balance,left,right);
                         highLeft[step]+=left;highRight[step]+=right;
                     }
                     continue;
                 }
 
                 float vL, vR;
-                amplifier.processSample (vEnveloped, 1.0f, panAmt, vL, vR);
+                amplifier.processSample (vEnveloped, 1.0f, balance, vL, vR);
                 combinedL += vL;
                 combinedR += vR;
             }
