@@ -50,20 +50,6 @@ MIDI/audio device, verify device selection and sample-rate changes, and close an
 reopen the application. Do not infer device latency or hard real-time guarantees
 from portable tests or successful offline rendering.
 
-## Native Windows APP capture
-
-`tools/capture_iplug_wine.py` captures a built Windows APP under Wine with audio
-and MIDI I/O disabled. It requires the built PE, Wine/Xvfb/X11 and ImageMagick.
-Use its `--help` for explicit executable, Wine, prefix and output paths. Preserve
-runtime trust/proxy configuration and use a fresh output file.
-
-A captured native frame checks that the actual APP editor can initialize and
-paint in the specified environment. It does not establish DAW plugin behavior,
-audio-device operation, native macOS operation or unrestricted GUI interactions.
-
-See the [GUI contract](../gui/README.md) and [desktop build boundary](../desktop-build.md).
-Record the executable identity and capture conditions with any reported frame.
-
 ## Library and keyboard interaction
 
 For a library with more banks than fit on screen, open the bank selector and check

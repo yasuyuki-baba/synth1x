@@ -36,17 +36,7 @@ endif()
 if(NOT synth1x_iplug_formats)
     message(FATAL_ERROR "Select at least one iPlug2 format")
 endif()
-set(synth1x_editor_sources
-    Synth1XEditor.cpp
-    editor/EditorKeyboardFocus.cpp
-    editor/EditorWindowBounds.cpp
-    editor/EditorBackgroundImage.cpp
-    editor/EditorStyle.cpp
-    editor/EditorPaletteShell.cpp
-    editor/EditorPaletteWindow.cpp
-    editor/Synth1XPaletteEditor.cpp
-    editor/EditorControls.cpp
-    editor/Synth1XLibraryEditor.cpp)
+include("${CMAKE_CURRENT_LIST_DIR}/EditorSources.cmake")
 if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 20)
@@ -56,11 +46,6 @@ if(APPLE)
     set_source_files_properties(editor/EditorPaletteShell.cpp PROPERTIES LANGUAGE OBJCXX)
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/EditorFonts.cmake)
-if(MINGW AND SYNTH1X_IPLUG2_FORMATS STREQUAL "APP")
-    include(${CMAKE_CURRENT_LIST_DIR}/MinGWStandalone.cmake)
-    return()
-endif()
-
 # Build artifacts stay in the build tree unless explicitly enabled by the user.
 option(IPLUG_DEPLOY_PLUGINS "Deploy iPlug2 plugins to system directories" OFF)
 set(IPLUG2_CXX_STANDARD 20 CACHE STRING "C++ standard shared with Synth1XCore")

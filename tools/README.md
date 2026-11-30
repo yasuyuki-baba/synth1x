@@ -13,7 +13,6 @@ compatibility checkout. Native APP capture is an optional Wine GUI workflow.
 | Audit DSP, voice, editor and state header compilation/dependency boundaries | audit_dsp_headers.py; GNU-style GNU/Clang Ninja/Makefile builds also provide CTest `HeaderBoundaryAudit` and target `Synth1XHeaderAudit` |
 | Check portable C++ file/type names and setting suffixes | `python3 tools/lint_naming.py` or CMake target `Synth1XNamingLint` |
 | Prepare native SDKs and package builds | `prepare_native_sdks.py` and `package_native.py`. See [CI commands and package formats](../docs/ci.md#local-equivalents). |
-| Capture the Windows APP editor | capture_iplug_wine.py |
 
 Use the [reference comparison procedure](../docs/validation/reference-comparisons.md) for a
 self-authored input example, exact MIDI timeline format, loading-probe file layout
