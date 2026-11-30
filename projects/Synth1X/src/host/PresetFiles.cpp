@@ -674,18 +674,6 @@ tinyxml2::XMLElement* readUserSettings(const fs::path& directory, tinyxml2::XMLD
     return settings;
 }
 
-std::string readLegacySetting(const fs::path& file, std::uintmax_t limit)
-{
-    try
-    {
-        return readFile(file, limit);
-    }
-    catch (const std::exception&)
-    {
-        return {};
-    }
-}
-
 bool validEditorScale(float scale)
 {
     return std::isfinite(scale) && scale >= editor::editorMinimumScale && scale <= editor::editorMaximumScale;
@@ -724,6 +712,18 @@ fs::path parseLibraryDirectory(const std::string& value)
     }
 }
 
+std::string readLegacyLibrarySetting(const fs::path& directory)
+{
+    try
+    {
+        return readFile(directory / "preset-directory", settingsLimit);
+    }
+    catch (const std::exception&)
+    {
+        return {};
+    }
+}
+
 std::string readUserSetting(const fs::path& directory, const char* key)
 {
     try
@@ -753,13 +753,10 @@ bool updateUserSetting(const fs::path& directory, const char* key, const std::st
             doc.InsertEndChild(settings);
         }
         settings->SetAttribute(key, value.c_str());
-        // Import a valid legacy value for the other field on the first save.
-        if (!settings->Attribute(scaleKey))
-            if (const auto scale = parseEditorScale(readLegacySetting(directory / "default-editor-scale", 64)))
-                settings->SetAttribute(scaleKey, formatEditorScale(*scale).c_str());
+        // Import the legacy library location when saving zoom before a library location has been set.
         if (!settings->Attribute(libraryKey))
         {
-            const auto path = readLegacySetting(directory / "preset-directory", settingsLimit);
+            const auto path = readLegacyLibrarySetting(directory);
             if (!parseLibraryDirectory(path).empty())
                 settings->SetAttribute(libraryKey, path.c_str());
         }
@@ -786,7 +783,7 @@ fs::path PresetFiles::configuredDirectory(const fs::path& directory)
     const auto configured = parseLibraryDirectory(readUserSetting(directory, libraryKey));
     if (!configured.empty())
         return configured;
-    const auto legacy = parseLibraryDirectory(readLegacySetting(directory / "preset-directory", settingsLimit));
+    const auto legacy = parseLibraryDirectory(readLegacyLibrarySetting(directory));
     return legacy.empty() ? directory / "Library" : legacy;
 }
 
@@ -807,9 +804,7 @@ bool PresetFiles::configureDirectory(const fs::path& path, std::string& error, c
 
 float PresetFiles::loadDefaultEditorScale(const fs::path& directory)
 {
-    if (const auto scale = parseEditorScale(readUserSetting(directory, scaleKey)))
-        return *scale;
-    return parseEditorScale(readLegacySetting(directory / "default-editor-scale", 64)).value_or(1.f);
+    return parseEditorScale(readUserSetting(directory, scaleKey)).value_or(1.f);
 }
 
 bool PresetFiles::saveDefaultEditorScale(const fs::path& directory, float scale, std::string& error)

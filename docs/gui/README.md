@@ -131,11 +131,11 @@ height changes update that readout too. The scale remains available in every
 view and survives closing/reopening the editor within the same instance.
 The arrow menu's **Set Current Zoom Level as Default** saves the accepted
 percentage in `settings.xml` in the Synth1X user settings directory. The same
-file stores the selected preset library location. Older `preset-directory` and
-`default-editor-scale` files supply values when the corresponding preference
-is absent or invalid. An explicit save imports valid legacy values for missing
-settings and leaves the old files on disk. New plugin instances and
-standalone launches request this value, subject to their available bounds.
+file stores the selected preset library location. The older `preset-directory`
+file supplies the location when the XML preference is absent or invalid. Saving
+the default zoom carries over the legacy location if the XML preference is
+missing and leaves the old file on disk. New plugin instances and standalone
+launches request the saved zoom, subject to their available bounds.
 With no valid preference, they request 100%. Resizing changes the current
 instance's scale. Patch and project state continue to hold sound and session
 data independently of the default zoom preference.
