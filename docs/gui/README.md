@@ -128,9 +128,13 @@ the WM or plugin host owns the accepted parent bounds. If the requested size is
 adjusted or refused, the canvas fits the actual bounds and the field shows the
 accepted scale, rounded to one decimal place. Frame/corner resizing and keyboard
 height changes update that readout too. The scale remains available in every
-view and survives closing/reopening the editor within the same instance. It is
-not a sound parameter, an automation parameter or part of serialized patch/project
-state; a new instance requests 100% within its available bounds.
+view and survives closing/reopening the editor within the same instance.
+The arrow menu's **Set Current Zoom Level as Default** saves the accepted
+percentage in the Synth1X user settings directory. New plugin instances and
+standalone launches request this value, subject to their available bounds.
+With no valid preference, they request 100%. Resizing changes the current
+instance's scale. Patch and project state continue to hold sound and session
+data independently of the default zoom preference.
 
 The footer's **Keyboard** toggle opens/closes the software keyboard on every
 view. It starts closed; opening increases the logical editor height from 840 to

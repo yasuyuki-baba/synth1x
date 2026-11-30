@@ -9,6 +9,7 @@
 #include "editor/EditorFonts.h"
 #include "editor/EditorInteraction.h"
 #include "IVKeyboardControl.h"
+#include "host/PresetFiles.h"
 #include "editor/EditorKeyboardFocus.h"
 #include "editor/EditorWindowBounds.h"
 #include <algorithm>
@@ -142,7 +143,22 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     panControl->SetTooltip("Stereo balance. C is center. Click the value to edit the original 0-127 source value (64 is center).");
     graphics->AttachControl(panControl,parameterTag+pan.parameter);
     graphics->AttachControl(new DisplayScaleControl(rect(synth1x::editor::editorDisplayScaleBounds),
-        [this](float scale){requestEditorScale(scale);}),displayScaleTag);
+        [this](float scale){requestEditorScale(scale);},
+        [this](float scale) {
+            std::string error;
+            try
+            {
+                using synth1x::host::PresetFiles;
+                if (PresetFiles::saveDefaultEditorScale(PresetFiles::settingsDirectory(),scale,error))
+                    return;
+            }
+            catch (const std::exception& exception)
+            {
+                error = exception.what();
+            }
+            if (auto* ui = GetUI())
+                ui->ShowMessageBox(error.c_str(),"Could not save default zoom",kMB_OK);
+        }),displayScaleTag);
     refreshEditorScale();
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(756,82,820,112),[this](IControl* caller) { showImportMenu(caller); },"Add...",style));
@@ -428,7 +444,16 @@ void Synth1X::showOversamplingMenu(IControl* caller)
 void Synth1X::OnIdle()
 {
     updatePaletteEditor();
-    reconcileEditorWindowSize();
+    if (pendingInitialEditorScale > 0.f && GetUI())
+    {
+        const float scale = pendingInitialEditorScale;
+        pendingInitialEditorScale = 0.f;
+        requestEditorScale(scale);
+    }
+    else
+    {
+        reconcileEditorWindowSize();
+    }
 #if defined(VST3_API) || defined(CLAP_API)
     // Hosts can attach or reposition the native view after a resize callback.
     if(auto* graphics=GetUI())alignEditorToParentTop(graphics->GetWindow());

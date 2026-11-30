@@ -51,6 +51,8 @@ class PresetFiles
     static std::filesystem::path defaultDirectory();
     static std::filesystem::path settingsDirectory();
     static std::filesystem::path configuredDirectory();
+    static float loadDefaultEditorScale(const std::filesystem::path& directory);
+    static bool saveDefaultEditorScale(const std::filesystem::path& directory, float scale, std::string& error);
     static bool saveStandaloneState(const std::vector<uint8_t> &, std::string &error);
     static std::vector<uint8_t> loadStandaloneState();
     static bool configureDirectory(const std::filesystem::path &, std::string &error);

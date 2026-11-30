@@ -1,5 +1,6 @@
 #include "Synth1X.h"
 #include "host/PresetSession.h"
+#include "host/PresetFiles.h"
 #include "IPlug_include_in_plug_src.h"
 #include "ParameterSetup.h"
 #if IPLUG_EDITOR
@@ -27,6 +28,26 @@ Synth1X::Synth1X(const InstanceInfo& info)
 #endif
 #if IPLUG_EDITOR
     mMakeGraphicsFunc = [this]() {
+        if (!editorScaleInitialized)
+        {
+            editorScaleInitialized = true;
+            try
+            {
+                using synth1x::host::PresetFiles;
+                const float preferred = PresetFiles::loadDefaultEditorScale(PresetFiles::settingsDirectory());
+#if defined(VST3_API) || defined(CLAP_API)
+                // Ask the host for the initial size after the editor attaches.
+                if (preferred != 1.f)
+                    pendingInitialEditorScale = preferred;
+#else
+                editorScale = preferred;
+#endif
+            }
+            catch (const std::exception&)
+            {
+                // A host can run without access to a user settings directory.
+            }
+        }
         return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
                             editorScale);
     };
