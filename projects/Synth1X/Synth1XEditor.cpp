@@ -43,6 +43,9 @@ void Synth1X::OnParentWindowResize(int width,int height)
     // The parent already changed size. Suppress the SDK's relative parent
     // adjustment, which would otherwise apply the size delta a second time.
     graphics->Resize(PLUG_WIDTH,keyboardVisible ? 936 : PLUG_HEIGHT,*scale,false);
+#if defined(VST3_API) || defined(CLAP_API)
+    alignEditorToParentTop(graphics->GetWindow());
+#endif
     const auto windowWidth=static_cast<int>(graphics->WindowWidth()*graphics->GetPlatformWindowScale());
     const auto windowHeight=static_cast<int>(graphics->WindowHeight()*graphics->GetPlatformWindowScale());
     SetEditorSize(windowWidth,windowHeight);
@@ -426,6 +429,10 @@ void Synth1X::OnIdle()
 {
     updatePaletteEditor();
     reconcileEditorWindowSize();
+#if defined(VST3_API) || defined(CLAP_API)
+    // Hosts can attach or reposition the native view after a resize callback.
+    if(auto* graphics=GetUI())alignEditorToParentTop(graphics->GetWindow());
+#endif
     refreshEditorScale();
     refreshDelayTiming();
     if(displayedOversampling!=processor.oversamplingFactor())refreshOversampling();
