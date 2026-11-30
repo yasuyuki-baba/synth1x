@@ -106,10 +106,7 @@ namespace synth1x::dsp {
             if(stack)
             {
                 updateStackFrequencies(input.firstFrequency);
-                // Sine Stack uses the requested frequency. The scalar sine can
-                // select a different band at the quantized increment's frequency.
-                if(params.osc1Wave==3)stackTable=input.bank->getTableFor(3,f1).first;
-                else if(params.osc1Wave!=1 || first.pulseOffset)stackTable=first.table;
+                stackTable=selectStackTable(*input.bank,f1,&first);
             }
             if(stackTable)
             {
@@ -176,6 +173,21 @@ namespace synth1x::dsp {
         static float readFrequency(float base,float pitch,bool modulated)
         {
             return std::min(modulated ? ModulationEnvelope::pitchFrequency(base,pitch) : base,22000.0f);
+        }
+
+        const float* selectStackTable(const WaveTableBank& bank,float frequency,
+                                      const Oscillator::WaveRead* prepared=nullptr) const
+        {
+            const int wave=params.osc1Wave;
+            if(wave==0 || wave==1 || wave==2 || wave==5)
+            {
+                if(prepared)
+                    return wave!=1 || prepared->pulseOffset ? prepared->table : nullptr;
+                return bank.getNativeTableFor(wave==1 ? 5 : wave,frequency).first;
+            }
+            // Sine Stack selects by requested frequency. The ordinary sine
+            // reader uses the frequency reconstructed from its phase increment.
+            return bank.getTableFor(wave,frequency).first;
         }
 
         void updateStackFrequencies(float base)
@@ -309,9 +321,7 @@ namespace synth1x::dsp {
             if(reads.stackEnabled)
             {
                 updateStackFrequencies(input.firstFrequency);
-                const int shape=params.osc1Wave==1 ? 5 : params.osc1Wave;
-                reads.stack=(shape==0 || shape==2 || shape==5)
-                    ? input.bank->getNativeTableFor(shape,f1).first : input.bank->getTableFor(shape,f1).first;
+                reads.stack=selectStackTable(*input.bank,f1);
                 if(reads.stack)updateStackIncrements(input.firstPitch);
             }
             return reads;
