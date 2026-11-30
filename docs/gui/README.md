@@ -130,7 +130,11 @@ accepted scale, rounded to one decimal place. Frame/corner resizing and keyboard
 height changes update that readout too. The scale remains available in every
 view and survives closing/reopening the editor within the same instance.
 The arrow menu's **Set Current Zoom Level as Default** saves the accepted
-percentage in the Synth1X user settings directory. New plugin instances and
+percentage in `settings.xml` in the Synth1X user settings directory. The same
+file stores the selected preset library location. Older `preset-directory` and
+`default-editor-scale` files supply values when the corresponding preference
+is absent or invalid. An explicit save imports valid legacy values for missing
+settings and leaves the old files on disk. New plugin instances and
 standalone launches request this value, subject to their available bounds.
 With no valid preference, they request 100%. Resizing changes the current
 instance's scale. Patch and project state continue to hold sound and session

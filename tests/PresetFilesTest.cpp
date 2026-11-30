@@ -8,6 +8,7 @@
 #include "patch/PatchLoader.h"
 #include <fstream>
 #include <limits>
+#include <iterator>
 using namespace synth1x::host;
 namespace fs = std::filesystem;
 namespace
@@ -291,9 +292,71 @@ TEST(EditorZoomPreferences, PersistsExactScaleAndFallsBackForInvalidFiles)
         std::numeric_limits<float>::quiet_NaN(), error));
     EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 4.f);
 
+    ASSERT_TRUE(fs::remove(settings.path / "settings.xml"));
     for (const auto* malformed : {"", "nan", "0.49", "4.01", "1.25 garbage", "1,25"})
     {
         write(settings.path / "default-editor-scale", malformed);
         EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.f) << malformed;
+    }
+}
+
+TEST(UserSettings, ReadsLegacyFilesAndMigratesBothPreferencesOnSave)
+{
+    testfiles::Directory settings;
+    const auto folder = settings.path / fs::path(u8"Sounds & Café");
+    auto folderText = folder.generic_u8string();
+    write(settings.path / "preset-directory", std::string(folderText.begin(), folderText.end()));
+    write(settings.path / "default-editor-scale", "0.75\n");
+    EXPECT_EQ(PresetFiles::configuredDirectory(settings.path), folder);
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), .75f);
+    EXPECT_FALSE(fs::exists(settings.path / "settings.xml"));
+
+    std::string error;
+    ASSERT_TRUE(PresetFiles::saveDefaultEditorScale(settings.path, 1.255f, error)) << error;
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.255f);
+    ASSERT_TRUE(fs::remove(settings.path / "preset-directory"));
+    EXPECT_EQ(PresetFiles::configuredDirectory(settings.path), folder);
+
+    const auto nextFolder = settings.path / "Other Sounds";
+    ASSERT_TRUE(PresetFiles::configureDirectory(nextFolder, error, settings.path)) << error;
+    EXPECT_EQ(PresetFiles::configuredDirectory(settings.path), fs::weakly_canonical(nextFolder));
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.255f);
+    std::ifstream oldScale(settings.path / "default-editor-scale", std::ios::binary);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(oldScale), {}), "0.75\n");
+}
+
+TEST(UserSettings, FirstLibrarySaveCarriesOverLegacyZoom)
+{
+    testfiles::Directory settings;
+    write(settings.path / "default-editor-scale", "0.875");
+    std::string error;
+    const auto folder = settings.path / "Sounds";
+    ASSERT_TRUE(PresetFiles::configureDirectory(folder, error, settings.path)) << error;
+    ASSERT_TRUE(fs::remove(settings.path / "default-editor-scale"));
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), .875f);
+    EXPECT_EQ(PresetFiles::configuredDirectory(settings.path), fs::weakly_canonical(folder));
+}
+
+TEST(UserSettings, PreservesOtherXmlValuesAndRetainsUnreadableFiles)
+{
+    testfiles::Directory settings;
+    const auto file = settings.path / "settings.xml";
+    write(file, "<Settings version=\"1\" futureFlag=\"enabled\"><FuturePreference/></Settings>");
+    std::string error;
+    ASSERT_TRUE(PresetFiles::saveDefaultEditorScale(settings.path, 1.5f, error)) << error;
+    std::ifstream current(file);
+    const std::string xml((std::istreambuf_iterator<char>(current)), {});
+    current.close();
+    EXPECT_NE(xml.find("futureFlag=\"enabled\""), std::string::npos);
+    EXPECT_NE(xml.find("<FuturePreference"), std::string::npos);
+
+    write(settings.path / "default-editor-scale", "0.75");
+    for (const std::string bad : {"<Settings", "<Settings version=\"2\"/>"})
+    {
+        write(file, bad);
+        EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), .75f);
+        EXPECT_FALSE(PresetFiles::saveDefaultEditorScale(settings.path, 1.25f, error));
+        std::ifstream preserved(file);
+        EXPECT_EQ(std::string(std::istreambuf_iterator<char>(preserved), {}), bad);
     }
 }
