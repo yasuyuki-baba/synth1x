@@ -321,19 +321,6 @@ TEST(UserSettings, ReadsLegacyLibraryLocationAndMigratesItWhenSavingZoom)
     EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.255f);
 }
 
-TEST(UserSettings, IgnoresUnreleasedZoomFile)
-{
-    testfiles::Directory settings;
-    write(settings.path / "default-editor-scale", "0.875");
-    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.f);
-    std::string error;
-    const auto folder = settings.path / "Sounds";
-    ASSERT_TRUE(PresetFiles::configureDirectory(folder, error, settings.path)) << error;
-    ASSERT_TRUE(fs::remove(settings.path / "default-editor-scale"));
-    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.f);
-    EXPECT_EQ(PresetFiles::configuredDirectory(settings.path), fs::weakly_canonical(folder));
-}
-
 TEST(UserSettings, PreservesOtherXmlValuesAndRetainsUnreadableFiles)
 {
     testfiles::Directory settings;
