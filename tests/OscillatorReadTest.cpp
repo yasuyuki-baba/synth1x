@@ -173,6 +173,48 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
     }
 }
 
+TEST(OscillatorRead, StackTableSelectionAtSineBandBoundaryAndWithoutNativePulse)
+{
+    using synth1x::dsp::OscillatorSection;
+    auto bank=generatedBank();
+    constexpr float boundary=440.f;
+    synth1x::ShapeTables sine;
+    sine.infos={{0,2048,boundary},{2048,2048,1000.f}};
+    sine.data.resize(2048,0.f);
+    sine.data.resize(4096,1.f);
+    bank.setShapeTables(3,std::move(sine));
+    synth1x::ShapeTables pulse;
+    pulse.infos={{0,2048,1000.f}};
+    pulse.data.resize(2048,0.5f);
+    bank.setShapeTables(1,std::move(pulse));
+    bank.setShapeTables(5,{});
+
+    for(int wave:{1,3})
+    for(float frequency:{std::nextafter(boundary,0.f),boundary,std::nextafter(boundary,1000.f)})
+    {
+        OscillatorSection span,frame;
+        for(auto* oscillator:{&span,&frame})
+        {
+            oscillator->prepare({48000,64,2});
+            oscillator->params={wave,0};
+            oscillator->stackDial=64.f;
+        }
+        OscillatorSection::Input input{.firstFrequency=frequency,.secondFrequency=440.f,
+            .pulseWidth=.5f,.bank=&bank};
+        std::array<float,4> output;
+        span.renderFixedSpan(output.data(),output.size(),input);
+        const float expected=wave==1 ? 0.5f : frequency>boundary ? 9.f*0.3f : 0.f;
+        for(float sample:output)
+        {
+            EXPECT_EQ(sample,expected);
+            EXPECT_EQ(std::bit_cast<uint32_t>(sample),
+                      std::bit_cast<uint32_t>(frame.processSample(input)));
+        }
+        EXPECT_EQ(span.readPhaseWords(),frame.readPhaseWords());
+        EXPECT_EQ(span.stackPhases,frame.stackPhases);
+    }
+}
+
 TEST(OscillatorRead, MutedTonalOscillatorKeepsSignedZeroAndPhaseThroughUnmute)
 {
     using synth1x::dsp::OscillatorSection;
