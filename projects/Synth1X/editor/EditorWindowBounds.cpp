@@ -12,6 +12,23 @@
 
 namespace synth1x::editor::native
 {
+void alignEditorToParentTop(void* view)
+{
+#if defined(__APPLE__)
+    if(!view)return;
+    NSView* editor=static_cast<NSView*>(view);
+    NSView* parent=[editor superview];
+    if(!parent)return;
+    const auto bounds=[parent bounds];
+    const auto frame=[editor frame];
+    const CGFloat y=[parent isFlipped] ? NSMinY(bounds) : NSMaxY(bounds)-NSHeight(frame);
+    if(frame.origin.y!=y)
+        [editor setFrameOrigin:NSMakePoint(frame.origin.x,y)];
+#else
+    (void)view;
+#endif
+}
+
 bool requestStandaloneWindowSize(void* view,int width,int height)
 {
     if(!view || width<=0 || height<=0)return false;

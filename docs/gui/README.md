@@ -92,7 +92,9 @@ plugin views on every platform use the largest uniform scale that fits both
 parent-supplied dimensions, subject to the 0.5–4 scale limits. A resize notification
 never requests another parent-window resize. Different parent and canvas aspect
 ratios leave unused space rather than stretching or clipping the canvas. This
-policy applies equally to ordinary dragging, maximization and tiling layouts.
+space stays below the top-aligned editor in macOS VST3 and CLAP hosts when the
+parent is taller than the scaled canvas. The host retains its requested size.
+This policy applies equally to ordinary dragging, maximization and tiling layouts.
 The corner handle also scales the UI. Both paths retain the scale when the
 software keyboard changes the logical height. Platform pixel scaling is accounted
 for separately. Bounds below the minimum scaled canvas

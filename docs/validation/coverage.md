@@ -38,5 +38,6 @@ use the [validation contract](../contracts/validation.md) and the
 | Native VST3 host API | [PatchNotificationTest](../../tests/sdk/vst3/PatchNotificationTest.cpp) | Windows/Linux headless checks of parameter publication, host echo, MIDI offsets, Program Change and A/B recall. |
 | Built-plugin audio | [Native smoke tests](../../tests/native/README.md) | Loads actual VST3/CLAP modules and macOS AUv2 through host APIs. Checks sound, silence and state restore without a DAW or audio device. |
 | AU editor lifetime | [AuEditorSmoke](../../tests/native/AuEditorSmoke.mm) | Opens the built AU Cocoa view repeatedly, including requests before the old view is explicitly detached. Requires a macOS graphical session; does not certify DAW behavior. |
+| macOS editor alignment | [EditorAlignmentSmoke](../../tests/native/EditorAlignmentSmoke.mm) | Checks top alignment with flipped and unflipped Cocoa parents, changing heights and nonzero bounds origins. Does not exercise host resize negotiation. |
 
 Record the platform and configuration when reporting a native or sanitizer run.

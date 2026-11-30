@@ -10,4 +10,5 @@ struct EditorWindowBounds
 };
 std::optional<EditorWindowBounds> editorWindowBounds(void* view,bool standalone);
 bool requestStandaloneWindowSize(void* view,int width,int height);
+void alignEditorToParentTop(void* view);
 }
