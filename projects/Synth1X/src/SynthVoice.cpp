@@ -320,17 +320,19 @@ namespace synth1x
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
             {
                 auto& core=*cores[v];
-                const bool tonal=core.oscillator.params.osc1Wave!=4 && core.oscillator.params.osc2Wave!=4;
-                bool coupled=ringEnabled || !core.oscillator.supportsFixedSpan(waveTableBankPtr,syncEnabled);
+                bool hasFm=false;
                 int i=0;
                 for(;i<numSamples && nativeCoarsePitch[v][i]==core.coarse.target;++i)
-                    coupled|=nativeFm[v][i].depth!=0.0f;
-                if(i!=numSamples || (coupled && !tonal))continue;
+                    hasFm|=nativeFm[v][i].depth!=0.0f;
+                if(i!=numSamples)continue;
+                using RenderPath=dsp::OscillatorSection::RenderPath;
+                const auto path=core.oscillator.selectRenderPath(waveTableBankPtr,syncEnabled,ringEnabled,hasFm);
+                if(path==RenderPath::frame)continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
                     .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
-                    coupled ? nativeFm[v].data() : nullptr);
+                    path==RenderPath::coupledRun ? nativeFm[v].data() : nullptr);
                 fixedSpan[v]=true;
             }
         }

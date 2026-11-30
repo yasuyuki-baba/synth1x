@@ -76,6 +76,17 @@ namespace synth1x::dsp {
                    (!stack || (params.osc1Wave>=0 && params.osc1Wave<=3));
         }
 
+        enum class RenderPath { frame, independentRun, coupledRun };
+
+        RenderPath selectRenderPath(const WaveTableBank* bank,bool sync,bool ring,bool hasFm) const noexcept
+        {
+            if(!ring && !hasFm && supportsFixedSpan(bank,sync))
+                return RenderPath::independentRun;
+            if(params.osc1Wave==4 || params.osc2Wave==4)
+                return RenderPath::frame;
+            return RenderPath::coupledRun;
+        }
+
         void renderFixedSpan(float* output,int count,const Input& input)
         {
             const bool stack=stackDial>=0.5f && input.bank;
