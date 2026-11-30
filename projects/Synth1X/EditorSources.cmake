@@ -1,0 +1,11 @@
+set(synth1x_editor_sources
+    Synth1XEditor.cpp
+    editor/EditorKeyboardFocus.cpp
+    editor/EditorWindowBounds.cpp
+    editor/EditorBackgroundImage.cpp
+    editor/EditorStyle.cpp
+    editor/EditorPaletteShell.cpp
+    editor/EditorPaletteWindow.cpp
+    editor/Synth1XPaletteEditor.cpp
+    editor/EditorControls.cpp
+    editor/Synth1XLibraryEditor.cpp)
