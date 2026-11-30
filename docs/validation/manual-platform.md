@@ -120,8 +120,11 @@ and enter `112.5%`. Enter commits; Escape and invalid inputs retain the scale.
 Check the actual readout after ordinary resizing, maximization and Keyboard
 open/close. Requests exceeding the work area or rejected by a plugin host must
 fit accepted bounds and display the accepted scale. Close/reopen the editor in
-the same instance and confirm its scale is retained. Sound automation, patch
-exports and project sound state must not acquire a display-scale parameter.
+the same instance and confirm its scale is retained. Choose **Set Current Zoom
+Level as Default**, then change the current zoom and open a new instance.
+Confirm it requests the saved zoom. For standalone, restart the app and verify
+the same preference. Restore the original default after the check. Sound
+automation, patch exports and project sound state keep display preferences separate.
 
 The bridge caches mapped source snapshots by a published parameter revision and
 random-history validity. Same-value setters, loads and recall publish revisions;

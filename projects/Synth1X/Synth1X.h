@@ -74,6 +74,8 @@ private:
     void reconcileEditorWindowSize();
     void refreshEditorScale();
     float editorScale=1.f;
+    float pendingInitialEditorScale=0.f;
+    bool editorScaleInitialized=false;
     bool reconcileEditorScale=false;
     int displayedOversampling=0;
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;

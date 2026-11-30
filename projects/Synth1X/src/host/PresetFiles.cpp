@@ -1,6 +1,7 @@
 #include "PresetFiles.h"
 #include "ProcessorBridge.h"
 #include "PatchLibrary.h"
+#include "editor/EditorResize.h"
 #include "LibraryFiles.h"
 #include "patch/PatchFormat.h"
 #include "patch/PatchLoader.h"
@@ -8,8 +9,13 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -618,6 +624,36 @@ bool PresetFiles::configureDirectory(const fs::path &path, std::string &error)
         return false;
     }
 }
+float PresetFiles::loadDefaultEditorScale(const fs::path& directory)
+{
+    try
+    {
+        std::istringstream input(readFile(directory / "default-editor-scale", 64));
+        input.imbue(std::locale::classic());
+        float scale;
+        if (input >> scale && (input >> std::ws).eof() && std::isfinite(scale)
+            && scale >= editor::editorMinimumScale && scale <= editor::editorMaximumScale)
+            return scale;
+    }
+    catch (const std::exception &)
+    {
+    }
+    return 1.f;
+}
+
+bool PresetFiles::saveDefaultEditorScale(const fs::path& directory, float scale, std::string& error)
+{
+    if (!std::isfinite(scale) || scale < editor::editorMinimumScale || scale > editor::editorMaximumScale)
+    {
+        error = "The editor scale must be between 50% and 400%.";
+        return false;
+    }
+    std::ostringstream output;
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<float>::max_digits10) << scale << '\n';
+    return writeFile(directory / "default-editor-scale", output.str(), true, error);
+}
+
 bool PresetFiles::saveStandaloneState(const std::vector<uint8_t> &bytes, std::string &error)
 {
     return writeFile(settingsDirectory() / "standalone.state", std::string(bytes.begin(), bytes.end()), true,

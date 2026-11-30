@@ -199,7 +199,7 @@ private:
 class DisplayScaleControl final : public IControl
 {
 public:
-    DisplayScaleControl(const IRECT& bounds,std::function<void(float)> change);
+    DisplayScaleControl(const IRECT& bounds,std::function<void(float)> change,std::function<void(float)> saveDefault);
     void Draw(IGraphics& graphics) override;
     void OnMouseDown(float x,float y,const IMouseMod& mod) override;
     void OnMouseDblClick(float x,float y,const IMouseMod& mod) override;
@@ -208,7 +208,7 @@ public:
     void setScale(float scale);
 private:
     IRECT valueBounds() const;
-    std::function<void(float)> onChange;
+    std::function<void(float)> onChange,onSaveDefault;
     IPopupMenu menu;
     std::string text="100%";
     float scale=1.f;

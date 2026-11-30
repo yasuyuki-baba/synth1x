@@ -595,8 +595,8 @@ void FooterChoiceControl::setText(const char* value) {
     text=value;SetDirty(false);
 }
 
-DisplayScaleControl::DisplayScaleControl(const IRECT& bounds,std::function<void(float)> change)
-    : IControl(bounds),onChange(std::move(change))
+DisplayScaleControl::DisplayScaleControl(const IRECT& bounds,std::function<void(float)> change,std::function<void(float)> saveDefault)
+    : IControl(bounds),onChange(std::move(change)),onSaveDefault(std::move(saveDefault))
 {
     SetTooltip("Type a display percentage (50–400%), or click the arrow to choose. Shows the actual UI scale, excluding OS DPI scaling.");
 }
@@ -626,6 +626,8 @@ void DisplayScaleControl::OnMouseDown(float x,float,const IMouseMod&) {
         menu.Clear();
         for(const int percent:synth1x::editor::editorScaleChoices)
             menu.AddItem((std::to_string(percent)+"%").c_str())->SetChecked(std::abs(scale*100.f-percent)<.05f);
+        menu.AddSeparator();
+        menu.AddItem("Set Current Zoom Level as Default");
         GetUI()->CreatePopupMenu(*this,menu,mRECT);
     }
 }
@@ -644,5 +646,7 @@ void DisplayScaleControl::OnPopupMenuSelection(IPopupMenu* selection,int) {
     const int index=selection->GetChosenItemIdx();
     if(index>=0 && index<static_cast<int>(synth1x::editor::editorScaleChoices.size()))
         onChange(synth1x::editor::editorScaleChoices[index]/100.f);
+    else if(index==static_cast<int>(synth1x::editor::editorScaleChoices.size())+1)
+        onSaveDefault(scale);
 }
 }

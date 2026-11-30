@@ -7,6 +7,7 @@
 #include "patch/PatchFormat.h"
 #include "patch/PatchLoader.h"
 #include <fstream>
+#include <limits>
 using namespace synth1x::host;
 namespace fs = std::filesystem;
 namespace
@@ -274,4 +275,25 @@ TEST(PresetFiles, MultipleSelectedTagsSurviveSessionRecallAndLegacyTagStillLoads
     browser.selectedTags.clear();browser.tag="Old tag";
     ASSERT_TRUE(synth1x::host::PresetBrowserState::deserialize(browser.serialize(),recalled));
     EXPECT_EQ(recalled.tag,"Old tag");EXPECT_TRUE(recalled.selectedTags.empty());
+}
+
+TEST(EditorZoomPreferences, PersistsExactScaleAndFallsBackForInvalidFiles)
+{
+    testfiles::Directory settings;
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.f);
+    std::string error;
+    for (float scale : {0.5f, 1.255f, 4.f})
+    {
+        ASSERT_TRUE(PresetFiles::saveDefaultEditorScale(settings.path, scale, error)) << error;
+        EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), scale);
+    }
+    EXPECT_FALSE(PresetFiles::saveDefaultEditorScale(settings.path,
+        std::numeric_limits<float>::quiet_NaN(), error));
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 4.f);
+
+    for (const auto* malformed : {"", "nan", "0.49", "4.01", "1.25 garbage", "1,25"})
+    {
+        write(settings.path / "default-editor-scale", malformed);
+        EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.f) << malformed;
+    }
 }
