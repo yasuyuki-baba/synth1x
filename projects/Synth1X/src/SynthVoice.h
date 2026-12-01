@@ -104,10 +104,31 @@ namespace synth1x
         int midiNote = 60;
 
     private:
+        friend class VoiceDispatcher;
+#if SYNTH1X_DIODE_PAIR
+        struct DeferredFilter
+        {
+            SynthVoice* voice{};
+            VoiceCore* core{};
+            dsp::StereoBalance balance;
+            float gain{};
+            std::array<float,256> samples,cutoff,amplitude;
+        };
+        void renderOrDeferFilter(audio::AudioBuffer<float>& output,int start,int count,
+                                 DeferredFilter& pending,DeferredFilter& next);
+        static void finishDeferredFilters(audio::AudioBuffer<float>& output,int start,int count,
+                                          DeferredFilter& first,DeferredFilter* second=nullptr);
+#endif
+
         friend class VoiceCorePool;
         static int mapWave(float norm) noexcept;
-        template<bool useFilterPair>
-        void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples);
+        template<bool useFilterPair,bool deferFilter=false>
+        void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples
+#if SYNTH1X_DIODE_PAIR
+                         ,DeferredFilter* pending=nullptr,DeferredFilter* deferred=nullptr
+#endif
+                         );
+        void finishVoiceSpan(const std::array<bool,8>& renderCore,bool bypassEnv);
         void releaseCores() noexcept;
         void detachCore (VoiceCore&) noexcept;
         void retireNote() noexcept;

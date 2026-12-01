@@ -88,7 +88,21 @@ namespace synth1x::dsp
             return type==static_cast<int>(Mode::Diode);
 #endif
         }
-        void renderPair(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
+        void renderPair(Filter& other,float* first,float* second,int frames,
+                        const float* firstCutoff,const float* secondCutoff) noexcept
+        {
+            for(int start=0;start<frames;)
+            {
+                const float firstIndex=firstCutoff[start],secondIndex=secondCutoff[start];
+                int end=start+1;
+                while(end<frames && firstCutoff[end]==firstIndex && secondCutoff[end]==secondIndex)++end;
+                renderPairRun(other,first+start,second+start,end-start,firstIndex,secondIndex);
+                start=end;
+            }
+        }
+
+    private:
+        void renderPairRun(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
         {
             const auto write=[&](int frame,float left,float right) {
                 first[frame]=finishSample(left);
@@ -114,6 +128,8 @@ namespace synth1x::dsp
             other.nativeDiode.configure(static_cast<int>(other.sampleRate),secondIndex,other.resonanceNorm);
             nativeDiode.processPair(other.nativeDiode,first,second,frames,write);
         }
+
+    public:
 #endif
         float processSample (float input, float envelope) noexcept
         {
