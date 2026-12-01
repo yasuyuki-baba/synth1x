@@ -83,7 +83,7 @@ namespace synth1x
         if(!dsp::OversamplingSettings::valid(factor) || (factor==1 && audioFactor==1))return;
         audioFactor=factor;
         corePool.setAudioFactor(currentSampleRate,factor);
-        for(auto& channel:audioDownsamplers)channel.setFactor(factor);
+        audioDownsamplers.setFactor(factor);
         outputPipeline.setOversamplingFactor(factor);
         for(int i=0;i<synth.getNumVoices();++i)
             if(auto* voice=dynamic_cast<SynthVoice*>(synth.getVoice(i)))
@@ -99,7 +99,7 @@ namespace synth1x
         const bool preserveVoices = !sharedModulation.isInitial()
             && params.playMode == 0
             && (params.lfo1.on || params.lfo2.on);
-        if(!preserveVoices || rateChanged)for(auto& channel:audioDownsamplers)channel.reset();
+        if(!preserveVoices || rateChanged)audioDownsamplers.reset();
         currentSampleRate = sampleRate;
         outputPipeline.prepareGain(sampleRate,preserveVoices);
         if (!preserveVoices)
@@ -211,15 +211,10 @@ namespace synth1x
             bool nonzero=false;
             for(int frame=0;frame<count;++frame)
             {
-                std::array<float,2> output{};
-                for(int channel=0;channel<2;++channel)
-                {
-                    std::array<float,16> values{};
-                    for(int step=0;step<audioFactor;++step)
-                        values[step]=oversampledAudio[channel][(start+frame-audioChunkStart)*audioFactor+step];
-                    output[channel]=audioDownsamplers[channel].process(values);
-                    nonzero=nonzero || output[channel]!=0;
-                }
+                const int offset=(start+frame-audioChunkStart)*audioFactor;
+                const auto output=audioDownsamplers.process(oversampledAudio[0].data()+offset,
+                    oversampledAudio[1].data()+offset);
+                nonzero=nonzero || output[0]!=0 || output[1]!=0;
                 if(buffer.getNumChannels()==1)buffer.setSample(0,start+frame,(output[0]+output[1])*.5f);
                 else for(int channel=0;channel<2;++channel)buffer.setSample(channel,start+frame,output[channel]);
             }

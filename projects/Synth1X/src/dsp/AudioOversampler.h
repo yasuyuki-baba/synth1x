@@ -1,63 +1,80 @@
 #pragma once
 #include "OversamplingSettings.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <type_traits>
+#include "StereoFloat.h"
+
+#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 namespace synth1x::dsp
 {
-class OversamplingFilter
+inline const std::array<float,65>& oversamplingCoefficients() noexcept
+{
+    static const auto values=[] {
+        std::array<float,65> h{};float sum=0;
+        constexpr float pi=3.14159265358979323846f;
+        for(int i=0;i<65;++i)
+        {
+            const int n=i-32;
+            const float window=.42f-.5f*std::cos(2*pi*i/64)+.08f*std::cos(4*pi*i/64);
+            const float tap=n==0 ? .5f : n%2==0 ? 0 : std::sin(.5f*pi*n)/(pi*n);
+            h[i]=static_cast<float>(tap*window);sum+=h[i];
+        }
+        for(auto& tap:h)tap=static_cast<float>(tap/sum);
+        return h;
+    }();
+    return values;
+}
+
+template<class Sample>
+class OversamplingFir
 {
 public:
-    OversamplingFilter() noexcept { (void)coefficients(); }
+    OversamplingFir() noexcept { (void)coefficients(); }
     void reset() noexcept { history={};head=64; }
-    void push(float value) noexcept { if(++head==65)head=0;history[head]=value; }
-    float value() const noexcept
+    void push(Sample value) noexcept { if(++head==65)head=0;history[head]=value; }
+    Sample value() const noexcept
     {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
         const auto& h=coefficients();
         int center=head+33;
         if(center>=65)center-=65;
-        float result=h[32]*history[center];
+        Sample result=Sample(h[32])*history[center];
         int index=head-1;
         if(index<0)index+=65;
         // Visit odd taps in coefficient order, wrapping within one ring.
         for(int i=1;i<65;i+=2)
         {
-            result+=h[i]*history[index];
+            result+=Sample(h[i])*history[index];
             index-=2;
             if(index<0)index+=65;
         }
         return result;
     }
-    static const std::array<float,65>& coefficients() noexcept
-    {
-        static const auto values=[] {
-            std::array<float,65> h{};float sum=0;
-            constexpr float pi=3.14159265358979323846f;
-            for(int i=0;i<65;++i)
-            {
-                const int n=i-32;
-                const float window=.42f-.5f*std::cos(2*pi*i/64)+.08f*std::cos(4*pi*i/64);
-                const float tap=n==0 ? .5f : n%2==0 ? 0 : std::sin(.5f*pi*n)/(pi*n);
-                h[i]=static_cast<float>(tap*window);sum+=h[i];
-            }
-            for(auto& tap:h)tap=static_cast<float>(tap/sum);
-            return h;
-        }();
-        return values;
-    }
+    static const std::array<float,65>& coefficients() noexcept { return oversamplingCoefficients(); }
 private:
-    std::array<float,65> history{};
+    std::array<Sample,65> history{};
     int head=64;
 };
 
-class AudioDownsampler
+using OversamplingFilter=OversamplingFir<float>;
+
+template<class Sample>
+class OversamplingDownsampler
 {
 public:
     void setFactor(int next) noexcept
     { if(OversamplingSettings::valid(next) && next!=factor){factor=next;reset();} }
     int getFactor() const noexcept { return factor; }
     void reset() noexcept { for(auto& stage:stages)stage.reset(); }
-    float process(const std::array<float,16>& input) noexcept
+    Sample process(const std::array<Sample,16>& input) noexcept
     {
         if(factor==1)return input[0];
         auto values=input;
@@ -67,40 +84,88 @@ public:
             {
                 // Phase zero keeps the total delay an integral host-frame count.
                 stages[stage].push(values[i*2]);
-                const float output=stages[stage].value();
+                const Sample output=stages[stage].value();
                 stages[stage].push(values[i*2+1]);values[i]=output;
             }
         return values[0];
     }
 private:
     int factor=1;
-    std::array<OversamplingFilter,4> stages;
+    std::array<OversamplingFir<Sample>,4> stages;
 };
 
-class AudioUpsamplingStage
+using AudioDownsampler=OversamplingDownsampler<float>;
+
+template<class Sample>
+class UpsamplingStage
 {
 public:
-    AudioUpsamplingStage() noexcept { (void)OversamplingFilter::coefficients(); }
+    UpsamplingStage() noexcept { (void)OversamplingFilter::coefficients(); }
     void reset() noexcept { history={};head=0; }
 
-    std::array<float,2> process(float input) noexcept
+    std::array<Sample,2> process(Sample input) noexcept
     {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
         head=(head+31)&31;
-        history[head]=history[head+32]=input*2;
+        history[head]=history[head+32]=input*Sample(2.0f);
         const auto& weights=OversamplingFilter::coefficients();
 
         // In the zero-stuffed FIR, even output positions use only the center
         // tap. The other phase uses the odd taps in the original summation order.
-        const float even=weights[32]*history[head+16]+0.0f;
-        float odd=0.0f;
+        const Sample even=Sample(weights[32])*history[head+16]+Sample(0.0f);
+        Sample odd=0.0f;
         for(int i=0;i<32;++i)
-            odd+=weights[2*i+1]*history[head+i];
+            odd+=Sample(weights[2*i+1])*history[head+i];
         return {even,odd};
     }
 private:
     // Mirror the ring so the 32-tap phase reads one contiguous span.
-    std::array<float,64> history{};
+    std::array<Sample,64> history{};
     int head=0;
+};
+
+using AudioUpsamplingStage=UpsamplingStage<float>;
+
+class StereoAudioDownsampler
+{
+public:
+    void setFactor(int next) noexcept
+    {
+#if SYNTH1X_STEREO_SIMD
+        down.setFactor(next);
+#else
+        for(auto& channel:down)channel.setFactor(next);
+#endif
+    }
+    void reset() noexcept
+    {
+#if SYNTH1X_STEREO_SIMD
+        down.reset();
+#else
+        for(auto& channel:down)channel.reset();
+#endif
+    }
+    std::array<float,2> process(const float* left,const float* right) noexcept
+    {
+#if SYNTH1X_STEREO_SIMD
+        std::array<StereoFloat,16> frames;
+        for(int i=0;i<down.getFactor();++i)frames[i]=StereoFloat(left[i],right[i]);
+        return down.process(frames).read();
+#else
+        std::array<float,16> first{},second{};
+        std::copy_n(left,down[0].getFactor(),first.begin());
+        std::copy_n(right,down[1].getFactor(),second.begin());
+        return {down[0].process(first),down[1].process(second)};
+#endif
+    }
+private:
+#if SYNTH1X_STEREO_SIMD
+    OversamplingDownsampler<StereoFloat> down;
+#else
+    std::array<AudioDownsampler,2> down;
+#endif
 };
 
 class StereoOversampler
@@ -111,15 +176,23 @@ public:
         if(!OversamplingSettings::valid(next) || next==factor)return;
         factor=next;
         silentLinearFrames=0;
-        for(auto& channel:up)for(auto& stage:channel)stage.reset();
+        resetUpsamplers();
+#if SYNTH1X_STEREO_SIMD
+        down.setFactor(next);
+#else
         for(auto& channel:down)channel.setFactor(next);
+#endif
     }
     int getFactor() const noexcept { return factor; }
     void reset() noexcept
     {
         silentLinearFrames=0;
-        for(auto& channel:up)for(auto& stage:channel)stage.reset();
+        resetUpsamplers();
+#if SYNTH1X_STEREO_SIMD
+        down.reset();
+#else
         for(auto& channel:down)channel.reset();
+#endif
     }
 
     std::array<float,2> processLinear(float left,float right) noexcept
@@ -133,7 +206,7 @@ public:
             ++silentLinearFrames;
         }
         else silentLinearFrames=0;
-        return processFrame(left,right,[](float*,float*,int){});
+        return processFrame(left,right,LinearKernel{});
     }
 
     template<class Kernel> std::array<float,2> process(float left,float right,Kernel&& kernel) noexcept
@@ -143,8 +216,45 @@ public:
     }
 
 private:
+    struct LinearKernel { void operator()(float*,float*,int) const noexcept {} };
+    void resetUpsamplers() noexcept
+    {
+#if SYNTH1X_STEREO_SIMD
+        for(auto& stage:up)stage.reset();
+#else
+        for(auto& channel:up)for(auto& stage:channel)stage.reset();
+#endif
+    }
     template<class Kernel> std::array<float,2> processFrame(float left,float right,Kernel&& kernel) noexcept
     {
+#if SYNTH1X_STEREO_SIMD
+        std::array<StereoFloat,16> values;
+        values[0]=StereoFloat(left,right);
+        for(int count=1,stage=0;count<factor;count*=2,++stage)
+        {
+            std::array<StereoFloat,16> next;
+            for(int i=0;i<count;++i)
+            {
+                const auto pair=up[stage].process(values[i]);
+                next[2*i]=pair[0];
+                next[2*i+1]=pair[1];
+            }
+            std::copy_n(next.begin(),2*count,values.begin());
+        }
+        if constexpr(!std::is_same_v<std::remove_cvref_t<Kernel>,LinearKernel>)
+        {
+            // Existing nonlinear effects still receive their planar buffers.
+            std::array<float,16> first{},second{};
+            for(int i=0;i<factor;++i)
+            {
+                const auto frame=values[i].read();
+                first[i]=frame[0];second[i]=frame[1];
+            }
+            kernel(first.data(),second.data(),factor);
+            for(int i=0;i<factor;++i)values[i]=StereoFloat(first[i],second[i]);
+        }
+        return down.process(values).read();
+#else
         std::array<std::array<float,16>,2> values{};
         values[0][0]=left;values[1][0]=right;
         for(int channel=0;channel<2;++channel)
@@ -161,10 +271,20 @@ private:
             }
         kernel(values[0].data(),values[1].data(),factor);
         return {down[0].process(values[0]),down[1].process(values[1])};
+#endif
     }
     int factor=1;
     int silentLinearFrames=0;
+#if SYNTH1X_STEREO_SIMD
+    std::array<UpsamplingStage<StereoFloat>,4> up;
+    OversamplingDownsampler<StereoFloat> down;
+#else
     std::array<std::array<AudioUpsamplingStage,4>,2> up;
     std::array<AudioDownsampler,2> down;
+#endif
 };
 }
+
+#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#pragma GCC pop_options
+#endif

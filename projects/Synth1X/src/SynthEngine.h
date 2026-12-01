@@ -97,7 +97,7 @@ namespace synth1x
         void initWaveTables (float sampleRate);
         int audioFactor=1;
         std::array<std::array<float,256*16>,2> oversampledAudio{};
-        std::array<dsp::AudioDownsampler,2> audioDownsamplers;
+        dsp::StereoAudioDownsampler audioDownsamplers;
         RenderControls params;
         render::RenderHistory renderHistory;
         dsp::SharedModulationRuntime sharedModulation;
