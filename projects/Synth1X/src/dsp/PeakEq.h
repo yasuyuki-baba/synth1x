@@ -1,7 +1,13 @@
 #pragma once
+#include "StereoFloat.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 namespace synth1x::dsp
 {
@@ -64,15 +70,60 @@ namespace synth1x::dsp
 #endif
             if(levelDial==64)return input;
             auto& state=states[static_cast<size_t>(std::clamp(channel,0,1))];
-            float output=input*b0;output+=state.x1*b1;output+=state.x2*b2;output-=state.y1*a1;output-=state.y2*a2;
-            state.x2=state.x1;state.x1=input;state.y2=state.y1;state.y1=output;return output;
+            return step(input,state,b0,b1,b2,a1,a2);
         }
         std::array<float,8> snapshot() const noexcept {return {frequencyHz,gainDb,quality,b0,b1,b2,a1,a2};}
+#if SYNTH1X_STEREO_SIMD
+        void processStereo(float* left,float* right,int count) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            if(levelDial==64)return;
+            State<StereoFloat> state{{states[0].x1,states[1].x1},{states[0].x2,states[1].x2},
+                {states[0].y1,states[1].y1},{states[0].y2,states[1].y2}};
+            const StereoFloat b0pair(b0),b1pair(b1),b2pair(b2),a1pair(a1),a2pair(a2);
+            for(int i=0;i<count;++i)
+            {
+                const StereoFloat input(left[i],right[i]);
+                const auto output=step(input,state,b0pair,b1pair,b2pair,a1pair,a2pair);
+                const auto lanes=output.read();
+                left[i]=lanes[0];right[i]=lanes[1];
+            }
+            const auto first=state.x1.read(),second=state.x2.read(),third=state.y1.read(),fourth=state.y2.read();
+            for(int channel=0;channel<2;++channel)
+                states[channel]={first[channel],second[channel],third[channel],fourth[channel]};
+        }
+#endif
     private:
-        struct State {float x1=0,x2=0,y1=0,y2=0;};
-        std::array<State,2> states {};
+        template<class Sample>
+        struct State {Sample x1{},x2{},y1{},y2{};};
+
+        template<class Sample>
+        static Sample step(Sample input,State<Sample>& state,Sample b0,Sample b1,Sample b2,
+                           Sample a1,Sample a2) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            Sample output=input*b0;
+            output=output+state.x1*b1;
+            output=output+state.x2*b2;
+            output=output-state.y1*a1;
+            output=output-state.y2*a2;
+            state.x2=state.x1;
+            state.x1=input;
+            state.y2=state.y1;
+            state.y1=output;
+            return output;
+        }
+        std::array<State<float>,2> states {};
         int sampleRate=44100;
         float frequencyDial=64,levelDial=64,qDial=0;
         float frequencyHz=1000,gainDb=0,quality=1,b0=1,b1=0,b2=0,a1=0,a2=0;
     };
 }
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif

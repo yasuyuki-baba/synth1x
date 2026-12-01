@@ -1,7 +1,13 @@
 #pragma once
+#include "StereoFloat.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 namespace synth1x::dsp
 {
@@ -55,14 +61,45 @@ namespace synth1x::dsp
 #endif
             if (bypass) return input;
             const auto c = static_cast<size_t> (std::clamp(channel,0,1));
-            const float output=input*b0+x[c]*b1+y[c]*feedback;
-            x[c]=input; y[c]=output; return output;
+            return step(input,x[c],y[c],b0,b1,feedback);
         }
         float getB() const noexcept { return b; }
         float getFeedback() const noexcept { return feedback; }
         float getFrequency() const noexcept { return frequency; }
         bool isBypassed() const noexcept {return bypass;}
+#if SYNTH1X_STEREO_SIMD
+        void processStereo(float* left,float* right,int count) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            if(bypass)return;
+            StereoFloat priorInput(x[0],x[1]),priorOutput(y[0],y[1]);
+            const StereoFloat first(b0),second(b1),pole(feedback);
+            for(int i=0;i<count;++i)
+            {
+                const StereoFloat input(left[i],right[i]);
+                const auto output=step(input,priorInput,priorOutput,first,second,pole);
+                const auto lanes=output.read();
+                left[i]=lanes[0];right[i]=lanes[1];
+            }
+            x=priorInput.read();y=priorOutput.read();
+        }
+#endif
     private:
+        template<class Sample>
+        static Sample step(Sample input,Sample& priorInput,Sample& priorOutput,
+                           Sample first,Sample second,Sample pole) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const Sample output=input*first+priorInput*second+priorOutput*pole;
+            priorInput=input;
+            priorOutput=output;
+            return output;
+        }
+
         int sampleRate {44100};
         float dial {64};
         bool bypass {false};
@@ -71,3 +108,7 @@ namespace synth1x::dsp
         std::array<float,2> x {},y {};
     };
 }
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
