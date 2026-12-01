@@ -125,6 +125,7 @@ namespace synth1x
         int pitchBendOffset {};
         dsp::VoiceLifecycle lifecycle;
         float  level  { 0.0f };
+        int filterVelocityLevel {};
 
         std::array<VoiceCore*,8> cores {};
         VoiceCorePool& pool;

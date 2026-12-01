@@ -91,6 +91,7 @@ namespace synth1x
         lifecycle.noteStarted();
         midiNote = midiNoteNumber;
         level = velocity;
+        filterVelocityLevel=dsp::FilterPerformance::velocityLevel(static_cast<int>(std::lround(velocity*127.0f)));
 
         const bool nativeGlide = !params.portamentoAuto || transition.glide;
 
@@ -502,8 +503,8 @@ namespace synth1x
             core.unisonOffset = layout.filterIndex[layoutSlot(v)];
             // CVcf keeps its note while a legato assignment retunes only CVCO.
             const int filterNote=core.filterMidiNote;
-            dsp::VoiceEnvelopeConfigurator::filter(core.filterEnvelope,core.keyboardOffset,core.unisonOffset,
-                filterSettings,filterNote,level,sampleRate);
+            dsp::VoiceEnvelopeConfigurator::filterWithVelocityLevel(core.filterEnvelope,core.keyboardOffset,core.unisonOffset,
+                filterSettings,filterNote,filterVelocityLevel,sampleRate);
         }
         // VCO pitch decay continues after MIDI note-off, while VCA releases.
     }
