@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <cmath>
 #include "DiodeLanes.h"
 
@@ -60,12 +62,29 @@ namespace synth1x::dsp
         }
         float process(float input) noexcept
         {
+            // Past resonance can leave a high-pass tail after k returns to zero.
+            if(coefficients.k==0.0 && std::bit_cast<uint64_t>(state[4])==0 && lastRate>0)
+                return processWithoutFeedback(input);
+            return processScalar<true>(input);
+        }
+
+    private:
+#if defined(_MSC_VER)
+        __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+        [[gnu::noinline]]
+#endif
+        float processWithoutFeedback(float input) noexcept { return processScalar<false>(input); }
+
+        template<bool feedbackActive>
+        float processScalar(float input) noexcept
+        {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
             double output=0;
             for(int sub=0;sub<oversampling;++sub)
-                output=step(state,coefficients,sub==0 ? static_cast<double>(input) : 0.0,
+                output=step<feedbackActive>(state,coefficients,sub==0 ? static_cast<double>(input) : 0.0,
                     [](double value) {
                         return std::abs(value)>3.0 ? std::copysign(1.0,value) :
                             ((value*value+27.0)*value)/((value*9.0)*value+27.0);
@@ -73,6 +92,7 @@ namespace synth1x::dsp
             return static_cast<float>(output*scale);
         }
 
+    public:
 #if SYNTH1X_DIODE_PAIR
         template<class WriteFrame>
         void processPair(DiodeKernel& other,const float* first,const float* second,int frames,WriteFrame writeFrame) noexcept
@@ -154,7 +174,7 @@ namespace synth1x::dsp
             T denominator;
         };
 
-        template<class T,class Shape>
+        template<bool feedbackActive=true,class T,class Shape>
         static T step(std::array<T,5>& state,const StepCoefficients<T>& coefficients,T input,Shape shape) noexcept
         {
 #if defined(__clang__)
@@ -164,8 +184,14 @@ namespace synth1x::dsp
             const T t3=state[2]*coefficients.ib+t4*coefficients.b;
             const T t2=state[1]*coefficients.ic+t3*coefficients.d;
             const T t1=state[0]*coefficients.ia+t2*coefficients.h;
-            T sum=t2*coefficients.c+t1*coefficients.f;sum=sum+t3*coefficients.p;sum=sum+t4;
-            const T u=(input-sum*coefficients.feedback-state[4]*coefficients.hpNegative)*coefficients.denominator;
+            T u=input;
+            if constexpr(feedbackActive)
+            {
+                T sum=t2*coefficients.c+t1*coefficients.f;sum=sum+t3*coefficients.p;sum=sum+t4;
+                u=(input-sum*coefficients.feedback-state[4]*coefficients.hpNegative)*coefficients.denominator;
+            }
+            else
+                u=input+0.0;
             const T shaped=shape(u)*1.2857142857142858;
             const T v1=shaped*coefficients.e+t1;
             const T v2=v1*coefficients.d+t2;
@@ -175,7 +201,8 @@ namespace synth1x::dsp
             state[1]=((v3+v1)*.5-state[1])*coefficients.G+v2;
             state[2]=((v4+v2)*.5-state[2])*coefficients.G+v3;
             state[3]=(v3*.5-state[3])*coefficients.G+v4;
-            state[4]=state[4]+(v4*coefficients.k-state[4])*coefficients.hpB;
+            if constexpr(feedbackActive)
+                state[4]=state[4]+(v4*coefficients.k-state[4])*coefficients.hpB;
             return v3;
         }
 

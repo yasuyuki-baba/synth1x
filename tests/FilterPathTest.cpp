@@ -169,7 +169,8 @@ TEST(FilterPath, PairedDiodeKeepsScalarBitsAcrossIndependentCutoffSpans)
             const double secondIndex=span%7==0 ? 999.75 : 1023.0;
             for (auto* kernels : {&scalar,&paired})
             {
-                (*kernels)[0].configure(rate,firstIndex,1.0f);
+                // Exercise fresh zero feedback and its transition back from a resonant tail.
+                (*kernels)[0].configure(rate,firstIndex,span>=32 && span<192 ? 1.0f : 0.0f);
                 (*kernels)[1].configure(rate,secondIndex,span<128 ? 1.0f : 0.8f);
             }
             for (std::size_t frame=0;frame<first.size();++frame)
