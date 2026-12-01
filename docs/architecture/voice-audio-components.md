@@ -57,6 +57,14 @@ filter envelope and receiver controls. It does not select a second envelope or
 cutoff approximation. Oscillator envelope generation likewise belongs to the
 physical core; adapters borrow prepared physical LFO controls.
 
+The dispatcher selects the paired Diode renderer for eligible Unison voices.
+At 1x, two independent physical cores can share SIMD instructions when their
+oscillator spans are already prepared. Each core keeps its own coefficients,
+recurrence state and limiter. The pair splits at cutoff changes on either core.
+Both renderers use the same recurrence and preserve the core summing order.
+Single cores, unpaired cores, oversampled audio and builds without SSE2 or
+ARM64 NEON use the scalar path.
+
 Static and modulated FM consume the same physical-core depth buffer and phase
 correction. Voice owns no separate static-FM smoother, and the audio adapter has
 no static/modulated depth selector. All LFO slots enter their physical receivers

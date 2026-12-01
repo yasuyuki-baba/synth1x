@@ -289,6 +289,10 @@ namespace synth1x
         // higher polyphonic cores retain their paused receiver history.
         const bool primaryOnly=nativeOmniInput && params!=nullptr && params->playMode!=0 && corePool!=nullptr;
         const auto* primary=primaryOnly ? corePool->primaryOwner() : nullptr;
+#if SYNTH1X_DIODE_PAIR
+        const bool useDiodeUnison=params!=nullptr && params->unisonVoices>1
+            && params->filterType==static_cast<int>(dsp::Filter::Mode::Diode);
+#endif
         for(int i=0;i<getNumVoices();++i)
         {
             auto* entry=getVoice(i);
@@ -301,6 +305,10 @@ namespace synth1x
                 voice->setRenderWorkspaceOrigin(nativeWorkspaceOrigin);
                 voice->setAmplitudeGainHorizon(gainHorizon,gainBoundary);
                 voice->beginOutputObservation();
+#if SYNTH1X_DIODE_PAIR
+                if(useDiodeUnison)voice->renderDiodeUnisonBlock(output,start,count);
+                else
+#endif
                 voice->renderNextBlock(output,start,count);
                 renderedSignal=renderedSignal || voice->didRenderSignal();
                 effectClockActive=effectClockActive || voice->hasEffectClockInput();

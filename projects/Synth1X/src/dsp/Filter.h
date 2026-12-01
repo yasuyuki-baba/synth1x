@@ -77,9 +77,19 @@ namespace synth1x::dsp
                 nativeStateVariable.configure(sampleRate,index,resonanceNorm);
                 filtered=nativeStateVariable.process(input,static_cast<int>(mode));
             }
-            const float output=nativeLimiter.process(filtered);
-            return saturationCurve>0 ? saturate(output,saturationCurve) : output;
+            return finishSample(filtered);
         }
+#if SYNTH1X_DIODE_PAIR
+        void renderDiodePair(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
+        {
+            nativeDiode.configure(static_cast<int>(sampleRate),firstIndex,resonanceNorm);
+            other.nativeDiode.configure(static_cast<int>(other.sampleRate),secondIndex,other.resonanceNorm);
+            nativeDiode.processPair(other.nativeDiode,first,second,frames,[&](int frame,float x,float y) {
+                first[frame]=finishSample(x);
+                second[frame]=other.finishSample(y);
+            });
+        }
+#endif
         float processSample (float input, float envelope) noexcept
         {
             const bool bypass = offline::bypassFilter();
@@ -91,6 +101,11 @@ namespace synth1x::dsp
             return processNativeIndex(input,index);
         }
     private:
+        float finishSample(float filtered) noexcept
+        {
+            const float output=nativeLimiter.process(filtered);
+            return saturationCurve>0 ? saturate(output,saturationCurve) : output;
+        }
         Mode mode {Mode::LP12};
         float sampleRate {44100.0f};
         float cutoffIndex {1023.0f}, resonanceNorm {0.0f};

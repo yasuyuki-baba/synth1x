@@ -40,6 +40,10 @@ namespace synth1x
                               int startSample,
                               int numSamples) override;
 
+#if SYNTH1X_DIODE_PAIR
+        void renderDiodeUnisonBlock(::synth1x::audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples);
+#endif
+
         void setWaveTableBank (const synth1x::WaveTableBank* bank);
         void setGlobalLfoBlock (const dsp::LfoBlock* block) { globalLfoBlock = block; }
         void setAmplitudeGainHorizon(int horizon,int boundary) noexcept
@@ -101,6 +105,9 @@ namespace synth1x
 
     private:
         friend class VoiceCorePool;
+        static int mapWave(float norm) noexcept;
+        template<bool useDiodePair>
+        void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples);
         void releaseCores() noexcept;
         void detachCore (VoiceCore&) noexcept;
         void retireNote() noexcept;
