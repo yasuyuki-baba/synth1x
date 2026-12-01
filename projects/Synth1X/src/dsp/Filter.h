@@ -80,14 +80,31 @@ namespace synth1x::dsp
             return finishSample(filtered);
         }
 #if SYNTH1X_DIODE_PAIR
-        void renderDiodePair(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
+        static constexpr bool supportsPairedMode(int type) noexcept
         {
+#if SYNTH1X_STEREO_SIMD
+            if(type==static_cast<int>(Mode::LP24))return true;
+#endif
+            return type==static_cast<int>(Mode::Diode);
+        }
+        void renderPair(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
+        {
+            const auto write=[&](int frame,float left,float right) {
+                first[frame]=finishSample(left);
+                second[frame]=other.finishSample(right);
+            };
+#if SYNTH1X_STEREO_SIMD
+            if(mode==Mode::LP24)
+            {
+                nativeLp24.configure(firstIndex,resonanceNorm);
+                other.nativeLp24.configure(secondIndex,other.resonanceNorm);
+                nativeLp24.processPair(other.nativeLp24,first,second,frames,write);
+                return;
+            }
+#endif
             nativeDiode.configure(static_cast<int>(sampleRate),firstIndex,resonanceNorm);
             other.nativeDiode.configure(static_cast<int>(other.sampleRate),secondIndex,other.resonanceNorm);
-            nativeDiode.processPair(other.nativeDiode,first,second,frames,[&](int frame,float x,float y) {
-                first[frame]=finishSample(x);
-                second[frame]=other.finishSample(y);
-            });
+            nativeDiode.processPair(other.nativeDiode,first,second,frames,write);
         }
 #endif
         float processSample (float input, float envelope) noexcept
