@@ -992,8 +992,12 @@ TEST(BoundedPrecision, LongRunningSlewClocksRemainSettledAndCanRestart)
     FmControlBuffer fmBuffer{};
     VoiceSpanBuffer spans{};
     spans[0]=64;
-    OscillatorControlRenderer::fm(settings,{},fm,64,envelope,spans,fmBuffer,&coarse,&exponents);
+    const auto settled=OscillatorControlRenderer::fm(settings,{},fm,64,envelope,spans,fmBuffer,&coarse,&exponents);
+    EXPECT_TRUE(settled.coarseAtTarget);
     EXPECT_EQ(coarse.elapsed,limit);
     coarse.set(1,true);
     EXPECT_EQ(coarse.elapsed,0);
+    std::fill_n(spans.begin(),64,1);
+    const auto moving=OscillatorControlRenderer::fm(settings,{},fm,64,envelope,spans,fmBuffer,&coarse,&exponents);
+    EXPECT_FALSE(moving.coarseAtTarget);
 }

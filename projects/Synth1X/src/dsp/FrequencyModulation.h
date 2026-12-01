@@ -37,6 +37,13 @@ namespace synth1x::dsp
         }
         template<class Segment> int render(double desired,int frames,int rate,Segment&& segment,bool oneRegion=false,bool advanceSlew=true) noexcept
         {
+            return renderSpans(desired,frames,rate,[&](double value,int count) {
+                for(int i=0;i<count;++i)segment(value);
+            },oneRegion,advanceSlew);
+        }
+
+        template<class Segment> int renderSpans(double desired,int frames,int rate,Segment&& segment,bool oneRegion=false,bool advanceSlew=true) noexcept
+        {
             const int requested=frames;
             while(frames>0)
             {
@@ -53,12 +60,12 @@ namespace synth1x::dsp
                 // shortening the kernel call to its remaining slew length.
                 elapsed=std::min(elapsed+frames,rate/1000);
                 const bool slewing=current!=target;
-                for(int i=0;i<count;++i)
+                // Ring advances the dispatch clock while holding the FM slew.
+                if(!slewing || !advanceSlew)segment(current,count);
+                else for(int i=0;i<count;++i)
                 {
-                    segment(current);
-                    // Ring dispatch retains the receiver clock and target, but its
-                    // audio kernel does not consume the FM slew.
-                    if(advanceSlew && slewing && remaining>0)
+                    segment(current,1);
+                    if(remaining>0)
                     {
                         if((remaining&31)==0)
                         {
