@@ -24,9 +24,12 @@ namespace synth1x::dsp
         static void envelope(const OscillatorControlSettings& config,const ReceiverLfoView& lfos,
             FilterEnvelope& state,int count,VoiceControlBuffer& pitch,VoiceSpanBuffer& remaining)
         {
-            std::fill_n(pitch.data(),count,0);
-            for(int i=0;i<count;++i)remaining[i]=count-i;
-            if(!config.envelopeEnabled)return;
+            if(!config.envelopeEnabled)
+            {
+                std::fill_n(pitch.data(),count,0);
+                for(int i=0;i<count;++i)remaining[i]=count-i;
+                return;
+            }
             int position=0;
             while(position<count)
             {
@@ -42,9 +45,10 @@ namespace synth1x::dsp
         static void glide(const OscillatorControlSettings& config,const ReceiverLfoView& lfos,
             Portamento& state,int count,VoiceSpanBuffer& remaining,VoiceControlBuffer& pitch)
         {
-            std::fill_n(pitch.data(),count,0);
+            if(config.portamentoDial<0 || !config.applyPortamento)
+                std::fill_n(pitch.data(),count,0);
             if(config.portamentoDial<0)return;
-            const float seconds=Portamento::timeSeconds(config.portamentoDial);
+            const float seconds=config.portamentoDial==0 ? 0.f : Portamento::timeSeconds(config.portamentoDial);
             if(state.seconds!=seconds || state.duration!=static_cast<int>(static_cast<float>(config.sampleRate)*seconds))
                 state.setDuration(seconds,static_cast<int>(config.sampleRate));
             int position=0;
@@ -54,9 +58,10 @@ namespace synth1x::dsp
                 if(config.oscillatorLfo)frames=lfos.oscillatorFrames(position,frames);
                 state.render(frames,[&](float control,int size) {
                     if(config.applyPortamento)std::fill_n(pitch.data()+position,size,control);
-                    // FM dispatch is nested inside each glide region, even
-                    // when consecutive pitch values happen to be equal.
-                    for(int i=0;i<size;++i)remaining[position+i]=size-i;
+                    // FM dispatch is nested inside each glide region. The
+                    // existing countdown already describes an unsplit region.
+                    if(size!=remaining[position])
+                        for(int i=0;i<size;++i)remaining[position+i]=size-i;
                     position+=size;
                 });
             }
