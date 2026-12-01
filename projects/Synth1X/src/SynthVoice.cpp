@@ -244,6 +244,7 @@ namespace synth1x
         std::array<std::array<float,256>,8> nativeCoarsePitch;
         std::array<dsp::VoiceControlBuffer,8> nativeGlidePitch,nativeModPitch,nativeCutoffIndices;
         std::array<dsp::FmControlBuffer,8> nativeFm;
+        std::array<dsp::OscillatorControlRenderer::FmSpan,8> fmSpans;
         std::array<dsp::VoiceSpanBuffer,8> nativeModRemaining;
         // Preserve the native stage order across all cores. Child controllers
         // retain separate oscillator-envelope/glide/FM and filter partitions.
@@ -254,7 +255,7 @@ namespace synth1x
             dsp::OscillatorControlRenderer::glide(oscillatorControl,lfoView,cores[v]->portamento,
                 numSamples,nativeModRemaining[v],nativeGlidePitch[v]);
         for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-            dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,cores[v]->fm,
+            fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,cores[v]->fm,
                 numSamples,nativeModPitch[v],nativeModRemaining[v],nativeFm[v],
                 &cores[v]->coarse,&nativeCoarsePitch[v]);
         for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
@@ -320,13 +321,9 @@ namespace synth1x
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
             {
                 auto& core=*cores[v];
-                bool hasFm=false;
-                int i=0;
-                for(;i<numSamples && nativeCoarsePitch[v][i]==core.coarse.target;++i)
-                    hasFm|=nativeFm[v][i].depth!=0.0f;
-                if(i!=numSamples)continue;
+                if(!fmSpans[v].coarseAtTarget)continue;
                 using RenderPath=dsp::OscillatorSection::RenderPath;
-                const auto path=core.oscillator.selectRenderPath(waveTableBankPtr,syncEnabled,ringEnabled,hasFm);
+                const auto path=core.oscillator.selectRenderPath(waveTableBankPtr,syncEnabled,ringEnabled,fmSpans[v].hasFm);
                 if(path==RenderPath::frame)continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
                     .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};

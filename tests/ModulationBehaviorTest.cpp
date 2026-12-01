@@ -529,7 +529,8 @@ TEST(ModulationInputs, RingRetainsPhysicalFmSlewAndResumesWhenDisabled)
     state.elapsed=44;
     VoiceControlBuffer envelope{};FmControlBuffer fm{};VoiceSpanBuffer spans{};
     for(int i=0;i<256;++i)spans[i]=256-i;
-    OscillatorControlRenderer::fm(config,{},state,256,envelope,spans,fm);
+    const auto held=OscillatorControlRenderer::fm(config,{},state,256,envelope,spans,fm);
+    EXPECT_TRUE(held.hasFm);
     for(auto sample:fm)
     {
         EXPECT_EQ(sample.depth,4096.25f);
@@ -539,7 +540,8 @@ TEST(ModulationInputs, RingRetainsPhysicalFmSlewAndResumesWhenDisabled)
     EXPECT_EQ(state.remaining,44);EXPECT_EQ(state.elapsed,44);
     auto fromZero=state;fromZero.current=0;fromZero.remaining=0;
     config.fmAmount=.5f;
-    OscillatorControlRenderer::fm(config,{},fromZero,256,envelope,spans,fm);
+    const auto silent=OscillatorControlRenderer::fm(config,{},fromZero,256,envelope,spans,fm);
+    EXPECT_FALSE(silent.hasFm);
     for(auto sample:fm)
     {
         EXPECT_EQ(sample.depth,0);
