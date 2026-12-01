@@ -17,8 +17,11 @@ namespace synth1x::dsp
             FilterEnvelope& envelope,CutoffControl& cutoff,float keyboardOffset,float unisonOffset,
             int count,VoiceControlBuffer& indices)
         {
-            std::fill_n(indices.data(),count,0);
-            if(!config.enabled)return;
+            if(!config.enabled)
+            {
+                std::fill_n(indices.data(),count,0);
+                return;
+            }
             int position=0;
             while(position<count)
             {
