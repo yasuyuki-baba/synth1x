@@ -284,6 +284,60 @@ TEST(OscillatorRead, CoupledPulseRunsFollowChangingFmDepthAndSync)
     }
 }
 
+TEST(OscillatorRead, CoupledRunsCanReusePitchOrPulseEnvelopeStorage)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    constexpr int count=75;
+    VoiceControlBuffer glide{},envelope{},pitchLfo{},widthLfo{};
+    FmControlBuffer fm{};
+    for(int i=0;i<count;++i)
+    {
+        envelope[i]=i<12 ? 0.f : i<59 ? -2.25f : 3.5f;
+        glide[i]=i<38 ? .5f : -.75f;
+        pitchLfo[i]=i<33 ? .5f : -.25f;
+        widthLfo[i]=i<61 ? -3.5f : 2.5f;
+        fm[i]={i%7 ? 1048576.25f : 0.f,true};
+    }
+    ReceiverLfoView lfos;
+    lfos.available=true;
+    lfos.receivers={{{true,synth1x::LfoDestination::BothOscillators},{true,synth1x::LfoDestination::PulseWidth}}};
+    lfos.values={pitchLfo.data(),widthLfo.data()};
+
+    for(bool pitchEnvelope:{false,true})
+        for(bool ring:{false,true})
+        {
+            OscillatorSection run,scalar;
+            for(auto* osc:{&run,&scalar})
+            {
+                osc->prepare({48000,64,2});
+                osc->params={1,1};
+                osc->stackDial=35.5f;
+                osc->resetPhase(.97f);
+            }
+            const OscillatorAudioSettings settings{.secondTracksKeyboard=true,.pitchReceiver=true,
+                .pitchEnvelope=pitchEnvelope,.pulseReceiver=true,.pulseEnvelope=!pitchEnvelope,.pulseWidth=.41f,
+                .subWave=3,.correctFmPhase=true};
+            OscillatorAudioInput input{.firstFrequency=523.25f,.secondFrequency=220.f,
+                .pulseWidth=.41f,.mix=.37f,.subGain=.7f,.sync=true,.ring=ring};
+            auto output=envelope;
+            OscillatorAudioRenderer::renderFixedRuns(run,settings,input,lfos,glide,0,&bank,
+                output.data(),count,fm.data(),output.data());
+            for(int i=0;i<count;++i)
+            {
+                input.firstPitch=input.secondPitch=pitchLfo[i];
+                input.glidePitch=glide[i];
+                input.envelope=envelope[i];
+                input.fm=fm[i];
+                const float expected=OscillatorAudioRenderer::process(scalar,settings,input,lfos,i,&bank);
+                EXPECT_EQ(std::bit_cast<uint32_t>(output[i]),std::bit_cast<uint32_t>(expected));
+            }
+            EXPECT_EQ(run.readPhaseWords(),scalar.readPhaseWords());
+            EXPECT_EQ(run.stackPhases,scalar.stackPhases);
+            EXPECT_EQ(run.subSharedPhase,scalar.subSharedPhase);
+        }
+}
+
 TEST(OscillatorRead, FixedNoiseSpansKeepDrawAndSyncHistory)
 {
     using namespace synth1x::dsp;

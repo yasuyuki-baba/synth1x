@@ -39,10 +39,12 @@ namespace synth1x::dsp
         // The staged FM and coarse receivers have been checked for the span.
         static void renderFixedRuns(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             OscillatorAudioInput input,const ReceiverLfoView& lfos,const VoiceControlBuffer& glide,
-            int bend,const WaveTableBank* bank,float* output,int count,const FmControl* coupledFm=nullptr)
+            int bend,const WaveTableBank* bank,float* output,int count,const FmControl* coupledFm=nullptr,
+            const float* envelope=nullptr)
         {
-            std::array<const float*,3> varying;
+            std::array<const float*,4> varying;
             int signals=0;
+            if(envelope)varying[signals++]=envelope;
             if(config.pitchReceiver || oscillator.stackDial>=0.5f)varying[signals++]=glide.data();
             if(lfos.available)for(size_t slot=0;slot<2;++slot)
             {
@@ -67,6 +69,8 @@ namespace synth1x::dsp
                 input.firstPitch=pitch[0]+bend;
                 input.secondPitch=pitch[1]+bend;
                 input.glidePitch=glide[begin];
+                // The oscillator can reuse the envelope buffer once this run's input has been read.
+                if(envelope)input.envelope=envelope[begin];
                 const auto frame=sectionInput(oscillator,config,input,lfos,begin,bank);
                 if(coupledFm)oscillator.renderCoupledRun(output+begin,end-begin,frame,coupledFm+begin);
                 else oscillator.renderFixedSpan(output+begin,end-begin,frame);

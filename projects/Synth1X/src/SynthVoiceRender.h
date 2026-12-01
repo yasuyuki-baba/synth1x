@@ -157,12 +157,12 @@ namespace synth1x
         const bool syncEnabled = params.osc2Sync > 0.0f;
         const bool ringEnabled = params.ringMod > 0.0f;
 
-        // FM has consumed this envelope. Prepared cores have no remaining
-        // pitch or pulse-width envelope reader, so their storage is available.
+        // FM has consumed this envelope. Staged oscillators read each run's
+        // remaining envelope input before reusing its storage for audio.
         auto& oscillatorSamples=nativeModPitch;
         std::array<bool,8> fixedSpan{};
-        if(audioFactor==1 &&
-           !oscillatorAudio.pitchEnvelope && !oscillatorAudio.pulseEnvelope)
+        const bool usesOscillatorEnvelope=oscillatorAudio.pitchEnvelope || oscillatorAudio.pulseEnvelope;
+        if(audioFactor==1)
         {
             for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
             {
@@ -170,12 +170,13 @@ namespace synth1x
                 if(!fmSpans[v].coarseAtTarget)continue;
                 using RenderPath=dsp::OscillatorSection::RenderPath;
                 const auto path=core.oscillator.selectRenderPath(waveTableBankPtr,syncEnabled,ringEnabled,fmSpans[v].hasFm);
-                if(path==RenderPath::frame)continue;
+                if(path==RenderPath::frame || (usesOscillatorEnvelope && path!=RenderPath::coupledRun))continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
                     .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
-                    path==RenderPath::coupledRun ? nativeFm[v].data() : nullptr);
+                    path==RenderPath::coupledRun ? nativeFm[v].data() : nullptr,
+                    usesOscillatorEnvelope ? nativeModPitch[v].data() : nullptr);
                 fixedSpan[v]=true;
             }
         }
