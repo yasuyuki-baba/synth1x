@@ -290,8 +290,8 @@ namespace synth1x
         const bool primaryOnly=nativeOmniInput && params!=nullptr && params->playMode!=0 && corePool!=nullptr;
         const auto* primary=primaryOnly ? corePool->primaryOwner() : nullptr;
 #if SYNTH1X_DIODE_PAIR
-        const bool useDiodeUnison=params!=nullptr && params->unisonVoices>1
-            && params->filterType==static_cast<int>(dsp::Filter::Mode::Diode);
+        const bool usePairedFilter=params!=nullptr && params->unisonVoices>1
+            && dsp::Filter::supportsPairedMode(params->filterType);
 #endif
         for(int i=0;i<getNumVoices();++i)
         {
@@ -306,7 +306,7 @@ namespace synth1x
                 voice->setAmplitudeGainHorizon(gainHorizon,gainBoundary);
                 voice->beginOutputObservation();
 #if SYNTH1X_DIODE_PAIR
-                if(useDiodeUnison)voice->renderDiodeUnisonBlock(output,start,count);
+                if(usePairedFilter)voice->renderPairedFilterBlock(output,start,count);
                 else
 #endif
                 voice->renderNextBlock(output,start,count);

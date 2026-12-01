@@ -1,0 +1,86 @@
+#pragma once
+#include <array>
+#include <cstdint>
+
+#if defined(SYNTH1X_DISABLE_STEREO_SIMD)
+#define SYNTH1X_STEREO_SIMD 0
+#elif defined(_M_ARM64) && defined(_MSC_VER) && !defined(__clang__)
+#include <arm64_neon.h>
+#define SYNTH1X_STEREO_SIMD 1
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#define SYNTH1X_STEREO_SIMD 1
+#elif defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define SYNTH1X_STEREO_SIMD 1
+#else
+#define SYNTH1X_STEREO_SIMD 0
+#endif
+
+#if SYNTH1X_STEREO_SIMD
+namespace synth1x::dsp
+{
+    // Two independent Float32 audio lanes. The caller keeps the operation
+    // order within each lane and chooses the channels or cores being paired.
+    class StereoFloat
+    {
+#if defined(__aarch64__) || defined(_M_ARM64)
+        using Vector=float32x2_t;
+        using Bits=uint32x2_t;
+#else
+        using Vector=__m128;
+        using Bits=__m128;
+#endif
+        Vector value;
+        explicit StereoFloat(Vector source):value(source) {}
+    public:
+        struct Mask { Bits bits; };
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+        StereoFloat(float scalar=0.0f):value(vdup_n_f32(scalar)) {}
+        StereoFloat(float left,float right):value(vset_lane_f32(right,vdup_n_f32(left),1)) {}
+        friend StereoFloat operator+(StereoFloat a,StereoFloat b){return StereoFloat(vadd_f32(a.value,b.value));}
+        friend StereoFloat operator-(StereoFloat a,StereoFloat b){return StereoFloat(vsub_f32(a.value,b.value));}
+        friend StereoFloat operator*(StereoFloat a,StereoFloat b){return StereoFloat(vmul_f32(a.value,b.value));}
+        friend StereoFloat operator/(StereoFloat a,StereoFloat b){return StereoFloat(vdiv_f32(a.value,b.value));}
+        static Mask mask(bool left,bool right)
+        { return {vset_lane_u32(right ? UINT32_MAX : 0,vdup_n_u32(left ? UINT32_MAX : 0),1)}; }
+        static StereoFloat select(Mask mask,StereoFloat yes,StereoFloat no)
+        { return StereoFloat(vbsl_f32(mask.bits,yes.value,no.value)); }
+        StereoFloat clamped(float low,float high) const
+        {
+            const auto lo=vdup_n_f32(low),hi=vdup_n_f32(high);
+            return StereoFloat(vbsl_f32(vclt_f32(value,lo),lo,vbsl_f32(vcgt_f32(value,hi),hi,value)));
+        }
+        StereoFloat absolute() const { return StereoFloat(vabs_f32(value)); }
+        StereoFloat copySign(StereoFloat sign) const
+        {
+            return StereoFloat(vbsl_f32(vdup_n_u32(UINT32_C(0x80000000)),sign.value,value));
+        }
+        std::array<float,2> read() const { return {vget_lane_f32(value,0),vget_lane_f32(value,1)}; }
+#else
+        StereoFloat(float scalar=0.0f):value(_mm_set1_ps(scalar)) {}
+        StereoFloat(float left,float right):value(_mm_setr_ps(left,right,0.0f,0.0f)) {}
+        friend StereoFloat operator+(StereoFloat a,StereoFloat b){return StereoFloat(_mm_add_ps(a.value,b.value));}
+        friend StereoFloat operator-(StereoFloat a,StereoFloat b){return StereoFloat(_mm_sub_ps(a.value,b.value));}
+        friend StereoFloat operator*(StereoFloat a,StereoFloat b){return StereoFloat(_mm_mul_ps(a.value,b.value));}
+        friend StereoFloat operator/(StereoFloat a,StereoFloat b){return StereoFloat(_mm_div_ps(a.value,b.value));}
+        static Mask mask(bool left,bool right)
+        { return {_mm_castsi128_ps(_mm_setr_epi32(left ? -1 : 0,right ? -1 : 0,0,0))}; }
+        static StereoFloat select(Mask mask,StereoFloat yes,StereoFloat no)
+        { return StereoFloat(_mm_or_ps(_mm_and_ps(mask.bits,yes.value),_mm_andnot_ps(mask.bits,no.value))); }
+        StereoFloat clamped(float low,float high) const
+        { return StereoFloat(_mm_max_ps(_mm_set1_ps(low),_mm_min_ps(_mm_set1_ps(high),value))); }
+        StereoFloat absolute() const { return StereoFloat(_mm_andnot_ps(_mm_set1_ps(-0.0f),value)); }
+        StereoFloat copySign(StereoFloat sign) const
+        {
+            const auto signBit=_mm_set1_ps(-0.0f);
+            return StereoFloat(_mm_or_ps(_mm_andnot_ps(signBit,value),_mm_and_ps(signBit,sign.value)));
+        }
+        std::array<float,2> read() const
+        { return {_mm_cvtss_f32(value),_mm_cvtss_f32(_mm_shuffle_ps(value,value,1))}; }
+#endif
+        StereoFloat& operator+=(StereoFloat other) { return *this=*this+other; }
+    };
+}
+#endif

@@ -1,6 +1,12 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include "StereoFloat.h"
+
+#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 namespace synth1x::dsp
 {
@@ -55,18 +61,45 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            float value=input-stage[3]*feedback;
+            return step(input,stage,previous,a,b,feedback,smoothing,targetA,targetB,targetFeedback,
+                        [this](float value){return clipping ? std::clamp(value,-20.0f,20.0f) : value;});
+        }
+#if SYNTH1X_STEREO_SIMD
+        template<class WriteFrame>
+        void processPair(Lp24Kernel& other,const float* first,const float* second,int frames,WriteFrame write) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            StereoFloat stages[4],inputs[4];
             for(int i=0;i<4;++i)
             {
-                const float oldInput=value;
-                value=(value+previous[i])*b-stage[i]*a;
-                previous[i]=oldInput;stage[i]=value;
+                stages[i]={stage[i],other.stage[i]};
+                inputs[i]={previous[i],other.previous[i]};
             }
-            if(clipping)stage[3]=value=std::clamp(value,-20.0f,20.0f);
-            a+=(targetA-a)*smoothing;b+=(targetB-b)*smoothing;
-            feedback+=(targetFeedback-feedback)*smoothing;
-            return value;
+            StereoFloat pole(a,other.a),gain(b,other.b),resonance(feedback,other.feedback);
+            const StereoFloat smooth(smoothing,other.smoothing),nextPole(targetA,other.targetA);
+            const StereoFloat nextGain(targetB,other.targetB),nextResonance(targetFeedback,other.targetFeedback);
+            const auto clip=StereoFloat::mask(clipping,other.clipping);
+            for(int frame=0;frame<frames;++frame)
+            {
+                const auto output=step(StereoFloat(first[frame],second[frame]),stages,inputs,
+                    pole,gain,resonance,smooth,nextPole,nextGain,nextResonance,[clip](StereoFloat value) {
+                        return StereoFloat::select(clip,value.clamped(-20.0f,20.0f),value);
+                    }).read();
+                write(frame,output[0],output[1]);
+            }
+            const auto unpack=[](StereoFloat source,float& first,float& second) {
+                const auto values=source.read();first=values[0];second=values[1];
+            };
+            for(int i=0;i<4;++i)
+            {
+                unpack(stages[i],stage[i],other.stage[i]);
+                unpack(inputs[i],previous[i],other.previous[i]);
+            }
+            unpack(pole,a,other.a);unpack(gain,b,other.b);unpack(resonance,feedback,other.feedback);
         }
+#endif
         void copyState (float* output) const noexcept
         {
             std::copy_n(stage,4,output);std::copy_n(previous,4,output+4);
@@ -77,8 +110,32 @@ namespace synth1x::dsp
         float getB() const noexcept{return targetB;}
         float getFeedback() const noexcept{return targetFeedback;}
     private:
+        template<class Sample,class Clip>
+        static Sample step(Sample input,Sample (&stage)[4],Sample (&previous)[4],Sample& a,Sample& b,Sample& feedback,
+                           Sample smoothing,Sample targetA,Sample targetB,Sample targetFeedback,Clip clip) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            Sample value=input-stage[3]*feedback;
+            for(int i=0;i<4;++i)
+            {
+                const Sample oldInput=value;
+                value=(value+previous[i])*b-stage[i]*a;
+                previous[i]=oldInput;stage[i]=value;
+            }
+            stage[3]=value=clip(value);
+            a+=(targetA-a)*smoothing;b+=(targetB-b)*smoothing;
+            feedback+=(targetFeedback-feedback)*smoothing;
+            return value;
+        }
+
         int sampleRate {44100}; float lastIndex {-1}; float lastResonance {-1};
         float stage[4] {},previous[4] {},smoothing {},a {},b {},feedback {};
         float feedbackBase{},targetA {},targetB {},targetFeedback {}; bool initialized {},clipping {};
     };
 }
+
+#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#pragma GCC pop_options
+#endif

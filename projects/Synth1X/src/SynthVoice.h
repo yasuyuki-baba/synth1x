@@ -41,7 +41,7 @@ namespace synth1x
                               int numSamples) override;
 
 #if SYNTH1X_DIODE_PAIR
-        void renderDiodeUnisonBlock(::synth1x::audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples);
+        void renderPairedFilterBlock(::synth1x::audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples);
 #endif
 
         void setWaveTableBank (const synth1x::WaveTableBank* bank);
@@ -106,7 +106,7 @@ namespace synth1x
     private:
         friend class VoiceCorePool;
         static int mapWave(float norm) noexcept;
-        template<bool useDiodePair>
+        template<bool useFilterPair>
         void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples);
         void releaseCores() noexcept;
         void detachCore (VoiceCore&) noexcept;

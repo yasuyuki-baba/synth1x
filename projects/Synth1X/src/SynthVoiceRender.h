@@ -26,7 +26,7 @@ namespace synth1x
         return 3; // Sine
     }
 
-    template<bool useDiodePair>
+    template<bool useFilterPair>
 #if defined(_MSC_VER)
     __forceinline
 #elif defined(__GNUC__) || defined(__clang__)
@@ -43,8 +43,8 @@ namespace synth1x
             {
                 const int frames=std::min(256,numSamples-offset);
 #if SYNTH1X_DIODE_PAIR
-                if constexpr(useDiodePair)
-                    renderDiodeUnisonBlock(outputBuffer,startSample+offset,frames);
+                if constexpr(useFilterPair)
+                    renderPairedFilterBlock(outputBuffer,startSample+offset,frames);
                 else
 #endif
                     renderNextBlock(outputBuffer,startSample+offset,frames);
@@ -188,12 +188,12 @@ namespace synth1x
 
 #if SYNTH1X_DIODE_PAIR
         bool mixedPair=false;
-        if constexpr(useDiodePair)
+        if constexpr(useFilterPair)
         {
             // Pair only independent, already-rendered oscillator spans.
             // The scalar loop handles oversampling and any unstaged core.
             bool pairFilterSpan=audioFactor==1 && numSamples>0 && !filterAudio.bypass && !offline::bypassFilter()
-                && filterAudio.type==static_cast<int>(dsp::Filter::Mode::Diode) && activeCoreCount()>1;
+                && dsp::Filter::supportsPairedMode(filterAudio.type) && activeCoreCount()>1;
             std::array<int,8> filterSlots{};
             int filterCount=0;
             if(pairFilterSpan)
@@ -220,7 +220,7 @@ namespace synth1x
                         const float firstIndex=firstCutoff[start],secondIndex=secondCutoff[start];
                         int end=start+1;
                         while(end<numSamples && firstCutoff[end]==firstIndex && secondCutoff[end]==secondIndex)++end;
-                        cores[a]->filter.renderDiodePair(cores[b]->filter,
+                        cores[a]->filter.renderPair(cores[b]->filter,
                             oscillatorSamples[a].data()+start,oscillatorSamples[b].data()+start,
                             end-start,firstIndex,secondIndex);
                         start=end;
