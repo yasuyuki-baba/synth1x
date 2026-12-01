@@ -6,9 +6,17 @@
 #include <type_traits>
 #include "StereoFloat.h"
 
-#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize ("fp-contract=off")
+#endif
+
+// The original ARM FIR can contract a tap multiply and add. Keep its scalar
+// rounding unless the build explicitly uses strict floating-point contraction.
+#if SYNTH1X_STEREO_SIMD && ((!defined(__aarch64__) && !defined(_M_ARM64) && !defined(__FMA__)) || defined(SYNTH1X_STEREO_STRICT_FP))
+#define SYNTH1X_STEREO_FIR 1
+#else
+#define SYNTH1X_STEREO_FIR 0
 #endif
 
 namespace synth1x::dsp
@@ -40,7 +48,7 @@ public:
     void push(Sample value) noexcept { if(++head==65)head=0;history[head]=value; }
     Sample value() const noexcept
     {
-#if defined(__clang__)
+#if SYNTH1X_STEREO_FIR && defined(__clang__)
 #pragma clang fp contract(off)
 #endif
         const auto& h=coefficients();
@@ -105,7 +113,7 @@ public:
 
     std::array<Sample,2> process(Sample input) noexcept
     {
-#if defined(__clang__)
+#if SYNTH1X_STEREO_FIR && defined(__clang__)
 #pragma clang fp contract(off)
 #endif
         head=(head+31)&31;
@@ -133,7 +141,7 @@ class StereoAudioDownsampler
 public:
     void setFactor(int next) noexcept
     {
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         down.setFactor(next);
 #else
         for(auto& channel:down)channel.setFactor(next);
@@ -141,7 +149,7 @@ public:
     }
     void reset() noexcept
     {
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         down.reset();
 #else
         for(auto& channel:down)channel.reset();
@@ -149,7 +157,7 @@ public:
     }
     std::array<float,2> process(const float* left,const float* right) noexcept
     {
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         std::array<StereoFloat,16> frames;
         for(int i=0;i<down.getFactor();++i)frames[i]=StereoFloat(left[i],right[i]);
         return down.process(frames).read();
@@ -161,7 +169,7 @@ public:
 #endif
     }
 private:
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
     OversamplingDownsampler<StereoFloat> down;
 #else
     std::array<AudioDownsampler,2> down;
@@ -177,7 +185,7 @@ public:
         factor=next;
         silentLinearFrames=0;
         resetUpsamplers();
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         down.setFactor(next);
 #else
         for(auto& channel:down)channel.setFactor(next);
@@ -188,7 +196,7 @@ public:
     {
         silentLinearFrames=0;
         resetUpsamplers();
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         down.reset();
 #else
         for(auto& channel:down)channel.reset();
@@ -219,7 +227,7 @@ private:
     struct LinearKernel { void operator()(float*,float*,int) const noexcept {} };
     void resetUpsamplers() noexcept
     {
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         for(auto& stage:up)stage.reset();
 #else
         for(auto& channel:up)for(auto& stage:channel)stage.reset();
@@ -227,7 +235,7 @@ private:
     }
     template<class Kernel> std::array<float,2> processFrame(float left,float right,Kernel&& kernel) noexcept
     {
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
         std::array<StereoFloat,16> values;
         values[0]=StereoFloat(left,right);
         for(int count=1,stage=0;count<factor;count*=2,++stage)
@@ -275,7 +283,7 @@ private:
     }
     int factor=1;
     int silentLinearFrames=0;
-#if SYNTH1X_STEREO_SIMD
+#if SYNTH1X_STEREO_FIR
     std::array<UpsamplingStage<StereoFloat>,4> up;
     OversamplingDownsampler<StereoFloat> down;
 #else
@@ -285,6 +293,6 @@ private:
 };
 }
 
-#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif

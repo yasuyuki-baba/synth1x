@@ -4,6 +4,8 @@
 #include "dsp/AmplitudeEnvelope.h"
 #include "SynthEngine.h"
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -333,5 +335,36 @@ TEST(EffectsBehavior, FullAmplitudeLfoKnotPausesWetClockAfterTheWholeGainRamp)
         env.setModulation(attenuation[0],attenuation[1],muted);
         env.render(gains.data(),8);
         EXPECT_TRUE(env.shouldAdvanceEffectClock());
+    }
+}
+
+TEST(Effects, StereoAnalogDriveMatchesTwoIndependentChannels)
+{
+    using synth1x::dsp::OverdriveKernel;
+    for(int rate:{48000,96000})for(int type:{0,1})
+    {
+        OverdriveKernel stereo,monoLeft,monoRight;
+        for(auto* kernel:{&stereo,&monoLeft,&monoRight})kernel->prepare(rate);
+        for(int block=0;block<40;++block)
+        {
+            const bool silent=block>=20 && block<29;
+            for(auto* kernel:{&stereo,&monoLeft,&monoRight})
+                kernel->setDials(block<18 ? 72.0f : 120.0f,45.0f,116.0f);
+            std::array<float,49> left,right;
+            for(std::size_t i=0;i<left.size();++i)
+            {
+                left[i]=i ? static_cast<float>(static_cast<int>((i+block)%31)-15)/48.0f : -0.0f;
+                right[i]=i ? static_cast<float>(static_cast<int>((i*3+block)%37)-18)/37.0f : 0.0f;
+            }
+            auto expectedLeft=left,expectedRight=right;
+            stereo.process(type,left.data(),right.data(),static_cast<int>(left.size()),silent);
+            monoLeft.process(type,expectedLeft.data(),nullptr,static_cast<int>(left.size()),silent);
+            monoRight.process(type,expectedRight.data(),nullptr,static_cast<int>(left.size()),silent);
+            for(std::size_t i=0;i<left.size();++i)
+            {
+                EXPECT_EQ(std::bit_cast<uint32_t>(left[i]),std::bit_cast<uint32_t>(expectedLeft[i]));
+                EXPECT_EQ(std::bit_cast<uint32_t>(right[i]),std::bit_cast<uint32_t>(expectedRight[i]));
+            }
+        }
     }
 }

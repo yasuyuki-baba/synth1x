@@ -191,3 +191,43 @@ TEST(FilterPath, PairedDiodeKeepsScalarBitsAcrossIndependentCutoffSpans)
     }
 }
 #endif
+
+#if SYNTH1X_STEREO_SIMD
+TEST(FilterPath, PairedLp24PreservesIndependentResonanceAndSmoothing)
+{
+    using synth1x::dsp::Lp24Kernel;
+    for(int rate:{44100,96000})
+    {
+        std::array<Lp24Kernel,2> scalar,paired;
+        for(auto* kernels:{&scalar,&paired})
+            for(auto& kernel:*kernels)kernel.prepare(rate);
+        std::array<float,31> left,right;
+        for(int span=0;span<128;++span)
+        {
+            for(auto* kernels:{&scalar,&paired})
+            {
+                (*kernels)[0].configure(span%3==0 ? 1023.0f : 702.25f,1.0f);
+                (*kernels)[1].configure(span%5==0 ? 511.5f : 902.0f,span%11==0 ? 0.98f : 0.2f);
+            }
+            for(int i=0;i<static_cast<int>(left.size());++i)
+            {
+                left[i]=i ? static_cast<float>((span+i*13)%31-15)*.7f : -0.0f;
+                right[i]=i ? static_cast<float>((span+i*3)%31-15)*.02f : 0.0f;
+            }
+            paired[0].processPair(paired[1],left.data(),right.data(),static_cast<int>(left.size()),
+                [&](int i,float a,float b) {
+                    EXPECT_EQ(std::bit_cast<uint32_t>(a),std::bit_cast<uint32_t>(scalar[0].process(left[i])));
+                    EXPECT_EQ(std::bit_cast<uint32_t>(b),std::bit_cast<uint32_t>(scalar[1].process(right[i])));
+                });
+            for(int channel=0;channel<2;++channel)
+            {
+                std::array<float,14> expected,actual;
+                scalar[channel].copyState(expected.data());
+                paired[channel].copyState(actual.data());
+                for(std::size_t i=0;i<expected.size();++i)
+                    EXPECT_EQ(std::bit_cast<uint32_t>(expected[i]),std::bit_cast<uint32_t>(actual[i]));
+            }
+        }
+    }
+}
+#endif

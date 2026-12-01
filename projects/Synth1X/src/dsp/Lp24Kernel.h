@@ -3,7 +3,7 @@
 #include <cmath>
 #include "StereoFloat.h"
 
-#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize ("fp-contract=off")
 #endif
@@ -136,6 +136,6 @@ namespace synth1x::dsp
     };
 }
 
-#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif

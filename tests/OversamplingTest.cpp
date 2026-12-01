@@ -269,3 +269,27 @@ TEST(Oversampling, FmSyncPhysicalPhasesSurviveQualityChangesAndMidiHistory)
     }
     EXPECT_GT(energy,1e-6);
 }
+
+TEST(Oversampling, StereoDownsamplingMatchesIndependentChannelsAcrossFactorChanges)
+{
+    using namespace synth1x::dsp;
+    StereoAudioDownsampler stereo;
+    std::array<AudioDownsampler,2> scalar;
+    for(int factor:{1,2,4,8,16,2,1})
+    {
+        stereo.setFactor(factor);
+        for(auto& channel:scalar)channel.setFactor(factor);
+        for(int frame=0;frame<144;++frame)
+        {
+            std::array<float,16> left{},right{};
+            for(int i=0;i<factor;++i)
+            {
+                left[i]=i%9 ? static_cast<float>((frame+i*7)%29-14)*0.03125f : -0.0f;
+                right[i]=i%5 ? static_cast<float>((frame+i*11)%43-21)*0.015625f : 0.0f;
+            }
+            const auto pair=stereo.process(left.data(),right.data());
+            EXPECT_EQ(std::bit_cast<uint32_t>(pair[0]),std::bit_cast<uint32_t>(scalar[0].process(left)));
+            EXPECT_EQ(std::bit_cast<uint32_t>(pair[1]),std::bit_cast<uint32_t>(scalar[1].process(right)));
+        }
+    }
+}
