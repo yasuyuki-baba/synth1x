@@ -285,32 +285,32 @@ namespace synth1x
             if(gainBoundary>0)gainHorizon=std::min(gainHorizon,gainBoundary);
         }
         bool renderedSignal=false,effectClockActive=false;
+        // Native mono admission renders the first physical group while
+        // higher polyphonic cores retain their paused receiver history.
+        const bool primaryOnly=nativeOmniInput && params!=nullptr && params->playMode!=0 && corePool!=nullptr;
+        const auto* primary=primaryOnly ? corePool->primaryOwner() : nullptr;
         for(int i=0;i<getNumVoices();++i)
         {
-            if(auto* voice=dynamic_cast<SynthVoice*>(getVoice(i)))
+            auto* entry=getVoice(i);
+            if(auto* voice=dynamic_cast<SynthVoice*>(entry))
             {
-                int channel=1;
-                for(int candidate=1;candidate<=16;++candidate)if(voice->isPlayingChannel(candidate)){channel=candidate;break;}
+                if((primaryOnly && voice!=primary) || voice->getLifecyclePhase()==dsp::VoiceLifecycle::Phase::Idle)
+                    continue;
+                const int channel=std::max(1,voice->getCurrentlyPlayingChannel());
                 voice->setPitchBendOffset(pitchBends[static_cast<size_t>(channel-1)].offset);
                 voice->setRenderWorkspaceOrigin(nativeWorkspaceOrigin);
                 voice->setAmplitudeGainHorizon(gainHorizon,gainBoundary);
                 voice->beginOutputObservation();
-            }
-            else if(getVoice(i)->isVoiceActive())renderedSignal=effectClockActive=true;
-        }
-        if(nativeOmniInput && params!=nullptr && params->playMode!=0 && corePool!=nullptr)
-        {
-            // Native mono admission renders the first physical group while
-            // higher polyphonic cores retain their paused receiver history.
-            if(auto* primary=corePool->primaryOwner())primary->renderNextBlock(output,start,count);
-        }
-        else renderVoices(output,start,count);
-        for(int i=0;i<getNumVoices();++i)
-            if(auto* voice=dynamic_cast<SynthVoice*>(getVoice(i)))
-            {
+                voice->renderNextBlock(output,start,count);
                 renderedSignal=renderedSignal || voice->didRenderSignal();
                 effectClockActive=effectClockActive || voice->hasEffectClockInput();
             }
+            else
+            {
+                if(entry->isVoiceActive())renderedSignal=effectClockActive=true;
+                if(!primaryOnly)entry->renderNextBlock(output,start,count);
+            }
+        }
         renderedVoicesInRegion=renderedVoicesInRegion || renderedSignal;
         if(activeOutputSink)
             activeOutputSink(activeOutputContext,{
