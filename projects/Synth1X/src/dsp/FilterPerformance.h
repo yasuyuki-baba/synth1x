@@ -1,6 +1,6 @@
 #pragma once
 
-#include "FilterEnvelope.h"
+#include "CompatibleControlCurve.h"
 #include "FractionalDial.h"
 #include <algorithm>
 #include <cmath>
@@ -38,19 +38,6 @@ namespace synth1x::dsp
             const float numerator=static_cast<float>(1.0-std::exp(static_cast<double>(-normalized)*1.1));
             const float denominator=static_cast<float>(1.0-std::exp(-1.3));
             return static_cast<int>((numerator/denominator)*127.0f);
-        }
-        static float amount (int baseIndex,int keyboard,float coordinate,bool velocityEnabled,int velocity,int externalOffset=0) noexcept
-        {
-            float depth=static_cast<float>(coordinate);
-            if(velocityEnabled)
-                depth=(static_cast<float>(velocityLevel(velocity))*depth)*(1.0f/127.0f);
-            return FilterEnvelope::boundedAmount(baseIndex+keyboard+externalOffset,depth);
-        }
-        static float amount(float baseIndex,float keyboard,float depth,bool velocityEnabled,int velocity,float externalOffset=0) noexcept
-        {
-            if(velocityEnabled)
-                depth=(static_cast<float>(velocityLevel(velocity))*depth)*(1.0f/127.0f);
-            return FilterEnvelope::boundedAmount(baseIndex+keyboard+externalOffset,depth);
         }
     };
 }
