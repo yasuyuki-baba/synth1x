@@ -230,4 +230,39 @@ TEST(FilterPath, PairedLp24PreservesIndependentResonanceAndSmoothing)
         }
     }
 }
+
+TEST(FilterPath, PairedSvfKeepsScalarBitsAcrossModesAndResonance)
+{
+    using synth1x::dsp::StateVariableFilter;
+    const auto bits=[](float sample){return std::bit_cast<uint32_t>(sample);};
+    for(float rate:{44100.0f,48000.0f,96000.0f})
+        for(int mode:{0,2,3})
+        {
+            std::array<StateVariableFilter,2> scalar,paired;
+            std::array<float,17> left,right;
+            for(int span=0;span<64;++span)
+            {
+                for(auto* kernels:{&scalar,&paired})
+                {
+                    (*kernels)[0].configure(rate,span%3==0 ? 1023.0f : 500.25f,span%2==0 ? 1.0f : 0.5f);
+                    (*kernels)[1].configure(rate,span%5==0 ? 900.5f : 750.0f,span%2==0 ? 0.2f : 0.98f);
+                }
+                for(int frame=0;frame<static_cast<int>(left.size());++frame)
+                {
+                    left[frame]=frame ? static_cast<float>((span+frame*13)%31-15)*3.0f : -0.0f;
+                    right[frame]=frame ? static_cast<float>((span+frame*3)%31-15)*4.0f : 0.0f;
+                }
+                paired[0].processPair(paired[1],left.data(),right.data(),static_cast<int>(left.size()),mode,
+                    [&](int frame,float first,float second) {
+                        EXPECT_EQ(bits(first),bits(scalar[0].process(left[frame],mode)));
+                        EXPECT_EQ(bits(second),bits(scalar[1].process(right[frame],mode)));
+                    });
+                for(std::size_t lane=0;lane<paired.size();++lane)
+                {
+                    EXPECT_EQ(bits(paired[lane].getLow()),bits(scalar[lane].getLow()));
+                    EXPECT_EQ(bits(paired[lane].getBand()),bits(scalar[lane].getBand()));
+                }
+            }
+        }
+}
 #endif

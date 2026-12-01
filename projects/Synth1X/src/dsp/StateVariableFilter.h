@@ -1,6 +1,12 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include "StereoFloat.h"
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 namespace synth1x::dsp
 {
@@ -43,23 +49,62 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            const float scaled=input*gain;
-            low+=f*band;
-            float high=(scaled-low)+damping*band;
-            band+=f*high;
-            low+=f*band;
-            high=(scaled-low)+damping*band;
-            band+=f*high;
-            const float output=mode==2 ? high : mode==3 ? band : low;
+            const float output=step(input,low,band,f,damping,gain,mode);
             return clipping ? std::clamp(output,-20.0f,20.0f) : output;
         }
+#if SYNTH1X_STEREO_SIMD
+        template<class WriteFrame>
+        void processPair(StateVariableFilter& other,const float* first,const float* second,
+                         int frames,int mode,WriteFrame write) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const StereoFloat frequency(f,other.f),decay(damping,other.damping),scale(gain,other.gain);
+            StereoFloat lows(low,other.low),bands(band,other.band);
+            const bool clipOutput=clipping || other.clipping;
+            const auto clip=StereoFloat::mask(clipping,other.clipping);
+            for(int frame=0;frame<frames;++frame)
+            {
+                auto output=step(StereoFloat(first[frame],second[frame]),lows,bands,frequency,decay,scale,mode);
+                if(clipOutput)
+                    output=StereoFloat::select(clip,output.clamped(-20.0f,20.0f),output);
+                const auto samples=output.read();
+                write(frame,samples[0],samples[1]);
+            }
+            const auto lowState=lows.read(),bandState=bands.read();
+            low=lowState[0];other.low=lowState[1];
+            band=bandState[0];other.band=bandState[1];
+        }
+#endif
         float getCoefficient() const noexcept { return f; }
         float getGain() const noexcept { return gain; }
         float getLow() const noexcept { return low; }
         float getBand() const noexcept { return band; }
     private:
+        template<class Sample>
+        static Sample step(Sample input,Sample& low,Sample& band,
+                           Sample f,Sample damping,Sample gain,int mode) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const Sample scaled=input*gain;
+            low=low+f*band;
+            Sample high=(scaled-low)+damping*band;
+            band=band+f*high;
+            low=low+f*band;
+            high=(scaled-low)+damping*band;
+            band=band+f*high;
+            return mode==2 ? high : mode==3 ? band : low;
+        }
+
         float lastRate {-1}; float lastIndex {-1}; float lastResonance {-1};
         bool clipping {};
         float frequencyCoefficient{},f {},damping {-1},gain {1},low {},band {};
     };
 }
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif

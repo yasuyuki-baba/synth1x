@@ -83,9 +83,10 @@ namespace synth1x::dsp
         static constexpr bool supportsPairedMode(int type) noexcept
         {
 #if SYNTH1X_STEREO_SIMD
-            if(type==static_cast<int>(Mode::LP24))return true;
-#endif
+            return type>=static_cast<int>(Mode::LP12) && type<=static_cast<int>(Mode::Diode);
+#else
             return type==static_cast<int>(Mode::Diode);
+#endif
         }
         void renderPair(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
         {
@@ -99,6 +100,13 @@ namespace synth1x::dsp
                 nativeLp24.configure(firstIndex,resonanceNorm);
                 other.nativeLp24.configure(secondIndex,other.resonanceNorm);
                 nativeLp24.processPair(other.nativeLp24,first,second,frames,write);
+                return;
+            }
+            if(mode!=Mode::Diode)
+            {
+                nativeStateVariable.configure(sampleRate,firstIndex,resonanceNorm);
+                other.nativeStateVariable.configure(other.sampleRate,secondIndex,other.resonanceNorm);
+                nativeStateVariable.processPair(other.nativeStateVariable,first,second,frames,static_cast<int>(mode),write);
                 return;
             }
 #endif
