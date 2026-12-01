@@ -57,7 +57,7 @@ filter envelope and receiver controls. It does not select a second envelope or
 cutoff approximation. Oscillator envelope generation likewise belongs to the
 physical core; adapters borrow prepared physical LFO controls.
 
-The dispatcher selects the paired Diode renderer for eligible Unison voices.
+The dispatcher selects the paired Diode or LP24 renderer for eligible Unison voices.
 At 1x, two independent physical cores can share SIMD instructions when their
 oscillator spans are already prepared. Each core keeps its own coefficients,
 recurrence state and limiter. The pair splits at cutoff changes on either core.

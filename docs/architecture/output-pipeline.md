@@ -73,3 +73,11 @@ distance avoids stalls when the next change is smaller than one Float32 step at
 a long absolute delay length. Reconstruct the current tap coordinate in Float32
 and retain the shared settling rule for integer and fractional targets. Compute
 the decay coefficient without subtracting nearly equal values.
+
+On SSE2, oversampling FIR stages pair the left and right channels while
+keeping the tap accumulation order within each channel. Analog distortion
+pairs its stereo post-filters, and Analog Distortion 2 also pairs its
+waveshaper. The scalar path handles mono analog output and targets that
+need fused arithmetic to retain their established rounding. ARM64 NEON
+supports paired FIR in builds that explicitly select non-fused arithmetic
+and define `SYNTH1X_STEREO_STRICT_FP`.

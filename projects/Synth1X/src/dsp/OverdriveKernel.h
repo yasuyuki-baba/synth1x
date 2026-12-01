@@ -4,7 +4,7 @@
 #include <cmath>
 #include "BiasedOverdriveKernel.h"
 #include "StereoFloat.h"
-#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize ("fp-contract=off")
 #endif
@@ -82,7 +82,7 @@ namespace synth1x::dsp
             }
             else silentFrames=0;
 #if SYNTH1X_STEREO_SIMD
-            if(right && (type==0 || type==1))
+            if(right && right!=left && (type==0 || type==1))
             {
                 processAnalogStereo(type,left,right,count,silent);
                 return false;
@@ -189,6 +189,6 @@ namespace synth1x::dsp
     };
 }
 
-#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif

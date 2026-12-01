@@ -4,6 +4,9 @@
 
 #if defined(SYNTH1X_DISABLE_STEREO_SIMD)
 #define SYNTH1X_STEREO_SIMD 0
+// GCC can fuse the established scalar recurrence on FMA targets.
+#elif !defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#define SYNTH1X_STEREO_SIMD 0
 #elif defined(_M_ARM64) && defined(_MSC_VER) && !defined(__clang__)
 #include <arm64_neon.h>
 #define SYNTH1X_STEREO_SIMD 1
