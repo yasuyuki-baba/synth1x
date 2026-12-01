@@ -8,6 +8,12 @@
 #include "ControlTables.h"
 #include "FractionalDial.h"
 #include "ModulationStep.h"
+#include "StereoFloat.h"
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
+
 namespace synth1x::dsp
 {
     // Native MultiFX children: overdrive1/2, decimator, Ring and compressor.
@@ -100,19 +106,46 @@ namespace synth1x::dsp
                 if(right)right[i]*=gain;
             }
         }
+        template<class Sample,class Flush>
+        static Sample compressSample(Sample input,Sample& state,Sample desired,Sample threshold,
+                                     Sample coefficient,Sample gain,Flush flush) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            state=flush((state-desired)*coefficient+desired);
+            return ((threshold*input)/(threshold+state))*gain;
+        }
+
         void processCompressor(float* left,float* right,int count) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
             const float gain=level*makeup;
+#if SYNTH1X_STEREO_SIMD
+            if(right && right!=left)
+            {
+                StereoFloat state(envelope[0],envelope[1]);
+                const StereoFloat thresholdPair(threshold),pole(coefficient),gainPair(gain);
+                for(int i=0;i<count;++i)
+                {
+                    const StereoFloat input(left[i],right[i]);
+                    const auto desired=(input.absolute()-thresholdPair).nonnegative();
+                    const auto output=compressSample(input,state,desired,thresholdPair,pole,gainPair,
+                        [](StereoFloat value){return value.withoutSubnormals();}).read();
+                    left[i]=output[0];
+                    right[i]=output[1];
+                }
+                envelope=state.read();
+                return;
+            }
+#endif
             const auto compress=[this,gain](float input,int channel)
             {
                 const float desired=std::max(std::abs(input)-threshold,0.0f);
-                float next=(envelope[channel]-desired)*coefficient+desired;
-                if(std::fpclassify(next)==FP_SUBNORMAL)next=0;
-                envelope[channel]=next;
-                return ((threshold*input)/(threshold+next))*gain;
+                return compressSample(input,envelope[channel],desired,threshold,coefficient,gain,
+                    [](float value){return std::fpclassify(value)==FP_SUBNORMAL ? 0.0f : value;});
             };
             for(int i=0;i<count;++i)
             {
@@ -149,3 +182,7 @@ namespace synth1x::dsp
         std::array<float,2> held{};std::array<float,3> previous{-1,-1,-1};
     };
 }
+
+#if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif

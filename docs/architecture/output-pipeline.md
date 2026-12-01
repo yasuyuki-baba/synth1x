@@ -77,7 +77,9 @@ the decay coefficient without subtracting nearly equal values.
 On SSE2, oversampling FIR stages pair the left and right channels while
 keeping the tap accumulation order within each channel. Analog distortion
 pairs its stereo post-filters, and Analog Distortion 2 also pairs its
-waveshaper. The scalar path handles mono analog output and targets that
+waveshaper. The stereo compressor pairs its envelope calculations while
+retaining an independent history per channel. The scalar path handles mono
+output and targets that
 need fused arithmetic to retain their established rounding. ARM64 NEON
 supports paired FIR in builds that explicitly select non-fused arithmetic
 and define `SYNTH1X_STEREO_STRICT_FP`.
