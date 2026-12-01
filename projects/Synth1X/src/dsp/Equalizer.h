@@ -77,18 +77,29 @@ namespace synth1x::dsp
         void processNative(float* left,float* right,int frames,bool& silent,float fillScale=1.0f) noexcept
         {
             if(peakEnabled && peakSilence.process(left,right,frames,silent,1e-6f*fillScale))
+            {
+#if SYNTH1X_STEREO_SIMD
+                if(right && right!=left)nativePeak.processStereo(left,right,frames);
+                else
+#endif
                 for(int i=0;i<frames;++i)
                 {
                     left[i]=nativePeak.process(left[i],0);
                     if(right)right[i]=nativePeak.process(right[i],1);
                 }
-            const bool bypass=nativeTone.isBypassed();
-            if(!bypass && toneSilence.process(left,right,frames,silent,1e-6f*fillScale))
+            }
+            if(!nativeTone.isBypassed() && toneSilence.process(left,right,frames,silent,1e-6f*fillScale))
+            {
+#if SYNTH1X_STEREO_SIMD
+                if(right && right!=left)nativeTone.processStereo(left,right,frames);
+                else
+#endif
                 for(int i=0;i<frames;++i)
                 {
                     left[i]=nativeTone.process(left[i],0);
                     if(right)right[i]=nativeTone.process(right[i],1);
                 }
+            }
         }
 
         template <typename ProcessContext>

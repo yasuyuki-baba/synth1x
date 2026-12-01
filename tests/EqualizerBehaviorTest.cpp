@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "dsp/Equalizer.h"
+#include <bit>
+#include <cstdint>
 #include <cmath>
 
 namespace
@@ -167,6 +169,47 @@ TEST(Equalizer, SampleContextAndStereoGraphUseTheSameFractionalKernels)
             bool silent=false;graph.processNative(c.getWritePointer(0),c.getWritePointer(1),64,silent);
             for(int channel=0;channel<2;++channel)for(int i=0;i<64;++i)
             {EXPECT_EQ(a.getSample(channel,i),b.getSample(channel,i));EXPECT_EQ(a.getSample(channel,i),c.getSample(channel,i));}
+        }
+    }
+}
+
+TEST(Equalizer, StereoGraphRetainsExactChannelHistoriesThroughBypassAndSilence)
+{
+    using synth1x::dsp::Equalizer;
+    for(float rate:{44100.0f,96000.0f})
+    {
+        Equalizer stereo,monoLeft,monoRight;
+        for(auto* eq:{&stereo,&monoLeft,&monoRight})eq->prepare(rate);
+        for(int block=0;block<128;++block)
+        {
+            synth1x::EqualizerSettings settings;
+            settings.tone=(block%11<5 ? 64.0f : 109.5f)/127.0f;
+            settings.level=(block>=20 && block<108 ? 64.0f : 81.5f)/127.0f;
+            settings.freq=70.25f/127.0f;
+            settings.q=74.5f/127.0f;
+            for(auto* eq:{&stereo,&monoLeft,&monoRight})eq->setParams(settings);
+            const bool silence=block>=14 && block<112;
+            std::array<float,257> left,right;
+            for(std::size_t i=0;i<left.size();++i)
+            {
+                left[i]=i && !silence ? static_cast<float>(static_cast<int>((i+block)%37)-18)*0.015625f : -0.0f;
+                right[i]=i && !silence ? static_cast<float>(static_cast<int>((i*5+block)%29)-14)*0.0078125f : 0.0f;
+            }
+            auto expectedLeft=left,expectedRight=right;
+            bool stereoSilent=silence,leftSilent=silence,rightSilent=silence;
+            const int frames=static_cast<int>(left.size());
+            stereo.processNative(left.data(),right.data(),frames,stereoSilent);
+            monoLeft.processNative(expectedLeft.data(),nullptr,frames,leftSilent);
+            monoRight.processNative(expectedRight.data(),nullptr,frames,rightSilent);
+            EXPECT_EQ(stereoSilent,leftSilent);
+            EXPECT_EQ(stereoSilent,rightSilent);
+            EXPECT_EQ(stereo.nativeSilenceSnapshot(),monoLeft.nativeSilenceSnapshot());
+            EXPECT_EQ(stereo.nativeSilenceSnapshot(),monoRight.nativeSilenceSnapshot());
+            for(std::size_t i=0;i<left.size();++i)
+            {
+                EXPECT_EQ(std::bit_cast<uint32_t>(left[i]),std::bit_cast<uint32_t>(expectedLeft[i]));
+                EXPECT_EQ(std::bit_cast<uint32_t>(right[i]),std::bit_cast<uint32_t>(expectedRight[i]));
+            }
         }
     }
 }
