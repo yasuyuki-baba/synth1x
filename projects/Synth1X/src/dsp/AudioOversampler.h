@@ -66,6 +66,42 @@ public:
         }
         return result;
     }
+    std::array<Sample,2> processAdjacentOutputs(const Sample* input) noexcept
+    {
+#if SYNTH1X_STEREO_FIR && defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+        const auto wrap=[](int index) noexcept {return index>=65 ? index-65 : index;};
+        // The third push replaces the first output's oldest odd tap.
+        const auto oldest=history[wrap(head+3)];
+        push(input[0]);
+        push(input[1]);
+        push(input[2]);
+
+        const auto& h=coefficients();
+        const Sample center=h[32];
+        Sample first=center*history[wrap(head+31)];
+        Sample second=center*history[wrap(head+33)];
+        // The second output's odd reads are shifted by one tap. Each read
+        // supplies the first output now and the second output on the next tap.
+        auto later=history[wrap(head+64)];
+        int index=wrap(head+62);
+        for(int i=1;i<63;i+=2)
+        {
+            const auto earlier=history[index];
+            const Sample weight=h[i];
+            first+=weight*earlier;
+            second+=weight*later;
+            later=earlier;
+            index-=2;
+            if(index<0)index+=65;
+        }
+        const Sample last=h[63];
+        first+=last*oldest;
+        second+=last*later;
+        push(input[3]);
+        return {first,second};
+    }
     static const std::array<float,65>& coefficients() noexcept { return oversamplingCoefficients(); }
 private:
     std::array<Sample,65> history{};
@@ -88,6 +124,22 @@ public:
         auto values=input;
         int count=factor;
         for(int stage=0;count>1;++stage,count/=2)
+        {
+#if SYNTH1X_STEREO_FIR
+            if constexpr(std::is_same_v<Sample,StereoFloat>)
+            {
+                if(count>=4)
+                {
+                    for(int i=0;i<count/2;i+=2)
+                    {
+                        const auto pair=stages[stage].processAdjacentOutputs(values.data()+i*2);
+                        values[i]=pair[0];
+                        values[i+1]=pair[1];
+                    }
+                    continue;
+                }
+            }
+#endif
             for(int i=0;i<count/2;++i)
             {
                 // Phase zero keeps the total delay an integral host-frame count.
@@ -95,6 +147,7 @@ public:
                 const Sample output=stages[stage].value();
                 stages[stage].push(values[i*2+1]);values[i]=output;
             }
+        }
         return values[0];
     }
 private:
