@@ -133,6 +133,9 @@ namespace synth1x::dsp
     {
         const bool nativeSilenceGraph=settings.nativeSilenceGraph;
         wetEffects.setParams(settings.delay,settings.chorus,settings.hostBpm);
+        // Both disabled kernels leave stereo audio alone. Keep their control
+        // updates above so enabling either one still starts at the same state.
+        if(buffer.getNumChannels()>1 && !settings.delay.enable && !settings.chorus.enabled)return;
         if(nativeSilenceGraph)wetEffects.process(buffer.getWritePointer(0,outputStart),
             buffer.getNumChannels()>1 ? buffer.getWritePointer(1,outputStart) : nullptr,outputFrames,graphSilent);
         else wetEffects.process(buffer.getWritePointer(0,outputStart),

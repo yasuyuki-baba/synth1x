@@ -30,7 +30,7 @@ TEST(OutputPipelinePath, WetProcessingAlwaysUsesTheCurrentKernelWithinItsRateDom
         auto reference=std::make_unique<synth1x::dsp::EffectPair>();
         pipeline->prepareEffects({rate,64,static_cast<uint32_t>(channels)},false,false);pipeline->prepareProcessors(rate,false);
         reference->prepare(rate);
-        settleGain(*pipeline,rate);
+        auto gain=settleGain(*pipeline,rate);
         synth1x::dsp::Equalizer eq;eq.prepare(rate);
         synth1x::dsp::OutputPipelineSettings settings;
         settings.delay.enable=true;settings.delay.time=0;settings.delay.level=1;
@@ -47,10 +47,36 @@ TEST(OutputPipelinePath, WetProcessingAlwaysUsesTheCurrentKernelWithinItsRateDom
         }
         for(int i=8;i<520;i+=64)
         {
+            // Resume the kernels after a disabled region with changed controls.
+            const int block=(i-8)/64;
+            settings.delay.enable=settings.chorus.enabled=block<2 || block>=5;
+            if(block==3)
+            {
+                settings.delay.time=.35f;
+                settings.chorus.rate=.75f;
+            }
+            reference->setParams(settings.delay,settings.chorus,settings.hostBpm);
             pipeline->process(actual,i,64,settings,context,{});
             for(int c=0;c<channels;++c)for(int frame=i;frame<i+64;++frame)
                 expected.setSample(c,frame,eq.processSample(expected.getSample(c,frame),c));
             reference->process(expected.getWritePointer(0,i),channels==2 ? expected.getWritePointer(1,i) : nullptr,64);
+            constexpr float target=synth1x::dsp::OutputGain::defaultTarget;
+            if(channels==1 || gain.value()!=target)
+            {
+                for(int frame=i;frame<i+64;++frame)
+                {
+                    const float left=gain.next(target)/target;
+                    const float right=gain.next(target)/target;
+                    if(channels==2)
+                    {
+                        expected.getWritePointer(0)[frame]*=left;
+                        expected.getWritePointer(1)[frame]*=right;
+                    }
+                    else
+                        expected.getWritePointer(0)[frame]=expected.getSample(0,frame)*(left+right)*.5f;
+                }
+                gain.finish(target);
+            }
         }
         for(int c=0;c<channels;++c)for(int i=0;i<528;++i)
             EXPECT_EQ(actual.getSample(c,i),expected.getSample(c,i))<<rate<<" channels="<<channels<<" frame="<<i;
