@@ -281,6 +281,11 @@ TEST(Oversampling, StereoDownsamplingMatchesIndependentChannelsAcrossFactorChang
         for(auto& channel:scalar)channel.setFactor(factor);
         for(int frame=0;frame<144;++frame)
         {
+            if(frame==73)
+            {
+                stereo.reset();
+                for(auto& channel:scalar)channel.reset();
+            }
             std::array<float,16> left{},right{};
             for(int i=0;i<factor;++i)
             {

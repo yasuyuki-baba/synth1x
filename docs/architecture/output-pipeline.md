@@ -75,7 +75,9 @@ and retain the shared settling rule for integer and fractional targets. Compute
 the decay coefficient without subtracting nearly equal values.
 
 On SSE2, oversampling FIR stages pair the left and right channels while
-keeping the tap accumulation order within each channel. Analog distortion
+keeping the tap accumulation order within each channel. A downsampling stage
+that produces at least two outputs shares history reads between adjacent outputs.
+Each output still uses its original tap order. Analog distortion
 pairs its stereo post-filters, and Analog Distortion 2 also pairs its
 waveshaper. The stereo compressor pairs its envelope calculations while
 retaining an independent history per channel. The native Peak EQ and Tone
