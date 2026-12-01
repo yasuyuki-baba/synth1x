@@ -85,6 +85,38 @@ TEST(EffectsBehavior, DecimatorAndRingPauseDuringRepeatedZeroAttackTargets)
     }
 }
 
+TEST(EffectsBehavior, DecimatorHoldsMatchSingleFramesAcrossBlockAndDialChanges)
+{
+    constexpr auto type=synth1x::MultiEffectType::Decimator;
+    constexpr int frames=71;
+    for(bool stereo:{false,true})
+    {
+        synth1x::dsp::MultiEffect spans,scalar;
+        spans.prepare(48000);scalar.prepare(48000);
+        for(float dial:{0.0f,3.0f,63.0f,15.25f,127.0f,4.0f,0.0f})
+        {
+            SCOPED_TRACE(dial);
+            spans.setDials(dial,55.0f,90.0f);
+            scalar.setDials(dial,55.0f,90.0f);
+            std::array<float,frames> left,right;
+            for(int i=0;i<frames;++i)
+            {
+                left[i]=static_cast<float>((i*13)%59-29)/32;
+                right[i]=static_cast<float>((i*19)%33-16)/32;
+            }
+            auto expectedLeft=left,expectedRight=right;
+            spans.process(type,left.data(),stereo ? right.data() : nullptr,frames,false);
+            for(int i=0;i<frames;++i)
+            {
+                scalar.process(type,expectedLeft.data()+i,stereo ? expectedRight.data()+i : nullptr,1,false);
+                EXPECT_EQ(std::bit_cast<uint32_t>(left[i]),std::bit_cast<uint32_t>(expectedLeft[i]));
+                EXPECT_EQ(std::bit_cast<uint32_t>(right[i]),std::bit_cast<uint32_t>(expectedRight[i]));
+            }
+            EXPECT_EQ(spans.snapshot(),scalar.snapshot());
+        }
+    }
+}
+
 TEST(EffectsBehavior, DisabledDelayAndChorusPreserveDryAudio)
 {
     auto pair=std::make_unique<synth1x::dsp::EffectPair>();

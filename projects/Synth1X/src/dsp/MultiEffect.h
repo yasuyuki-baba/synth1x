@@ -84,6 +84,38 @@ namespace synth1x::dsp
                 const int32_t word=static_cast<int32_t>(value*65536.0f);
                 return static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(word)&mask))*(1.0f/65536.0f);
             };
+#if SYNTH1X_STEREO_SIMD
+            if(downsample==std::floor(downsample) && downsample>0.0f)
+            {
+                const auto period=static_cast<uint32_t>(downsample+1.0f);
+                for(int start=0;start<count;)
+                {
+                    const auto frame=static_cast<uint32_t>(counter);
+                    const auto position=frame%period;
+                    if(position==0)held={quantize(left[start]),quantize(right ? right[start] : left[start])};
+                    // Restart the capture grid at the native 32-bit clock wrap.
+                    const auto untilWrap=(UINT64_C(1)<<32)-frame;
+                    const auto n=static_cast<int>(std::min({untilWrap,static_cast<uint64_t>(period-position),
+                                                           static_cast<uint64_t>(count-start)}));
+                    // A held sample contributes the same wet value to the entire run.
+                    const float leftWet=held[0]*mix,rightWet=held[1]*mix;
+                    if(right)
+                    {
+                        for(int i=start;i<start+n;++i)
+                        {
+                            left[i]=leftWet+left[i]*dry;
+                            right[i]=rightWet+right[i]*dry;
+                        }
+                    }
+                    else
+                        for(int i=start;i<start+n;++i)
+                            left[i]=leftWet+left[i]*dry;
+                    counter+=n;
+                    start+=n;
+                }
+                return;
+            }
+#endif
             for(int i=0;i<count;++i)
             {
                 if(captureFrame())held={quantize(left[i]),quantize(right ? right[i] : left[i])};
