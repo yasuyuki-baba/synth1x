@@ -3,6 +3,12 @@
 #include <array>
 #include <cmath>
 #include "BiasedOverdriveKernel.h"
+#include "StereoFloat.h"
+#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
+
 namespace synth1x::dsp
 {
     // MultiFX overdrive modes0/1/2: waveshaper0x83d0 and post-filter0x7dc0.
@@ -17,9 +23,22 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-                float output=x1[channel]*b1+input*b0;
-                output+=b2*x2[channel];output-=y1[channel]*a1;output-=a2*y2[channel];
-                x2[channel]=x1[channel];x1[channel]=input;y2[channel]=y1[channel];y1[channel]=output;return output;
+                return step(input,x1[channel],x2[channel],y1[channel],y2[channel],b0,b1,b2,a1,a2);
+            }
+
+            template<class Sample>
+            static Sample step(Sample input,Sample& x1,Sample& x2,Sample& y1,Sample& y2,
+                               Sample b0,Sample b1,Sample b2,Sample a1,Sample a2) noexcept
+            {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+                Sample output=x1*b1+input*b0;
+                output=output+b2*x2;
+                output=output-y1*a1;
+                output=output-a2*y2;
+                x2=x1;x1=input;y2=y1;y1=output;
+                return output;
             }
             void configure(float frequency,float q,int rate,bool highPass) noexcept
             {
@@ -62,13 +81,19 @@ namespace synth1x::dsp
                 silentFrames+=count;
             }
             else silentFrames=0;
+#if SYNTH1X_STEREO_SIMD
+            if(right && (type==0 || type==1))
+            {
+                processAnalogStereo(type,left,right,count,silent);
+                return false;
+            }
+#endif
             const float gain=level*normalization;
             const auto shape=[&](float input){
                 if(type==1)
                 {
                     const float value=(input+.0001f)*drive,absolute=std::abs(value);
-                    float denominator=absolute+1.0f;denominator*=denominator;denominator*=absolute;denominator+=1.0f;
-                    return std::copysign((-1.0f/denominator+1.0f)*gain,value);
+                    return std::copysign(analogMagnitude(absolute,gain),value);
                 }
                 float value=drive*input;
                 if(value>.7f || value<-.7f)value=std::abs(std::abs(std::fmod(value-.7f,.7f*4.0f))-.7f*2.0f)-.7f;
@@ -89,6 +114,69 @@ namespace synth1x::dsp
             return false;
         }
     private:
+        template<class Sample>
+        static Sample analogMagnitude(Sample magnitude,Sample gain) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const Sample one=1.0f;
+            Sample denominator=magnitude+one;
+            denominator=denominator*denominator;
+            denominator=denominator*magnitude;
+            denominator=denominator+one;
+            return (Sample(-1.0f)/denominator+one)*gain;
+        }
+
+#if SYNTH1X_STEREO_SIMD
+        struct StereoBiquad
+        {
+            StereoFloat x1,x2,y1,y2,b0,b1,b2,a1,a2;
+            explicit StereoBiquad(const Biquad& filter)
+                :x1(filter.x1[0],filter.x1[1]),x2(filter.x2[0],filter.x2[1]),
+                 y1(filter.y1[0],filter.y1[1]),y2(filter.y2[0],filter.y2[1]),
+                 b0(filter.b0),b1(filter.b1),b2(filter.b2),a1(filter.a1),a2(filter.a2) {}
+            StereoFloat process(StereoFloat input)
+            {
+                return Biquad::step(input,x1,x2,y1,y2,b0,b1,b2,a1,a2);
+            }
+            void save(Biquad& filter) const
+            {
+                filter.x1=x1.read();filter.x2=x2.read();filter.y1=y1.read();filter.y2=y2.read();
+            }
+        };
+
+        void processAnalogStereo(int type,float* left,float* right,int count,bool silent) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            StereoBiquad low(filters[0]),high(filters[1]);
+            const StereoFloat drivePair(drive),gainPair(level*normalization);
+            const float biasedGain=level*normalizationOne;
+            for(int i=0;i<count;++i)
+            {
+                const float l=silent ? 0.0f : left[i],r=silent ? 0.0f : right[i];
+                StereoFloat shaped;
+                if(type==0)
+                {
+                    const float first=overdriveOne.process(l*drive,0)*biasedGain;
+                    const float second=overdriveOne.process(r*drive,1)*biasedGain;
+                    shaped=StereoFloat(first,second);
+                }
+                else
+                {
+                    const auto value=(StereoFloat(l,r)+0.0001f)*drivePair;
+                    shaped=analogMagnitude(value.absolute(),gainPair).copySign(value);
+                }
+                const auto output=high.process(low.process(shaped)).read();
+                left[i]=output[0];
+                right[i]=output[1];
+            }
+            low.save(filters[0]);high.save(filters[1]);
+        }
+#endif
+
         void configureFilters() noexcept
         {
             const float frequency=static_cast<float>(std::exp(std::log(40.0)*(tone*(1.0/127.0)))*400.0);
@@ -100,3 +188,7 @@ namespace synth1x::dsp
         std::array<float,3> previous{-1,-1,-1};std::array<Biquad,2> filters{};
     };
 }
+
+#if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
+#pragma GCC pop_options
+#endif
