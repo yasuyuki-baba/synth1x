@@ -66,7 +66,7 @@ namespace synth1x::dsp
                 const double t1=state[0]*ia+t2*h;
                 double sum=t2*c+t1*f;sum+=t3*p;sum+=t4;
                 const double u=((sub==0 ? static_cast<double>(input) : 0.0)-sum*feedback-state[4]*hpNegative)*denominator;
-                const double shaped=(u < -3.0 ? -1.0 : u>3.0 ? 1.0 : ((u*u+27.0)*u)/((u*9.0)*u+27.0))*1.2857142857142858;
+                const double shaped=(std::abs(u)>3.0 ? std::copysign(1.0,u) : ((u*u+27.0)*u)/((u*9.0)*u+27.0))*1.2857142857142858;
                 const double v1=shaped*e+t1;
                 const double v2=v1*d+t2;
                 const double v3=v2*b+t3;
