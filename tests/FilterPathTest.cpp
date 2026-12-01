@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "dsp/Filter.h"
+#include <bit>
+#include <cstdint>
 #include <cmath>
 
 TEST(FilterPath, SelectedCompatibleKernelKeepsTheSameStateAcrossResonance112)
@@ -152,3 +154,40 @@ TEST(FilterPath, ResonanceCacheMatchesForcedFrequencyPreparation)
         }
     }
 }
+
+#if SYNTH1X_DIODE_PAIR
+TEST(FilterPath, PairedDiodeKeepsScalarBitsAcrossIndependentCutoffSpans)
+{
+    using synth1x::dsp::DiodeKernel;
+    for (const int rate : {44100, 48000, 48001, 96000})
+    {
+        std::array<DiodeKernel,2> scalar, paired;
+        std::array<float,17> first, second;
+        for (int span=0;span<384;++span)
+        {
+            const double firstIndex=span<192 ? 1023.0 : 700.25;
+            const double secondIndex=span%7==0 ? 999.75 : 1023.0;
+            for (auto* kernels : {&scalar,&paired})
+            {
+                (*kernels)[0].configure(rate,firstIndex,1.0f);
+                (*kernels)[1].configure(rate,secondIndex,span<128 ? 1.0f : 0.8f);
+            }
+            for (std::size_t frame=0;frame<first.size();++frame)
+            {
+                const float signal=static_cast<float>(static_cast<int>((span+frame*13)%29)-14);
+                first[frame]=frame==0 ? -0.0f : signal*0.025f;
+                second[frame]=frame==0 ? 0.0f : signal*2.0f;
+            }
+            paired[0].processPair(paired[1],first.data(),second.data(),static_cast<int>(first.size()),
+                [&](int frame,float left,float right) {
+                    EXPECT_EQ(std::bit_cast<uint32_t>(left),std::bit_cast<uint32_t>(scalar[0].process(first[frame])));
+                    EXPECT_EQ(std::bit_cast<uint32_t>(right),std::bit_cast<uint32_t>(scalar[1].process(second[frame])));
+                });
+            for (std::size_t lane=0;lane<paired.size();++lane)
+                for (std::size_t stage=0;stage<paired[lane].readState().size();++stage)
+                    EXPECT_EQ(std::bit_cast<uint64_t>(paired[lane].readState()[stage]),
+                              std::bit_cast<uint64_t>(scalar[lane].readState()[stage]));
+        }
+    }
+}
+#endif

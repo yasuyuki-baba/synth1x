@@ -36,7 +36,8 @@ include(cmake/Synth1PatchCore.cmake)
 include(cmake/Synth1XArchives.cmake)
 set(synth1x_core_sources
     projects/Synth1X/src/SynthEngine.cpp projects/Synth1X/src/VoiceDispatcher.cpp
-    projects/Synth1X/src/SynthVoice.cpp projects/Synth1X/src/VoiceCorePool.cpp projects/Synth1X/src/SynthDiagnostics.cpp projects/Synth1X/src/dsp/OutputPipeline.cpp projects/Synth1X/src/dsp/SharedModulationRuntime.cpp
+    projects/Synth1X/src/SynthVoice.cpp projects/Synth1X/src/SynthVoiceDiodeUnison.cpp
+    projects/Synth1X/src/VoiceCorePool.cpp projects/Synth1X/src/SynthDiagnostics.cpp projects/Synth1X/src/dsp/OutputPipeline.cpp projects/Synth1X/src/dsp/SharedModulationRuntime.cpp
     projects/Synth1X/src/render/RenderPolicy.cpp projects/Synth1X/src/patch/PatchLoader.cpp projects/Synth1X/src/patch/PatchMapper.cpp projects/Synth1X/src/patch/Synth1PatchMapper.cpp
     projects/Synth1X/src/patch/PatchFormat.cpp
     projects/Synth1X/src/host/ProcessorBridge.cpp projects/Synth1X/src/host/ProcessorState.cpp projects/Synth1X/src/host/PatchLibrary.cpp
