@@ -3,6 +3,57 @@
 #if SYNTH1X_DIODE_PAIR
 namespace synth1x
 {
+    void SynthVoice::renderOrDeferFilter(audio::AudioBuffer<float>& output,int start,int count,
+                                         DeferredFilter& pending,DeferredFilter& next)
+    {
+        if(audioFactor!=1 || offline::bypassEnvelopes() || offline::bypassFilter())
+        {
+            finishDeferredFilters(output,start,count,pending);
+            renderNextBlock(output,start,count);
+            return;
+        }
+        renderBlock<false,true>(output,start,count,&pending,&next);
+    }
+
+    void SynthVoice::finishDeferredFilters(audio::AudioBuffer<float>& output,int start,int count,
+                                           DeferredFilter& first,DeferredFilter* second)
+    {
+        if(!first.voice)return;
+        if(second)
+            first.core->filter.renderPair(second->core->filter,first.samples.data(),second->samples.data(),
+                                          count,first.cutoff.data(),second->cutoff.data());
+
+        const auto mix=[&]<bool filtered>(DeferredFilter& span) {
+            for(int i=0;i<count;++i)
+            {
+                float sample=span.samples[i];
+                if constexpr(!filtered)
+                    sample=span.core->filter.processNativeIndex(sample,span.cutoff[i]);
+                float left,right;
+                span.voice->amplifier.processSample(sample*span.amplitude[i],1.0f,span.balance,left,right);
+                // Match the scalar voice's accumulation into a zero-initialized sum.
+                left=(0.0f+left)*span.gain;
+                right=(0.0f+right)*span.gain;
+                if(output.getNumChannels()>=2)
+                {
+                    output.addSample(0,start+i,left);
+                    output.addSample(1,start+i,right);
+                }
+                else
+                    output.addSample(0,start+i,(left+right)*0.5f);
+            }
+            span.voice->finishVoiceSpan({true},false);
+            span.voice=nullptr;
+        };
+        if(second)
+        {
+            mix.template operator()<true>(first);
+            mix.template operator()<true>(*second);
+        }
+        else
+            mix.template operator()<false>(first);
+    }
+
     void SynthVoice::renderPairedFilterBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples)
     {
         if(audioFactor!=1)

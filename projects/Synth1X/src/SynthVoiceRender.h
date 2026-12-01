@@ -26,7 +26,7 @@ namespace synth1x
         return 3; // Sine
     }
 
-    template<bool useFilterPair>
+    template<bool useFilterPair,bool deferFilter>
 #if defined(_MSC_VER)
     __forceinline
 #elif defined(__GNUC__) || defined(__clang__)
@@ -34,7 +34,11 @@ namespace synth1x
 #endif
     void SynthVoice::renderBlock (::synth1x::audio::AudioBuffer<float>& outputBuffer,
                                        int startSample,
-                                       int numSamples)
+                                       int numSamples
+#if SYNTH1X_DIODE_PAIR
+                                       ,DeferredFilter* pending,DeferredFilter* deferred
+#endif
+                                       )
     {
         if (sampleRate <= 0.0f || lifecycle.phase()==dsp::VoiceLifecycle::Phase::Idle) return;
         if (numSamples > 256)
@@ -176,6 +180,23 @@ namespace synth1x
             }
         }
 
+#if SYNTH1X_DIODE_PAIR
+        if constexpr(deferFilter)
+        {
+            if(activeCoreCount()==1 && fixedSpan[0])
+            {
+                deferred->voice=this;
+                deferred->core=cores[0];
+                deferred->balance=coreBalances[0];
+                deferred->gain=params.masterVolume;
+                std::copy_n(oscillatorSamples[0].data(),numSamples,deferred->samples.data());
+                std::copy_n(nativeCutoffIndices[0].data(),numSamples,deferred->cutoff.data());
+                std::copy_n(amplitudeGains[0].data()+gainOffset,numSamples,deferred->amplitude.data());
+                return;
+            }
+            finishDeferredFilters(outputBuffer,startSample,numSamples,*pending);
+        }
+#endif
         const auto writeFrame=[&](int frame,float left,float right) {
             if (outputBuffer.getNumChannels()>=2)
             {
@@ -215,16 +236,9 @@ namespace synth1x
                     const int a=filterSlots[i],b=filterSlots[i+1];
                     const auto& firstCutoff=nativeCutoffIndices[a];
                     const auto& secondCutoff=nativeCutoffIndices[b];
-                    for(int start=0;start<numSamples;)
-                    {
-                        const float firstIndex=firstCutoff[start],secondIndex=secondCutoff[start];
-                        int end=start+1;
-                        while(end<numSamples && firstCutoff[end]==firstIndex && secondCutoff[end]==secondIndex)++end;
-                        cores[a]->filter.renderPair(cores[b]->filter,
-                            oscillatorSamples[a].data()+start,oscillatorSamples[b].data()+start,
-                            end-start,firstIndex,secondIndex);
-                        start=end;
-                    }
+                    cores[a]->filter.renderPair(cores[b]->filter,
+                        oscillatorSamples[a].data(),oscillatorSamples[b].data(),
+                        numSamples,firstCutoff.data(),secondCutoff.data());
                 }
                 if(i<filterCount)
                 {
@@ -351,6 +365,11 @@ namespace synth1x
             // headroom instead of introducing per-voice hard distortion.
             writeFrame(i,combinedL,combinedR);
         }
+        finishVoiceSpan(renderCore,bypassEnv);
+    }
+
+    inline void SynthVoice::finishVoiceSpan(const std::array<bool,8>& renderCore,bool bypassEnv)
+    {
         for(int v=0;v<activeCoreCount();++v)if(renderCore[v])cores[v]->filter.finishNativeBlock();
         if (!bypassEnv)
         {

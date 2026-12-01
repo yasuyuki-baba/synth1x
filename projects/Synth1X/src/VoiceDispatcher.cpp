@@ -292,6 +292,11 @@ namespace synth1x
 #if SYNTH1X_DIODE_PAIR
         const bool usePairedFilter=params!=nullptr && params->unisonVoices>1
             && dsp::Filter::supportsPairedMode(params->filterType);
+        const bool crossNote=params!=nullptr && params->playMode==0 && params->unisonVoices==1
+            && count>0 && count<=256 && dsp::Filter::supportsPairedMode(params->filterType);
+        std::array<SynthVoice::DeferredFilter,2> deferred;
+        auto* pending=&deferred[0];
+        auto* next=&deferred[1];
 #endif
         for(int i=0;i<getNumVoices();++i)
         {
@@ -306,7 +311,19 @@ namespace synth1x
                 voice->setAmplitudeGainHorizon(gainHorizon,gainBoundary);
                 voice->beginOutputObservation();
 #if SYNTH1X_DIODE_PAIR
-                if(usePairedFilter)voice->renderPairedFilterBlock(output,start,count);
+                if(crossNote)
+                {
+                    // Complete each pair in this receiver span and keep its original mix order.
+                    voice->renderOrDeferFilter(output,start,count,*pending,*next);
+                    if(next->voice)
+                    {
+                        if(pending->voice)
+                            SynthVoice::finishDeferredFilters(output,start,count,*pending,next);
+                        else
+                            std::swap(pending,next);
+                    }
+                }
+                else if(usePairedFilter)voice->renderPairedFilterBlock(output,start,count);
                 else
 #endif
                 voice->renderNextBlock(output,start,count);
@@ -315,10 +332,16 @@ namespace synth1x
             }
             else
             {
+#if SYNTH1X_DIODE_PAIR
+                if(pending->voice)SynthVoice::finishDeferredFilters(output,start,count,*pending);
+#endif
                 if(entry->isVoiceActive())renderedSignal=effectClockActive=true;
                 if(!primaryOnly)entry->renderNextBlock(output,start,count);
             }
         }
+#if SYNTH1X_DIODE_PAIR
+        if(pending->voice)SynthVoice::finishDeferredFilters(output,start,count,*pending);
+#endif
         renderedVoicesInRegion=renderedVoicesInRegion || renderedSignal;
         if(activeOutputSink)
             activeOutputSink(activeOutputContext,{
