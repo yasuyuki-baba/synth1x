@@ -25,6 +25,7 @@ public:
     virtual void channelPressureChanged(int){}
     bool isVoiceActive()const{return note>=0;}
     bool isPlayingChannel(int c)const{return channel==c;}
+    int getCurrentlyPlayingChannel()const{return channel;}
     int getCurrentlyPlayingNote()const{return note;}
     Sound* getCurrentlyPlayingSound()const{return sound;}
     bool wasStartedBefore(const Voice& other)const{return order<other.order;}
@@ -102,8 +103,6 @@ protected:
         v->startNote(note,velocity,sound,pitch[c-1]);
     }
     void stopVoice(Voice* voice,float velocity,bool tail){voice->stopNote(velocity,tail);}
-    void renderVoices(AudioBuffer<float>& output,int start,int frames)
-    {for(auto& voice:voices)voice->renderNextBlock(output,start,frames);}
     virtual void handlePitchWheel(int c,int value) {
         pitch[c-1]=value;for(auto& v:voices)if(v->channel==c)v->pitchWheelMoved(value);
     }
