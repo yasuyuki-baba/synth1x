@@ -56,6 +56,18 @@ namespace synth1x::dsp
             return StereoFloat(vbsl_f32(vclt_f32(value,lo),lo,vbsl_f32(vcgt_f32(value,hi),hi,value)));
         }
         StereoFloat absolute() const { return StereoFloat(vabs_f32(value)); }
+        StereoFloat nonnegative() const
+        {
+            const auto zero=vdup_n_f32(0.0f);
+            return StereoFloat(vbsl_f32(vclt_f32(value,zero),zero,value));
+        }
+        StereoFloat withoutSubnormals() const
+        {
+            const auto bits=vreinterpret_u32_f32(value);
+            const auto exponentZero=vceq_u32(vand_u32(bits,vdup_n_u32(0x7f800000u)),vdup_n_u32(0));
+            const auto mantissaZero=vceq_u32(vand_u32(bits,vdup_n_u32(0x007fffffu)),vdup_n_u32(0));
+            return StereoFloat(vreinterpret_f32_u32(vbic_u32(bits,vbic_u32(exponentZero,mantissaZero))));
+        }
         StereoFloat copySign(StereoFloat sign) const
         {
             return StereoFloat(vbsl_f32(vdup_n_u32(UINT32_C(0x80000000)),sign.value,value));
@@ -75,6 +87,16 @@ namespace synth1x::dsp
         StereoFloat clamped(float low,float high) const
         { return StereoFloat(_mm_max_ps(_mm_set1_ps(low),_mm_min_ps(_mm_set1_ps(high),value))); }
         StereoFloat absolute() const { return StereoFloat(_mm_andnot_ps(_mm_set1_ps(-0.0f),value)); }
+        StereoFloat nonnegative() const { return StereoFloat(_mm_max_ps(_mm_setzero_ps(),value)); }
+        StereoFloat withoutSubnormals() const
+        {
+            const auto bits=_mm_castps_si128(value);
+            const auto zero=_mm_setzero_si128();
+            const auto exponentZero=_mm_cmpeq_epi32(_mm_and_si128(bits,_mm_set1_epi32(0x7f800000)),zero);
+            const auto mantissaZero=_mm_cmpeq_epi32(_mm_and_si128(bits,_mm_set1_epi32(0x007fffff)),zero);
+            const auto subnormal=_mm_andnot_si128(mantissaZero,exponentZero);
+            return StereoFloat(_mm_castsi128_ps(_mm_andnot_si128(subnormal,bits)));
+        }
         StereoFloat copySign(StereoFloat sign) const
         {
             const auto signBit=_mm_set1_ps(-0.0f);

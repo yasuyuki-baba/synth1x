@@ -368,3 +368,31 @@ TEST(Effects, StereoAnalogDriveMatchesTwoIndependentChannels)
         }
     }
 }
+
+TEST(Effects, StereoCompressorKeepsIndependentChannelEnvelopes)
+{
+    using namespace synth1x::dsp;
+    MultiEffect stereo,monoLeft,monoRight;
+    for(auto* effect:{&stereo,&monoLeft,&monoRight})effect->prepare(48000.0f);
+    for(int block=0;block<48;++block)
+    {
+        const bool silent=block%17==0;
+        for(auto* effect:{&stereo,&monoLeft,&monoRight})
+            effect->setDials(block<24 ? 98.0f : 74.0f,block%8<4 ? 0.0f : 58.0f,112.0f);
+        std::array<float,49> left,right;
+        for(std::size_t i=0;i<left.size();++i)
+        {
+            left[i]=i ? static_cast<float>(static_cast<int>((i+block)%31)-15)/48.0f : -0.0f;
+            right[i]=i ? static_cast<float>(static_cast<int>((i*3+block)%37)-18)/37.0f : 0.0f;
+        }
+        auto expectedLeft=left,expectedRight=right;
+        stereo.process(synth1x::MultiEffectType::Compressor,left.data(),right.data(),static_cast<int>(left.size()),silent);
+        monoLeft.process(synth1x::MultiEffectType::Compressor,expectedLeft.data(),nullptr,static_cast<int>(left.size()),silent);
+        monoRight.process(synth1x::MultiEffectType::Compressor,expectedRight.data(),nullptr,static_cast<int>(right.size()),silent);
+        for(std::size_t i=0;i<left.size();++i)
+        {
+            EXPECT_EQ(std::bit_cast<uint32_t>(left[i]),std::bit_cast<uint32_t>(expectedLeft[i]));
+            EXPECT_EQ(std::bit_cast<uint32_t>(right[i]),std::bit_cast<uint32_t>(expectedRight[i]));
+        }
+    }
+}
