@@ -533,6 +533,10 @@ TEST(BoundedPrecision, FractionalFilterModulationReachesCoefficients)
 {
     using namespace synth1x::dsp;
     EXPECT_EQ(CutoffControl::target(512.25f,0,0,0,0,0),512.25f);
+    EXPECT_EQ(CutoffControl::target(512.25f,0,0,0,5,-5),512.25f);
+    EXPECT_EQ(CutoffControl::target(0.25f,-0.5f,0,0,0,0),0.f);
+    EXPECT_EQ(CutoffControl::target(1022.75f,0,0,0,0,0),1022.75f);
+    EXPECT_EQ(CutoffControl::target(1023.25f,0,0,0,0,0),1023.f);
     EXPECT_EQ(CutoffControl::target(512,0,0,0,1.5f,0),512.5f);
     VoiceControlBuffer modulation{},indices{};
     modulation.fill(1.5f);

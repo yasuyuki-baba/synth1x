@@ -30,6 +30,10 @@ namespace synth1x::dsp
         {
             const float combined=base+keyboard+offset+envelope;
             const float modulation=modulation1+modulation2;
+            // At zero modulation the knots are the cutoff index clamped to
+            // integer endpoints. Interpolation between them is linear.
+            if(modulation==0.0f)
+                return std::min(std::max(0.0f,combined),1023.0f);
             return compatibleControlCurve(combined,[&](int position){
                 return compatibleControlCurve(modulation,[&](int amount){
                     const float product=static_cast<float>(amount>0 ? 1024-position : position)*amount;
