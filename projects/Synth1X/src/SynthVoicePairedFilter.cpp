@@ -23,6 +23,8 @@ namespace synth1x
             first.core->filter.renderPair(second->core->filter,first.samples.data(),second->samples.data(),
                                           count,first.cutoff.data(),second->cutoff.data());
 
+        auto* const leftOutput=output.getWritePointer(0,start);
+        auto* const rightOutput=output.getNumChannels()>=2 ? output.getWritePointer(1,start) : nullptr;
         const auto mix=[&]<bool filtered>(DeferredFilter& span) {
             for(int i=0;i<count;++i)
             {
@@ -34,13 +36,13 @@ namespace synth1x
                 // Match the scalar voice's accumulation into a zero-initialized sum.
                 left=(0.0f+left)*span.gain;
                 right=(0.0f+right)*span.gain;
-                if(output.getNumChannels()>=2)
+                if(rightOutput)
                 {
-                    output.addSample(0,start+i,left);
-                    output.addSample(1,start+i,right);
+                    leftOutput[i]+=left;
+                    rightOutput[i]+=right;
                 }
                 else
-                    output.addSample(0,start+i,(left+right)*0.5f);
+                    leftOutput[i]+=(left+right)*0.5f;
             }
             span.voice->finishVoiceSpan({true},false);
             span.voice=nullptr;
