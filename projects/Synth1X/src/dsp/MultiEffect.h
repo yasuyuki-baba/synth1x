@@ -129,13 +129,26 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            for(int i=0;i<count;++i)
+            // The oscillator advances in order. The gain pass can vectorize across frames.
+            for(int start=0;start<count;start+=64)
             {
-                cosine-=step*sine;
-                sine+=cosine*step;
-                const float gain=mix*cosine+dry;
-                left[i]*=gain;
-                if(right)right[i]*=gain;
+                std::array<float,64> gains;
+                const int n=std::min(count-start,64);
+                for(int i=0;i<n;++i)
+                {
+                    cosine-=step*sine;
+                    sine+=cosine*step;
+                    gains[i]=mix*cosine+dry;
+                }
+                if(right)
+                    for(int i=0;i<n;++i)
+                    {
+                        left[start+i]*=gains[i];
+                        right[start+i]*=gains[i];
+                    }
+                else
+                    for(int i=0;i<n;++i)
+                        left[start+i]*=gains[i];
             }
         }
         template<class Sample,class Flush>
