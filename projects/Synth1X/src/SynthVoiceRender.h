@@ -170,7 +170,7 @@ namespace synth1x
                 if(!fmSpans[v].coarseAtTarget)continue;
                 using RenderPath=dsp::OscillatorSection::RenderPath;
                 const auto path=core.oscillator.selectRenderPath(waveTableBankPtr,syncEnabled,ringEnabled,fmSpans[v].hasFm);
-                if(path==RenderPath::frame || (usesOscillatorEnvelope && path!=RenderPath::coupledRun))continue;
+                if(path==RenderPath::frame)continue;
                 const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
                     .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
