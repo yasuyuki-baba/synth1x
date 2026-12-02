@@ -380,7 +380,6 @@ namespace synth1x
         // The keyboard collects a timestamp before polyphonic admission.
         // New keys are admitted most-recent first, independently of the input
         // trace order and the physical slot/render order.
-        std::array<::synth1x::audio::MidiMessage,16*128> pendingPolyOns;
         int pendingPolyCount=0;
         const auto removePendingKey=[&](int channel,int note) {
             for(int i=0;i<pendingPolyCount;)

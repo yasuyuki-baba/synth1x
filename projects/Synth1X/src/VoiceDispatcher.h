@@ -78,6 +78,8 @@ namespace synth1x
         mutable int lastAllocatedVoice = -1;
         int nativeWorkspaceOrigin {};
         int channelVolume {64};
+        // Only the prefix counted by renderRegion belongs to the current MIDI timestamp.
+        std::array<audio::MidiMessage,16*128> pendingPolyOns;
     };
 
 }
