@@ -184,6 +184,18 @@ namespace synth1x::dsp
     void SharedModulationRuntime::renderSpan(int start,int count,const SharedModulationSettings& settings)
     {
         const LfoSettings* controls[] {&settings.lfos[0],&settings.lfos[1]};
+        const auto advanceClock = [&](size_t lfo) {
+            auto& clock=slots[lfo].clock;
+            random.advance(lfo,count,clock.counter,clock.period,fractionalDial(controls[lfo]->amount));
+            clock.advance(count);
+        };
+        // Both clocks advance even when there are no enabled receivers.
+        if(!controls[0]->on && !controls[1]->on)
+        {
+            advanceClock(0);
+            advanceClock(1);
+            return;
+        }
         const int offset = start-sharedBlock.startSample;
         const bool requerySecondLfo=requerySecondLfoAtFirstBoundary(settings);
         for (int lfo = 0; lfo < 2; ++lfo)
@@ -221,12 +233,7 @@ namespace synth1x::dsp
                 sharedBlock.controlRemaining[lfo][offset+i]=std::min(remaining,count-i);
                 --remaining;
             }
-            // Both native clocks advance even when the LFO is disabled.
-            {
-                random.advance(static_cast<size_t>(lfo),count,clock->counter,clock->period,
-                    fractionalDial(controls[lfo]->amount));
-                clock->advance(count);
-            }
+            advanceClock(static_cast<size_t>(lfo));
         }
     }
 }
