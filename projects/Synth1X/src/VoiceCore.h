@@ -2,7 +2,7 @@
 #include "dsp/OscillatorSection.h"
 #include "dsp/OversamplingSettings.h"
 #include "dsp/Filter.h"
-#include "dsp/FilterEnvelope.h"
+#include "dsp/VoiceEnvelopeConfigurator.h"
 #include "dsp/CutoffControl.h"
 #include "dsp/OscillatorPhase.h"
 #include "dsp/AmplitudeEnvelope.h"
@@ -29,6 +29,7 @@ namespace synth1x
             filter.setSampleRate(rate*factor);
         }
         dsp::FilterEnvelope filterEnvelope;
+        dsp::FilterEnvelopeCache filterEnvelopeCache;
         dsp::CutoffControl cutoff;
         dsp::OscillatorPhaseState phase;
         dsp::AmplitudeEnvelope amplitude {true};

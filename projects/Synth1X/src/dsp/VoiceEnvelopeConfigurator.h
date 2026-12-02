@@ -3,6 +3,8 @@
 #include "FilterEnvelope.h"
 #include "FilterPerformance.h"
 #include "ModulationEnvelope.h"
+#include <optional>
+#include <tuple>
 
 namespace synth1x::dsp
 {
@@ -22,6 +24,35 @@ namespace synth1x::dsp
         float cutoffIndex {};
         float tracking {},amount {};
         bool velocity {};
+        auto fields() const noexcept
+        {
+            return std::tie(attack,decay,sustain,release,cutoffIndex,tracking,amount,velocity);
+        }
+    };
+    struct FilterEnvelopeInput
+    {
+        FilterEnvelopeSettings settings;
+        int note,velocityLevel;
+        float unisonOffset,sampleRate;
+        bool operator==(const FilterEnvelopeInput& other) const noexcept
+        {
+            return settings.fields()==other.settings.fields() && note==other.note
+                && velocityLevel==other.velocityLevel && unisonOffset==other.unisonOffset
+                && sampleRate==other.sampleRate;
+        }
+    };
+    struct FilterEnvelopeValues
+    {
+        float keyboardOffset;
+        int attack,decay,release;
+        float peak,sustain;
+        bool negative;
+
+        void apply(FilterEnvelope& envelope,float& offset) const noexcept
+        {
+            offset=keyboardOffset;
+            envelope.configure(attack,decay,peak,sustain,release,negative);
+        }
     };
     struct VoiceEnvelopeConfigurator
     {
@@ -53,13 +84,13 @@ namespace synth1x::dsp
         {
             const int velocity=settings.velocity
                 ? FilterPerformance::velocityLevel(static_cast<int>(std::lround(level*127.0f))) : 0;
-            filterWithVelocityLevel(envelope,keyboardOffset,unisonOffset,settings,note,velocity,sampleRate);
+            filterValues({settings,note,velocity,unisonOffset,sampleRate}).apply(envelope,keyboardOffset);
         }
-        static void filterWithVelocityLevel(FilterEnvelope& envelope,float& keyboardOffset,float unisonOffset,
-            const FilterEnvelopeSettings& settings,int note,int velocityLevel,float sampleRate) noexcept
+        static FilterEnvelopeValues filterValues(const FilterEnvelopeInput& input) noexcept
         {
+            const auto& [settings,note,velocityLevel,unisonOffset,sampleRate]=input;
             const float baseIndex=settings.cutoffIndex;
-            keyboardOffset=FilterPerformance::keyboardOffset(baseIndex,settings.tracking,note);
+            const float keyboardOffset=FilterPerformance::keyboardOffset(baseIndex,settings.tracking,note);
             const auto depthFor=[&](float coordinate) {
                 return settings.velocity ? (static_cast<float>(velocityLevel)*coordinate)*(1.0f/127.0f) : coordinate;
             };
@@ -85,9 +116,26 @@ namespace synth1x::dsp
                 });
             };
             const float peak=response(false),sustain=response(true);
-            envelope.configure(ReleaseRamp::durationFrames(settings.attack,sampleRate),
-                ReleaseRamp::durationFrames(settings.decay,sampleRate),peak,
-                sustain,ReleaseRamp::durationFrames(settings.release,sampleRate),bounded<0);
+            return {keyboardOffset,ReleaseRamp::durationFrames(settings.attack,sampleRate),
+                ReleaseRamp::durationFrames(settings.decay,sampleRate),ReleaseRamp::durationFrames(settings.release,sampleRate),
+                peak,sustain,bounded<0};
         }
+    };
+
+    struct FilterEnvelopeCache
+    {
+        void configure(FilterEnvelope& envelope,float& offset,const FilterEnvelopeInput& input) noexcept
+        {
+            if(!previous || !(*previous==input))
+            {
+                values=VoiceEnvelopeConfigurator::filterValues(input);
+                previous=input;
+            }
+            values.apply(envelope,offset);
+        }
+
+    private:
+        std::optional<FilterEnvelopeInput> previous;
+        FilterEnvelopeValues values {};
     };
 }
