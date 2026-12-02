@@ -37,8 +37,7 @@ namespace synth1x::dsp
             const auto control=[=](int frame) noexcept {
                 return (first ? first[frame] : 0.0f)+(second ? second[frame] : 0.0f);
             };
-            // Preserve the established scalar rounding on fused targets.
-#if SYNTH1X_STEREO_SIMD && ((!defined(__aarch64__) && !defined(_M_ARM64) && !defined(__FMA__)) || defined(SYNTH1X_STEREO_STRICT_FP))
+#if SYNTH1X_STEREO_UNFUSED
             const auto balance=StereoBalance::gains(pan);
             StereoFloat gain(left,right);
             const StereoFloat step(coefficient),level(balance.left,balance.right);

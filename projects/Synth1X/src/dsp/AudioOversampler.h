@@ -11,14 +11,6 @@
 #pragma GCC optimize ("fp-contract=off")
 #endif
 
-// The original ARM FIR can contract a tap multiply and add. Keep its scalar
-// rounding unless the build explicitly uses strict floating-point contraction.
-#if SYNTH1X_STEREO_SIMD && ((!defined(__aarch64__) && !defined(_M_ARM64) && !defined(__FMA__)) || defined(SYNTH1X_STEREO_STRICT_FP))
-#define SYNTH1X_STEREO_FIR 1
-#else
-#define SYNTH1X_STEREO_FIR 0
-#endif
-
 namespace synth1x::dsp
 {
 inline const std::array<float,65>& oversamplingCoefficients() noexcept
@@ -48,7 +40,7 @@ public:
     void push(Sample value) noexcept { if(++head==65)head=0;history[head]=value; }
     Sample value() const noexcept
     {
-#if SYNTH1X_STEREO_FIR && defined(__clang__)
+#if SYNTH1X_STEREO_UNFUSED && defined(__clang__)
 #pragma clang fp contract(off)
 #endif
         const auto& h=coefficients();
@@ -68,7 +60,7 @@ public:
     }
     std::array<Sample,2> processAdjacentOutputs(const Sample* input) noexcept
     {
-#if SYNTH1X_STEREO_FIR && defined(__clang__)
+#if SYNTH1X_STEREO_UNFUSED && defined(__clang__)
 #pragma clang fp contract(off)
 #endif
         const auto wrap=[](int index) noexcept {return index>=65 ? index-65 : index;};
@@ -125,7 +117,7 @@ public:
         int count=factor;
         for(int stage=0;count>1;++stage,count/=2)
         {
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
             if constexpr(std::is_same_v<Sample,StereoFloat>)
             {
                 if(count>=4)
@@ -166,7 +158,7 @@ public:
 
     std::array<Sample,2> process(Sample input) noexcept
     {
-#if SYNTH1X_STEREO_FIR && defined(__clang__)
+#if SYNTH1X_STEREO_UNFUSED && defined(__clang__)
 #pragma clang fp contract(off)
 #endif
         head=(head+31)&31;
@@ -194,7 +186,7 @@ class StereoAudioDownsampler
 public:
     void setFactor(int next) noexcept
     {
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
         down.setFactor(next);
 #else
         for(auto& channel:down)channel.setFactor(next);
@@ -202,7 +194,7 @@ public:
     }
     void reset() noexcept
     {
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
         down.reset();
 #else
         for(auto& channel:down)channel.reset();
@@ -210,7 +202,7 @@ public:
     }
     std::array<float,2> process(const float* left,const float* right) noexcept
     {
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
         std::array<StereoFloat,16> frames;
         for(int i=0;i<down.getFactor();++i)frames[i]=StereoFloat(left[i],right[i]);
         return down.process(frames).read();
@@ -222,7 +214,7 @@ public:
 #endif
     }
 private:
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
     OversamplingDownsampler<StereoFloat> down;
 #else
     std::array<AudioDownsampler,2> down;
@@ -238,7 +230,7 @@ public:
         factor=next;
         silentLinearFrames=0;
         resetUpsamplers();
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
         down.setFactor(next);
 #else
         for(auto& channel:down)channel.setFactor(next);
@@ -249,7 +241,7 @@ public:
     {
         silentLinearFrames=0;
         resetUpsamplers();
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
         down.reset();
 #else
         for(auto& channel:down)channel.reset();
@@ -280,28 +272,34 @@ private:
     struct LinearKernel { void operator()(float*,float*,int) const noexcept {} };
     void resetUpsamplers() noexcept
     {
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
         for(auto& stage:up)stage.reset();
 #else
         for(auto& channel:up)for(auto& stage:channel)stage.reset();
 #endif
     }
-    template<class Kernel> std::array<float,2> processFrame(float left,float right,Kernel&& kernel) noexcept
+    template<class Sample>
+    std::array<Sample,16> upsample(Sample input,std::array<UpsamplingStage<Sample>,4>& stages) noexcept
     {
-#if SYNTH1X_STEREO_FIR
-        std::array<StereoFloat,16> values;
-        values[0]=StereoFloat(left,right);
+        std::array<Sample,16> values{};
+        values[0]=input;
         for(int count=1,stage=0;count<factor;count*=2,++stage)
         {
-            std::array<StereoFloat,16> next;
+            std::array<Sample,16> next;
             for(int i=0;i<count;++i)
             {
-                const auto pair=up[stage].process(values[i]);
+                const auto pair=stages[stage].process(values[i]);
                 next[2*i]=pair[0];
                 next[2*i+1]=pair[1];
             }
             std::copy_n(next.begin(),2*count,values.begin());
         }
+        return values;
+    }
+    template<class Kernel> std::array<float,2> processFrame(float left,float right,Kernel&& kernel) noexcept
+    {
+#if SYNTH1X_STEREO_UNFUSED
+        auto values=upsample(StereoFloat(left,right),up);
         if constexpr(!std::is_same_v<std::remove_cvref_t<Kernel>,LinearKernel>)
         {
             // Existing nonlinear effects still receive their planar buffers.
@@ -316,27 +314,15 @@ private:
         }
         return down.process(values).read();
 #else
-        std::array<std::array<float,16>,2> values{};
-        values[0][0]=left;values[1][0]=right;
-        for(int channel=0;channel<2;++channel)
-            for(int count=1,stage=0;count<factor;count*=2,++stage)
-            {
-                std::array<float,16> next{};
-                for(int i=0;i<count;++i)
-                {
-                    const auto pair=up[channel][stage].process(values[channel][i]);
-                    next[i*2]=pair[0];
-                    next[i*2+1]=pair[1];
-                }
-                values[channel]=next;
-            }
-        kernel(values[0].data(),values[1].data(),factor);
-        return {down[0].process(values[0]),down[1].process(values[1])};
+        auto first=upsample(left,up[0]);
+        auto second=upsample(right,up[1]);
+        kernel(first.data(),second.data(),factor);
+        return {down[0].process(first),down[1].process(second)};
 #endif
     }
     int factor=1;
     int silentLinearFrames=0;
-#if SYNTH1X_STEREO_FIR
+#if SYNTH1X_STEREO_UNFUSED
     std::array<UpsamplingStage<StereoFloat>,4> up;
     OversamplingDownsampler<StereoFloat> down;
 #else

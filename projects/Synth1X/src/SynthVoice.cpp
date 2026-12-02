@@ -190,7 +190,7 @@ namespace synth1x
 
     void SynthVoice::renderNextBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples)
     {
-        renderBlock<false>(outputBuffer,startSample,numSamples);
+        renderBlock<FilterRender::Immediate>(outputBuffer,startSample,numSamples);
     }
 
     void SynthVoice::configureAmplitude (VoiceCore& core,bool noteAssignment) const noexcept

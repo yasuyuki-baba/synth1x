@@ -20,6 +20,14 @@
 #define SYNTH1X_STEREO_SIMD 0
 #endif
 
+// FIR and Pan need the scalar rounding on targets that can fuse their
+// recurrences unless the build explicitly selects non-fused arithmetic.
+#if SYNTH1X_STEREO_SIMD && ((!defined(__aarch64__) && !defined(_M_ARM64) && !defined(__FMA__)) || defined(SYNTH1X_STEREO_STRICT_FP))
+#define SYNTH1X_STEREO_UNFUSED 1
+#else
+#define SYNTH1X_STEREO_UNFUSED 0
+#endif
+
 #if SYNTH1X_STEREO_SIMD
 namespace synth1x::dsp
 {
