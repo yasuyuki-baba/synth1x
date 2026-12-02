@@ -22,6 +22,12 @@ namespace synth1x
         }
     }
 
+    void VoiceDispatcher::voiceAdded(audio::Voice& voice) noexcept
+    {
+        // VoiceBank only appends, so the render loop can reuse this type check.
+        allVoicesAreSynth = allVoicesAreSynth && dynamic_cast<SynthVoice*>(&voice) != nullptr;
+    }
+
     void VoiceDispatcher::trackLfoKey(const ::synth1x::audio::MidiMessage& message)
     {
         const int channel=message.getChannel();
@@ -301,7 +307,7 @@ namespace synth1x
         for(int i=0;i<getNumVoices();++i)
         {
             auto* entry=getVoice(i);
-            if(auto* voice=dynamic_cast<SynthVoice*>(entry))
+            if(auto* voice=allVoicesAreSynth ? static_cast<SynthVoice*>(entry) : dynamic_cast<SynthVoice*>(entry))
             {
                 if((primaryOnly && voice!=primary) || voice->getLifecyclePhase()==dsp::VoiceLifecycle::Phase::Idle)
                     continue;

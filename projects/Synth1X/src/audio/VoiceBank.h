@@ -50,6 +50,7 @@ public:
         std::unique_ptr<Voice> owned(voice);
         owned->sampleRate=sampleRate;
         voices.push_back(std::move(owned));
+        voiceAdded(*voice);
     }
     void addSound(Sound* sound)
     {
@@ -92,6 +93,7 @@ public:
         sustain.fill(false);
     }
 protected:
+    virtual void voiceAdded(Voice&) noexcept {}
     virtual Voice* findFreeVoice(Sound* sound,int,int,bool)const
     {for(auto& v:voices)if(!v->isVoiceActive() && v->canPlaySound(sound))return v.get();return nullptr;}
     void startVoice(Voice* v,Sound* sound,int c,int note,float velocity)

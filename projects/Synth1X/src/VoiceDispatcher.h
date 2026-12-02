@@ -54,6 +54,8 @@ namespace synth1x
     protected:
         ::synth1x::audio::Voice* findFreeVoice (::synth1x::audio::Sound*, int, int, bool) const override;
     private:
+        void voiceAdded(audio::Voice&) noexcept override;
+        bool allVoicesAreSynth {true};
         SynthVoice* soundingMonoVoice(int channel) const noexcept;
         bool resumeHeldMonoKey(int channel,SynthVoice&);
         bool preservingNotesForRateChange {};
