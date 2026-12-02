@@ -290,10 +290,10 @@ namespace synth1x
         const bool primaryOnly=nativeOmniInput && params!=nullptr && params->playMode!=0 && corePool!=nullptr;
         const auto* primary=primaryOnly ? corePool->primaryOwner() : nullptr;
 #if SYNTH1X_DIODE_PAIR
-        const bool usePairedFilter=params!=nullptr && params->unisonVoices>1
-            && dsp::Filter::supportsPairedMode(params->filterType);
-        const bool crossNote=params!=nullptr && params->playMode==0 && params->unisonVoices==1
-            && count>0 && count<=256 && dsp::Filter::supportsPairedMode(params->filterType);
+        const bool pairableFilter=params!=nullptr && dsp::Filter::supportsPairedMode(params->filterType);
+        const bool usePairedFilter=pairableFilter && params->unisonVoices>1;
+        const bool crossNote=pairableFilter && params->playMode==0 && params->unisonVoices==1
+            && count>0 && count<=256;
         std::array<SynthVoice::DeferredFilter,2> deferred;
         auto* pending=&deferred[0];
         auto* next=&deferred[1];

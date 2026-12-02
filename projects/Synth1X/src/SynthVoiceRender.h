@@ -26,7 +26,7 @@ namespace synth1x
         return 3; // Sine
     }
 
-    template<bool useFilterPair,bool deferFilter>
+    template<SynthVoice::FilterRender filterRender>
 #if defined(_MSC_VER)
     __forceinline
 #elif defined(__GNUC__) || defined(__clang__)
@@ -47,7 +47,7 @@ namespace synth1x
             {
                 const int frames=std::min(256,numSamples-offset);
 #if SYNTH1X_DIODE_PAIR
-                if constexpr(useFilterPair)
+                if constexpr(filterRender==FilterRender::PairedCores)
                     renderPairedFilterBlock(outputBuffer,startSample+offset,frames);
                 else
 #endif
@@ -182,7 +182,7 @@ namespace synth1x
         }
 
 #if SYNTH1X_DIODE_PAIR
-        if constexpr(deferFilter)
+        if constexpr(filterRender==FilterRender::DeferredNote)
         {
             if(activeCoreCount()==1 && fixedSpan[0])
             {
@@ -198,6 +198,7 @@ namespace synth1x
             finishDeferredFilters(outputBuffer,startSample,numSamples,*pending);
         }
 #endif
+        const float overallGain=bypassEnv ? sy1AmpGain*params.masterVolume*velocityGain : params.masterVolume;
         const auto writeFrame=[&](int frame,float left,float right) {
             if (outputBuffer.getNumChannels()>=2)
             {
@@ -210,7 +211,7 @@ namespace synth1x
 
 #if SYNTH1X_DIODE_PAIR
         bool mixedPair=false;
-        if constexpr(useFilterPair)
+        if constexpr(filterRender==FilterRender::PairedCores)
         {
             // Pair only independent, already-rendered oscillator spans.
             // The scalar loop handles oversampling and any unstaged core.
@@ -249,7 +250,6 @@ namespace synth1x
                         buffer[j]=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
                             {buffer[j],nativeCutoffIndices[v][j]});
                 }
-                const float overallGain=bypassEnv ? sy1AmpGain*params.masterVolume*velocityGain : params.masterVolume;
                 for(int frame=0;frame<numSamples;++frame)
                 {
                     float combinedL=0.0f,combinedR=0.0f;
@@ -343,12 +343,6 @@ namespace synth1x
                 combinedL += vL;
                 combinedR += vR;
             }
-
-            // Static gain/velocity are cached per segment; envelope and
-            // modulation remain sample-varying and are applied exactly once.
-            float overallGain = bypassEnv
-                ? sy1AmpGain * params.masterVolume * velocityGain
-                : params.masterVolume;
 
             if(audioFactor>1)
             {

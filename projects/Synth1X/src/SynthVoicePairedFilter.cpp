@@ -12,7 +12,7 @@ namespace synth1x
             renderNextBlock(output,start,count);
             return;
         }
-        renderBlock<false,true>(output,start,count,&pending,&next);
+        renderBlock<FilterRender::DeferredNote>(output,start,count,&pending,&next);
     }
 
     void SynthVoice::finishDeferredFilters(audio::AudioBuffer<float>& output,int start,int count,
@@ -63,7 +63,7 @@ namespace synth1x
             renderNextBlock(outputBuffer,startSample,numSamples);
             return;
         }
-        renderBlock<true>(outputBuffer,startSample,numSamples);
+        renderBlock<FilterRender::PairedCores>(outputBuffer,startSample,numSamples);
     }
 }
 #endif

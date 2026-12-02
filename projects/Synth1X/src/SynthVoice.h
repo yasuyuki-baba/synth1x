@@ -122,7 +122,8 @@ namespace synth1x
 
         friend class VoiceCorePool;
         static int mapWave(float norm) noexcept;
-        template<bool useFilterPair,bool deferFilter=false>
+        enum class FilterRender { Immediate, PairedCores, DeferredNote };
+        template<FilterRender filterRender>
         void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples
 #if SYNTH1X_DIODE_PAIR
                          ,DeferredFilter* pending=nullptr,DeferredFilter* deferred=nullptr
