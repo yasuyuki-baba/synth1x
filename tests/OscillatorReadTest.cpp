@@ -338,6 +338,40 @@ TEST(OscillatorRead, CoupledRunsCanReusePitchOrPulseEnvelopeStorage)
         }
 }
 
+TEST(OscillatorRead, FixedNoiseRunsPreserveSyncAcrossEnvelopeChanges)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    constexpr int count=128;
+    VoiceControlBuffer envelope{},glide{};
+    for(int i=0;i<count;++i)envelope[i]=i<31 ? 0.f : i<71 ? -18.25f : 23.5f;
+    for(bool pitchEnvelope:{false,true})
+    {
+        OscillatorSection run,scalar;
+        for(auto* osc:{&run,&scalar})
+        {
+            osc->prepare({48000,128,2});
+            osc->params={1,4};
+            osc->resetPhase(.97f);
+        }
+        const OscillatorAudioSettings settings{.pitchEnvelope=pitchEnvelope,
+            .pulseEnvelope=!pitchEnvelope,.pulseWidth=.41f,.subWave=3};
+        OscillatorAudioInput input{.firstFrequency=523.25f,.secondFrequency=220.f,
+            .pulseWidth=.41f,.mix=.37f,.subGain=.7f,.sync=true};
+        auto output=envelope;
+        OscillatorAudioRenderer::renderFixedRuns(run,settings,input,{},glide,0,&bank,
+            output.data(),count,nullptr,output.data());
+        for(int i=0;i<count;++i)
+        {
+            input.envelope=envelope[i];
+            const float expected=OscillatorAudioRenderer::process(scalar,settings,input,{},i,&bank);
+            EXPECT_EQ(std::bit_cast<uint32_t>(output[i]),std::bit_cast<uint32_t>(expected));
+        }
+        EXPECT_EQ(run.readPhaseWords(),scalar.readPhaseWords());
+        EXPECT_EQ(run.subSharedPhase,scalar.subSharedPhase);
+    }
+}
+
 TEST(OscillatorRead, FixedNoiseSpansKeepDrawAndSyncHistory)
 {
     using namespace synth1x::dsp;
