@@ -229,8 +229,8 @@ namespace synth1x
             core.unisonOffset = layout.filterIndex[layoutSlot(v)];
             // CVcf keeps its note while a legato assignment retunes only CVCO.
             const int filterNote=core.filterMidiNote;
-            dsp::VoiceEnvelopeConfigurator::filterWithVelocityLevel(core.filterEnvelope,core.keyboardOffset,core.unisonOffset,
-                filterSettings,filterNote,filterVelocityLevel,sampleRate);
+            core.filterEnvelopeCache.configure(core.filterEnvelope,core.keyboardOffset,
+                {filterSettings,filterNote,filterVelocityLevel,core.unisonOffset,sampleRate});
         }
         // VCO pitch decay continues after MIDI note-off, while VCA releases.
     }
