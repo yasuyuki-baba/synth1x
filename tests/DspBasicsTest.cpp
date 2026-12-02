@@ -9,6 +9,7 @@
 #include "SynthEngine.h"
 #include "dsp/VoiceTuning.h"
 #include <array>
+#include <bit>
 #include <cmath>
 #include <vector>
 
@@ -302,6 +303,37 @@ TEST(StereoBalance, VoiceAndSmoothedPanUseTheSameStaticLawAtTheirOwnStages)
         EXPECT_EQ(l,left*pan.coefficient);EXPECT_EQ(r,right*pan.coefficient);
     }
 }
+TEST(PanInputs, BlockPanMatchesScalarStateAcrossReceiverChanges)
+{
+    synth1x::dsp::PanLfo block,scalar;
+    block.prepare(48000);scalar.prepare(48000);
+    constexpr int frames=67;
+    for(int receivers:{1,3,0,2,1})
+    {
+        std::array<float,frames> left,right,first,second;
+        const float position=static_cast<float>(receivers-2)*.25f;
+        for(int i=0;i<frames;++i)
+        {
+            left[i]=i%7==0 ? -0.0f : static_cast<float>((i*13)%29-14)/16;
+            right[i]=static_cast<float>((i*17)%31-15)/32;
+            first[i]=static_cast<float>((i*7)%151-75)*.75f;
+            second[i]=static_cast<float>((i*11)%181-90)*.5f;
+        }
+        const float* a=receivers&1 ? first.data() : nullptr;
+        const float* b=receivers&2 ? second.data() : nullptr;
+        auto expectedLeft=left,expectedRight=right;
+        block.processBlock(left.data(),right.data(),frames,a,b,position);
+        for(int i=0;i<frames;++i)
+        {
+            scalar.process(expectedLeft[i],expectedRight[i],(a ? a[i] : 0.f)+(b ? b[i] : 0.f),position);
+            EXPECT_EQ(std::bit_cast<uint32_t>(left[i]),std::bit_cast<uint32_t>(expectedLeft[i]));
+            EXPECT_EQ(std::bit_cast<uint32_t>(right[i]),std::bit_cast<uint32_t>(expectedRight[i]));
+        }
+        EXPECT_EQ(block.left,scalar.left);
+        EXPECT_EQ(block.right,scalar.right);
+    }
+}
+
 TEST(PanInputs, VoiceRetainsUnisonPlacementWithoutApplyingTheGlobalPanLfo)
 {
     synth1x::RenderControls p;p.pan=.5f;p.osc1WaveIndex=1.1f;p.unisonVoices=3;p.unisonPan=.75f;
