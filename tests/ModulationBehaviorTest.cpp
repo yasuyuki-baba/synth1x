@@ -93,6 +93,49 @@ TEST(ModulationBehavior, FractionalRandomDepthPreservesSharedDrawSequenceAndKeyS
     }
 }
 
+TEST(ModulationBehavior, DisabledLfosRetainClockAndRandomHistoryWhenReenabled)
+{
+    using namespace synth1x::dsp;
+    auto enabled=sharedSettings();
+    LfoHistoryEvent load;
+    load.kind=LfoHistoryEvent::Kind::Load;
+    load.randomAdmitted=true;
+    load.randomControls={{{3,3,64},{3,4,64}}};
+    for(size_t slot=0;slot<enabled.lfos.size();++slot)
+    {
+        auto& lfo=enabled.lfos[slot];
+        lfo.dest=synth1x::LfoDestination::Filter;
+        lfo.wave=4+static_cast<int>(slot);
+        lfo.speed=1.0f;
+    }
+    enabled.filterReceiver=true;
+    auto disabled=enabled;
+    disabled.filterReceiver=false;
+    for(auto& lfo:disabled.lfos)lfo.on=false;
+
+    SharedModulationRuntime continuous,toggled;
+    continuous.applyHistory(load,120);
+    toggled.applyHistory(load,120);
+    prepare(continuous,enabled);
+    prepare(toggled,disabled);
+    const auto initialRandom=continuous.randomState().random.state;
+    for(int block=0;block<64;++block)
+    {
+        advance(continuous,enabled);
+        advance(toggled,disabled);
+        EXPECT_EQ(continuous.randomState().random.state,toggled.randomState().random.state);
+        for(size_t slot=0;slot<enabled.lfos.size();++slot)
+            EXPECT_EQ(continuous.clock(slot).counter,toggled.clock(slot).counter);
+    }
+    ASSERT_NE(continuous.randomState().random.state,initialRandom);
+
+    toggled.synchronize(enabled,48000);
+    advance(continuous,enabled);
+    advance(toggled,enabled);
+    EXPECT_EQ(continuous.block().controls,toggled.block().controls);
+    EXPECT_EQ(continuous.block().controlRemaining,toggled.block().controlRemaining);
+}
+
 TEST(ModulationBehavior, FractionalSharedRateSurvivesBothSlotsSyncAndRepeatedUpdates)
 {
     using synth1x::dsp::SharedModulationRuntime;
