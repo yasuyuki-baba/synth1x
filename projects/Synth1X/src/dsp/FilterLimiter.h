@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace synth1x::dsp
 {
@@ -19,7 +20,11 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            const float target=std::max(std::abs(input)-1.1f,0.0f);
+            const float magnitude=std::abs(input);
+            // Zero and subnormal samples retain the arithmetic denormal handling.
+            if(excess==0.0f && magnitude<=1.1f && magnitude>=std::numeric_limits<float>::min())
+                return input;
+            const float target=std::max(magnitude-1.1f,0.0f);
             excess=(excess-target)*coefficient+target;
             return (1.1f/(excess+1.1f))*input;
         }
