@@ -205,18 +205,28 @@ public:
 #if SYNTH1X_STEREO_UNFUSED
         std::array<StereoFloat,16> frames;
         for(int i=0;i<down.getFactor();++i)frames[i]=StereoFloat(left[i],right[i]);
-        return down.process(frames).read();
+        return process(frames);
 #else
         std::array<float,16> first{},second{};
         std::copy_n(left,down[0].getFactor(),first.begin());
         std::copy_n(right,down[1].getFactor(),second.begin());
-        return {down[0].process(first),down[1].process(second)};
+        return process(first,second);
 #endif
     }
-private:
 #if SYNTH1X_STEREO_UNFUSED
+    std::array<float,2> process(const std::array<StereoFloat,16>& frames) noexcept
+    {
+        return down.process(frames).read();
+    }
+private:
     OversamplingDownsampler<StereoFloat> down;
 #else
+    std::array<float,2> process(const std::array<float,16>& left,
+                               const std::array<float,16>& right) noexcept
+    {
+        return {down[0].process(left),down[1].process(right)};
+    }
+private:
     std::array<AudioDownsampler,2> down;
 #endif
 };
@@ -230,22 +240,14 @@ public:
         factor=next;
         silentLinearFrames=0;
         resetUpsamplers();
-#if SYNTH1X_STEREO_UNFUSED
         down.setFactor(next);
-#else
-        for(auto& channel:down)channel.setFactor(next);
-#endif
     }
     int getFactor() const noexcept { return factor; }
     void reset() noexcept
     {
         silentLinearFrames=0;
         resetUpsamplers();
-#if SYNTH1X_STEREO_UNFUSED
         down.reset();
-#else
-        for(auto& channel:down)channel.reset();
-#endif
     }
 
     std::array<float,2> processLinear(float left,float right) noexcept
@@ -312,23 +314,22 @@ private:
             kernel(first.data(),second.data(),factor);
             for(int i=0;i<factor;++i)values[i]=StereoFloat(first[i],second[i]);
         }
-        return down.process(values).read();
+        return down.process(values);
 #else
         auto first=upsample(left,up[0]);
         auto second=upsample(right,up[1]);
         kernel(first.data(),second.data(),factor);
-        return {down[0].process(first),down[1].process(second)};
+        return down.process(first,second);
 #endif
     }
     int factor=1;
     int silentLinearFrames=0;
 #if SYNTH1X_STEREO_UNFUSED
     std::array<UpsamplingStage<StereoFloat>,4> up;
-    OversamplingDownsampler<StereoFloat> down;
 #else
     std::array<std::array<AudioUpsamplingStage,4>,2> up;
-    std::array<AudioDownsampler,2> down;
 #endif
+    StereoAudioDownsampler down;
 };
 }
 
