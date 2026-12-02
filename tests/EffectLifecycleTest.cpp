@@ -101,3 +101,39 @@ TEST(EffectLifecycle, OutputGainAdvancesThroughSilenceAndRespectsRequestedRegion
         EXPECT_EQ(zero.getSample(channel,i),signal.getSample(channel,i));
     EXPECT_GT(zero.getSample(0,8),initialGain);
 }
+
+TEST(EffectLifecycle, SettledMidiGainMatchesTheSampleSmootherAcrossVolumeChanges)
+{
+    using namespace synth1x::dsp;
+    auto pipeline=std::make_unique<OutputPipeline>();
+    OutputGain reference;
+    pipeline->prepareGain(48000,false);
+    reference.prepare(48000,false);
+    OutputPipelineSettings settings;
+    OutputProcessContext context;
+    context.sampleRate=48000; context.gainBlockCapacity=64; context.bypassEffects=true;
+    synth1x::audio::AudioBuffer<float> signal(2,213);
+
+    for (int dial : {37,80,0,127,64})
+    {
+        context.midiVolume=dial;
+        const float target=OutputGain::midiVolumeTarget(dial);
+        for (int block=0;block<32;++block)
+        {
+            for (int channel=0;channel<2;++channel)
+                for (int i=0;i<213;++i)
+                    signal.setSample(channel,i,channel==0 ? .75f : -.25f);
+            pipeline->process(signal,8,193,settings,context,{});
+            for (int frame=8;frame<201;++frame)
+            {
+                const float left=reference.next(target)/OutputGain::defaultTarget;
+                const float right=reference.next(target)/OutputGain::defaultTarget;
+                EXPECT_EQ(signal.getSample(0,frame),.75f*left);
+                EXPECT_EQ(signal.getSample(1,frame),-.25f*right);
+                if ((frame-7)%64==0 || frame==200)reference.finish(target);
+            }
+            EXPECT_EQ(signal.getSample(0,7),.75f);
+            EXPECT_EQ(signal.getSample(1,201),-.25f);
+        }
+    }
+}
