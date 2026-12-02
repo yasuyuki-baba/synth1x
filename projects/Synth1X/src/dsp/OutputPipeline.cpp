@@ -105,13 +105,12 @@ namespace synth1x::dsp
         const OutputPipelineSettings& settings,bool graphSilent,const ReceiverLfoView& panControls)
     {
         if(settings.panLfo && !graphSilent && buffer.getNumChannels() >= 2) {
-            for(int i=0;i<outputFrames;++i) {
-                const float target=(panControls.receivers[0].enabled && panControls.receivers[0].destination == LfoDestination::Pan ? panControls.values[0][i] : 0)
-                    +(panControls.receivers[1].enabled && panControls.receivers[1].destination == LfoDestination::Pan ? panControls.values[1][i] : 0);
-                float l=buffer.getSample(0,outputStart+i),r=buffer.getSample(1,outputStart+i);
-                nativePan.process(l,r,target,settings.pan);
-                buffer.setSample(0,outputStart+i,l);buffer.setSample(1,outputStart+i,r);
-            }
+            const auto controls=[&](int slot) -> const float* {
+                return panControls.receivers[slot].enabled && panControls.receivers[slot].destination==LfoDestination::Pan
+                    ? panControls.values[slot] : nullptr;
+            };
+            nativePan.processBlock(buffer.getWritePointer(0,outputStart),buffer.getWritePointer(1,outputStart),
+                outputFrames,controls(0),controls(1),settings.pan);
         }
         else if(!settings.panLfo)
         {

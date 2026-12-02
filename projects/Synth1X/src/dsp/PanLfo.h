@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "StereoBalance.h"
+#include "StereoFloat.h"
 
 namespace synth1x::dsp
 {
@@ -30,6 +31,32 @@ namespace synth1x::dsp
             left+=(targetL-left)*coefficient;right+=(targetR-right)*coefficient;
             l*=left;r*=right;
         }
+
+        void processBlock(float* l,float* r,int frames,const float* first,const float* second,float pan) noexcept
+        {
+            const auto control=[=](int frame) noexcept {
+                return (first ? first[frame] : 0.0f)+(second ? second[frame] : 0.0f);
+            };
+            // Preserve the established scalar rounding on fused targets.
+#if SYNTH1X_STEREO_SIMD && ((!defined(__aarch64__) && !defined(_M_ARM64) && !defined(__FMA__)) || defined(SYNTH1X_STEREO_STRICT_FP))
+            const auto balance=StereoBalance::gains(pan);
+            StereoFloat gain(left,right);
+            const StereoFloat step(coefficient),level(balance.left,balance.right);
+            for(int i=0;i<frames;++i)
+            {
+                const float x=control(i)*(1.0f/64.0f);
+                const auto target=StereoFloat(curve(x),curve(-x))*level;
+                gain+=(target-gain)*step;
+                const auto sample=(StereoFloat(l[i],r[i])*gain).read();
+                l[i]=sample[0];r[i]=sample[1];
+            }
+            const auto state=gain.read();
+            left=state[0];right=state[1];
+#else
+            for(int i=0;i<frames;++i)process(l[i],r[i],control(i),pan);
+#endif
+        }
+
         float left {},right {},coefficient {};
     };
 }
