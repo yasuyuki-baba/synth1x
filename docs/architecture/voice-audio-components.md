@@ -78,9 +78,9 @@ physical VCA while preserving held spans, gain horizons and output alignment.
 
 StereoBalance supplies only static left/right balance coefficients. Voice core
 placement and output balance keep distinct positions and their defined float
-multiplication order. PanLfo retains its cubic response,
-state and two-millisecond half-life; common static coefficients do not move pan
-across nonlinear effects or replace that receiver with a per-voice panner.
+multiplication order. The output pan receiver keeps its cubic response and
+smoothing state after nonlinear effects. Its gain has a half-life of 88.2
+frames at every host sample rate.
 
 Pan LFO is an output responsibility for every input source. Voice retains core
 and unison placement but has no global pan offset or unused per-voice pan state.
