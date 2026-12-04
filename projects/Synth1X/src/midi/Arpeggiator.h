@@ -31,19 +31,6 @@ namespace synth1x::midi
             channels = {};
         }
 
-        // Read-only lookahead; only process() advances the scheduler or RNG.
-        int framesUntilBoundary(int64_t frame,int limit) const noexcept
-        {
-            if(!enabled)return limit;
-            for(const auto& channel:channels)
-                for(int64_t next:{channel.next,channel.off,channel.idleNext})
-                {
-                    const int64_t distance=next-frame;
-                    if(distance>0 && distance<limit)limit=static_cast<int>(distance);
-                }
-            return limit;
-        }
-
         template <typename Sink>
         void process (const ::synth1x::audio::MidiBuffer& input, int start, int count,
                       const ArpeggiatorSettings& params, float bpm, Sink&& sink)

@@ -21,7 +21,7 @@ clock, seed, modulation algorithm or receiver graph. This common execution path
 does not reconstruct missing history or establish original-DLL equivalence.
 
 ARP has one period/gate calculation and borrows the same CRT stream, including
-empty-keyboard boundaries. Boundary lookahead advances no clocks or RNG.
+empty-keyboard boundaries.
 Render adapters select active destinations directly from controls, preserving
 per-slot products and scheduling spans. Shared blocks contain physical receiver
 coordinates and their remaining spans; output pan uses the prepared value from

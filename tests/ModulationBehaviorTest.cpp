@@ -411,39 +411,6 @@ TEST(PanInputs, BothPreparedSlotsUseTheirOwnDepthAtTheOutputOffset)
     EXPECT_TRUE(view.receivers[0].enabled);EXPECT_TRUE(view.receivers[1].enabled);
     EXPECT_FALSE(synth1x::render::outputPanControls(p,nullptr,103).available);
 }
-namespace
-{
-    std::vector<float> renderFragmentedTone(int hostFrames,int wave,bool arp,int preparedFrames=64,bool amplitudeLfo=true)
-    {
-        synth1x::SynthEngine engine;auto& p=engine.getParams();
-        p.osc1WaveIndex=1;p.oscMix=0;p.unisonVoices=1;
-        p.ampAttackSec=0;p.ampDecaySec=.001f;p.ampSustain=1;p.ampReleaseSec=.001f;
-        p.filterEnvAmount=0;
-        p.lfo1.on=amplitudeLfo;
-        p.lfo1.dest=synth1x::LfoDestination::Amplitude;p.lfo1.wave=wave;p.lfo1.amount=.7f;p.lfo1.speed=1;
-        p.arpeggiator.enabled=arp;p.arpeggiator.type=2;
-        p.arpeggiator.range=1;p.arpeggiator.beat=14;p.arpeggiator.gate=64;
-        engine.prepareToPlay(48000,preparedFrames);
-        std::vector<float> result;
-        for(int position=0;position<9000;position+=hostFrames)
-        {
-            const int count=std::min(hostFrames,9000-position);
-            synth1x::audio::AudioBuffer<float> audio(2,count+5);audio.clear();
-            synth1x::audio::MidiBuffer midi;
-            if(position<=119 && 119<position+count)
-                midi.addEvent(synth1x::audio::MidiMessage::noteOn(1,62,uint8_t{91}),5+119-position);
-            if(position<=7601 && 7601<position+count)
-                midi.addEvent(synth1x::audio::MidiMessage::noteOff(1,62),5+7601-position);
-            engine.render(audio,midi,5,count);
-            for(int i=0;i<count;++i)for(int channel=0;channel<2;++channel)
-                result.push_back(audio.getSample(channel,i+5));
-            EXPECT_EQ(audio.getMagnitude(0,5),0);
-        }
-        return result;
-    }
-}
-
-
 TEST(ModulationBehavior, SilentTailFragmentsDoNotChangeRetainedPhysicalOscillatorPhases)
 {
     synth1x::SynthEngine first,second;
@@ -526,20 +493,6 @@ TEST(AmplitudeInputs, CompleteVoiceDispatchUsesItsDeclaredGainHorizon)
         float current{},target{};std::memcpy(&current,&words[0],sizeof(current));
         std::memcpy(&target,&words[1],sizeof(target));
         EXPECT_GT(target,0);EXPECT_FLOAT_EQ(current,target)<<mode;
-    }
-}
-
-TEST(ModulationBehavior, ArpGainRampsSurviveHostFragmentsWithoutAmplitudeModulation)
-{
-    const auto expected=renderFragmentedTone(64,0,true,64,false);
-    float peak=0;for(float value:expected)peak=std::max(peak,std::abs(value));
-    for(int block:{1,17,127,1000})
-    {
-        const auto actual=renderFragmentedTone(block,0,true,64,false);
-        float difference=0;
-        for(size_t i=0;i<expected.size();++i)
-            difference=std::max(difference,std::abs(expected[i]-actual[i]));
-        EXPECT_LT(difference,std::max(2e-6f,peak*1e-4f))<<block;
     }
 }
 

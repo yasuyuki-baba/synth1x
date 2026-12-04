@@ -123,8 +123,8 @@ keeping equal-timestamp event groups intact. Bend advances once per root span
 of at most 32 frames; a large callback must not add an extra step by carrying
 a workspace boundary across an intervening MIDI event.
 
-A MIDI event at the workspace end remains owned by the next region. Its known
-position still caps the preceding projected ARP amplitude-gain horizon.
+A MIDI event at the workspace end remains owned by the next region. The preceding
+amplitude dispatch ends there for both held and arpeggiated notes.
 
 Mono Note Off and pedal-up reselection use the current primary physical owner
 for shared native input, including the first Poly-to-Mono program/state recall.

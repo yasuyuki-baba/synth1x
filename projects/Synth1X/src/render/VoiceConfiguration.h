@@ -4,15 +4,12 @@
 #include "PanConfiguration.h"
 #include "FilterIndex.h"
 #include "../dsp/OscillatorControlRenderer.h"
-#include "../dsp/AmplitudeBlockRenderer.h"
 #include "../dsp/FilterControlRenderer.h"
 #include <cmath>
 
 namespace synth1x::render
 {
     // This bridge owns adaptation from the engine aggregate to component inputs.
-    inline dsp::AmplitudeBlockSettings amplitudeBlockSettings(int gainOffset,int eventHorizon=0,int boundaryFrames=0)
-    { return {gainOffset,eventHorizon,eventHorizon>0 ? 64 : 0,boundaryFrames}; }
     inline dsp::OscillatorControlSettings oscillatorControls(const RenderControls& p,float rate,bool bypass)
     {
         return {p.modEnv.on && p.modEnv.dest>=0 && p.modEnv.dest<=3 && !bypass,

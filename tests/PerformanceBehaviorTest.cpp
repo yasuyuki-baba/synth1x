@@ -542,7 +542,22 @@ TEST(PerformanceBehavior, LargeBendCallbackMatchesItsExplicitMidiRegions)
     EXPECT_EQ(render(events,{257},patch,257),render(events,{60,197},patch,257));
 }
 
-TEST(PerformanceBehavior, UpcomingMidiBoundsProjectedArpeggioGainAtRegionEnd)
+TEST(PerformanceBehavior, FirstArpeggioStepFollowsActualHostCallbackLengths)
+{
+    const auto held=hostvalidation::patch()+"27,0\n";
+    const auto arpeggio=held+"59,1\n31,2\n32,0\n33,11\n34,64\n";
+    const std::vector<Event> events{{13,144,60,100}};
+    // The entire excerpt precedes the first gate. A generated note and an
+    // ordinary note at the same offset therefore share every VCA dispatch.
+    for(const auto& sizes : std::vector<std::vector<int>>{{32},{64},{96},{128},{192},{256},{511},{17,256,32}})
+    {
+        const auto expected=render(events,sizes,held,856);
+        ASSERT_GT(energy(expected,13,300),0.001);
+        EXPECT_EQ(render(events,sizes,arpeggio,856),expected)<<sizes.front();
+    }
+}
+
+TEST(PerformanceBehavior, UpcomingMidiBoundsArpeggioGainAtRegionEnd)
 {
     const auto plain=hostvalidation::patch();
     const auto arpeggio=plain+"59,1\n31,2\n32,0\n33,11\n34,127\n";

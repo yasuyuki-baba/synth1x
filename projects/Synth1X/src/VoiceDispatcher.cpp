@@ -268,36 +268,22 @@ namespace synth1x
         return steal ? oldest : nullptr;
     }
 
-    void VoiceDispatcher::renderVoicesWithLfos (::synth1x::audio::AudioBuffer<float>& output, int start, int count,bool completeGainDispatch)
+    void VoiceDispatcher::renderVoicesWithLfos (::synth1x::audio::AudioBuffer<float>& output, int start, int count)
     {
-        bool receiverBoundary=completeGainDispatch;
         if(params!=nullptr)
         {
             const auto settings=render::sharedModulation(*params);
             // Recompute the32-sample bend horizon after every root boundary.
             // A shorter LFO span must not leave a residual bend subspan.
             const bool movingBend=std::any_of(pitchBends.begin(),pitchBends.end(),[](const auto& bend){return bend.moving();});
-            receiverBoundary=receiverBoundary || movingBend;
             const int bendSpan=movingBend ? std::min(count,32) : count;
             const int span=modulation!=nullptr ? modulation->randomBoundary(bendSpan,settings) : bendSpan;
             if(span>0 && span<count)
             {
-                renderVoicesWithLfos(output,start,span,true);renderVoicesWithLfos(output,start+span,count-span,completeGainDispatch);return;
+                renderVoicesWithLfos(output,start,span);renderVoicesWithLfos(output,start+span,count-span);return;
             }
             for(auto& bend:pitchBends)if(bend.moving())bend.advance(static_cast<int>(params->pitchBendRange));
             if(modulation!=nullptr)modulation->renderSpan(start,count,settings);
-        }
-        // Gain interpolation follows its own grid; shared clocks keep their
-        // existing dispatches. Known events bound every predicted gain span.
-        int gainHorizon=0,gainBoundary=0;
-        if(params!=nullptr && params->arpeggiator.enabled && modulation!=nullptr)
-        {
-            const int offset=start-modulation->block().startSample;
-            const auto frame=params->globalSampleCount+static_cast<uint64_t>(offset);
-            gainHorizon=64-static_cast<int>(frame%64);
-            const int next=arpeggiator.framesUntilBoundary(static_cast<int64_t>(frame),count+64);
-            gainBoundary=receiverBoundary ? std::min(count,next) : next<count+64 ? next : 0;
-            if(gainBoundary>0)gainHorizon=std::min(gainHorizon,gainBoundary);
         }
         bool renderedSignal=false,effectClockActive=false;
         // Native mono admission renders the first physical group while
@@ -323,7 +309,6 @@ namespace synth1x
                 const int channel=std::max(1,voice->getCurrentlyPlayingChannel());
                 voice->setPitchBendOffset(pitchBends[static_cast<size_t>(channel-1)].offset);
                 voice->setRenderWorkspaceOrigin(nativeWorkspaceOrigin);
-                voice->setAmplitudeGainHorizon(gainHorizon,gainBoundary);
                 voice->beginOutputObservation();
 #if SYNTH1X_DIODE_PAIR
                 if(crossNote)
@@ -450,7 +435,7 @@ namespace synth1x
         const auto renderUntil=[&](int position) {
             if(position>cursor)
             {
-                flushNoteOns();flushMonoOff();renderVoicesWithLfos(output,cursor,position-cursor,true);
+                flushNoteOns();flushMonoOff();renderVoicesWithLfos(output,cursor,position-cursor);
             }
             cursor=position;
             // The native VST bridge reuses its aligned workspace for each
@@ -545,11 +530,7 @@ namespace synth1x
             }
         },nativeOmniInput);
         flushNoteOns();flushMonoOff();
-        // The next MIDI region can begin exactly at this workspace end.
-        // Its known boundary also caps projected ARP amplitude gain spans.
-        const auto nextInput=midi.findNextSamplePosition(endSample);
-        const bool inputAtEnd=nextInput!=midi.cend() && nextInput->samplePosition==endSample;
-        if (cursor < endSample) renderVoicesWithLfos (output, cursor, endSample - cursor,inputAtEnd);
+        if (cursor < endSample) renderVoicesWithLfos (output, cursor, endSample - cursor);
     }
 
 }

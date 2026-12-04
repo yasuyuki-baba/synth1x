@@ -67,7 +67,7 @@ namespace synth1x
         void startMonoNote(int channel,int note,float velocity,bool overlapping);
         void trackLfoKey(const ::synth1x::audio::MidiMessage&);
         void applyControllerMessage(int status,int first,int second);
-        void renderVoicesWithLfos (::synth1x::audio::AudioBuffer<float>&, int startSample, int numSamples,bool completeGainDispatch=false);
+        void renderVoicesWithLfos (::synth1x::audio::AudioBuffer<float>&, int startSample, int numSamples);
         std::array<std::array<uint64_t, 128>, 16> heldOrder {};
         std::array<std::array<float, 128>, 16> heldVelocity {};
         std::array<std::array<bool,128>,16> physicalKeys {};

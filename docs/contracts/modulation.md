@@ -116,14 +116,11 @@ publication after a drain. The realtime suite also checks that draining a satura
 history queue does not use the measured heap allocators.
 
 Amplitude control composition retains each slot's physical held spans. Preserve aligned gain storage, per-core VCA state and
-release/retirement behavior. Sustain-stage VCA gain changes may carry an explicit
-interpolation horizon across buffer fragments for declared gain dispatches and
-generated ARP events. ARP gain spans follow a 64-frame grid anchored to the
-Engine sample position. Known MIDI, ARP and receiver boundaries cap repeated
-spans, including events that emit no note. This gain-only grid does not partition
-or advance shared LFO/ARP clocks. Complete physical receiver dispatches use their actual
-length; do not extend them with an unconditional64-frame horizon. Receiver-provided held spans bound
-that horizon; a call without one declares a complete gain dispatch. Keep amplitude
+release/retirement behavior. An explicitly declared VCA interpolation can continue
+across fragments of that dispatch. The engine's host callbacks, MIDI events,
+generated ARP boundaries and receiver changes delimit complete dispatches.
+Each uses its actual frame count, including callbacks shorter than the prepared
+maximum and the final partial workspace of a long callback. Keep amplitude
 envelope lifetime separate from gain interpolation. Release segments retain their
 remaining natural horizon when a buffer ends inside an explicitly extended
 dispatch; complete native dispatches retain their original progression.
