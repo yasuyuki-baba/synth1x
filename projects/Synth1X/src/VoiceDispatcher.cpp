@@ -426,10 +426,9 @@ namespace synth1x
                 return;
             }
             const int physical=params!=nullptr ? std::clamp(params->polyphony,1,32) : 32;
-            const int group=params!=nullptr ? std::clamp(params->unisonVoices,1,8) : 1;
-            // Admit the most recent complete groups first; one partial group remains possible when
-            // the requested Unison itself exceeds the physical budget.
-            const int count=std::min(pendingCount,std::max(1,physical/group));
+            // The keyboard limit counts pending keys. Each admitted key then
+            // claims its Unison cores, which can reuse slots earlier keys claimed.
+            const int count=std::min(pendingCount,physical);
             for(int i=0;i<count;++i)
             {
                 const auto& message=pendingNoteOns[pendingCount-1-i];

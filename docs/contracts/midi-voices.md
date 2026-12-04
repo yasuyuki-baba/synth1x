@@ -47,13 +47,16 @@ remove the released fallback keys before releasing or reassigning the
 sounding voice.
 In Mono mode, full-gate Random ARP preserves overlap across a same-timestamp
 Off/On replacement so Auto Glide can use the preceding note.
-Deterministic LFO waveforms do not by themselves invalidate the running ARP clock.
+Enabling an ordered ARP on an empty keyboard starts its gate and period
+boundaries immediately. These silent boundaries partition shared LFO rate slew
+until the first key starts a new arpeggio. Deterministic LFO waveforms do not
+by themselves invalidate the running ARP clock.
 
 Polyphonic admission collects the keyboard state for one timestamp before
-starting voices. Admit new keys most-recent first, up to the effective physical
-voice count after accounting for Unison groups; older pending keys must not
-consume cores or phase draws. Admit complete groups, or one partial group if
-Unison exceeds the entire physical budget. A repeated
+starting voices. Admit new keys most-recent first, up to the physical voice
+count. Each admitted key claims its requested Unison group from the shared
+pool. When the groups exceed the pool, later assignments can reuse slots
+claimed earlier at the same timestamp, even within a group. A repeated
 pending key retains its latest velocity/order, and a key cancelled before
 admission must not start a voice. Preserve a pending key released under sustain
 until pedal-up. Input traces and upstream keyboard order remain unchanged.

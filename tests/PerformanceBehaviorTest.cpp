@@ -792,29 +792,43 @@ TEST(PerformanceBehavior, IdleLanesFreezeAndLeaveTheSurvivingVoiceBeforeReuse)
     }
 }
 
-TEST(PerformanceBehavior, UnisonAdmissionKeepsNewestNotesWithinPhysicalBudget)
+TEST(PerformanceBehavior, PolyphonicUnisonReusesPhysicalSlotsWithinOneTimestamp)
 {
-    for(int unison:{2,3,8})for(int budget:{4,5,32})for(int frames:{64,127})
+    // Each row starts from an empty pool. Key numbers are in MIDI delivery order.
+    struct Case
     {
-        SCOPED_TRACE(::testing::Message()<<unison<<" / "<<budget<<" / "<<frames);
-        auto p=hostvalidation::processor();
-        hostvalidation::load(*p,hostvalidation::patch(unison)+"94,"+std::to_string(budget)+"\n");
-        p->prepare(48000,frames);
-        for(int key=48;key<72;++key)ASSERT_TRUE(p->enqueueMidi(13,144,key,100));
+        int unison, budget;
+        std::vector<int> keys, expectedSlots;
+    };
+    for(const Case& row : std::vector<Case>{
+        {2,4,{48,50,52,53,55},{52,52,50,50}},
+        {3,5,{60,64,67},{64,60,60,60,64}},
+        {8,5,{60,64,67},{60,60,60,60,60}},
+        {8,16,{60,64,67},{60,60,60,60,60,60,60,60,64,64,64,64,64,64,64,64}},
+        {2,5,{60,64},{64,64,60,60,-1}},
+    })
+    for(int frames:{64,127})
+    {
+        SCOPED_TRACE(::testing::Message()<<row.unison<<" / "<<row.budget<<" / "<<frames);
+        auto processor=hostvalidation::processor();
+        hostvalidation::load(*processor,hostvalidation::patch(row.unison)+"94,"+std::to_string(row.budget)+"\n");
+        processor->prepare(48000,frames);
+        for(int key:row.keys)ASSERT_TRUE(processor->enqueueMidi(13,144,key,100));
         std::vector<float> left(frames),right(frames);
-        ASSERT_TRUE(p->process(left.data(),right.data(),frames,120));
-        std::set<int> actual,expected;
-        const int admitted=std::max(1,budget/unison);
-        for(int key=72-admitted;key<72;++key)expected.insert(key);
-        int cores=0;
+        ASSERT_TRUE(processor->process(left.data(),right.data(),frames,120));
+        std::vector<int> actual(row.budget,-1);
         for(int voice=0;voice<32;++voice)for(int lane=0;lane<8;++lane)
         {
             std::array<uint32_t,16> words{};
-            if(synth1x::readRenderingCoreWords(*p,voice,lane,words) && words[0])
-            {actual.insert(static_cast<int>(words[1]));++cores;}
+            if(synth1x::readRenderingCoreWords(*processor,voice,lane,words) && words[0])
+            {
+                const auto slot=words[15];
+                ASSERT_LT(slot,actual.size());
+                EXPECT_EQ(actual[slot],-1);
+                actual[slot]=static_cast<int>(words[1]);
+            }
         }
-        EXPECT_EQ(actual,expected);
-        EXPECT_EQ(cores,std::min(budget,admitted*unison));
+        EXPECT_EQ(actual,row.expectedSlots);
     }
 }
 
