@@ -8,7 +8,8 @@ namespace synth1x::dsp
     void OutputPipeline::prepareProcessors(float rate,bool preserve)
     {
         if(!preserve)audioOversampler.reset();
-        nativePan.prepare(rate,preserve);
+        // The output balance keeps its 44.1 kHz smoothing clock across host rate changes.
+        nativePan.prepare(44100.0f,preserve);
         nativePhaser.prepare(rate,preserve);
         nativeMultiEffect.prepare(rate,preserve);
     }

@@ -117,10 +117,8 @@ namespace synth1x
         if (!bypassEnv)
             for (int v = 0; v < activeCoreCount(); ++v) if (renderCore[v])
             {
-                // Projected signals and generated ARP events retain gain progress.
-                // Ordinary receiver spans keep their actual dispatch length.
                 const auto dispatch=dsp::AmplitudeBlockRenderer::render(
-                    render::amplitudeBlockSettings(gainOffset,amplitudeGainHorizon,amplitudeGainBoundary),lfoView,
+                    {gainOffset},lfoView,
                     cores[v]->amplitude,numSamples,amplitudeGains[v].data());
                 renderedSignal=renderedSignal || dispatch.signalDispatched;
                 effectClockActive=effectClockActive || dispatch.advanceEffectClock;

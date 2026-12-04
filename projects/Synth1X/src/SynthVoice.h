@@ -46,8 +46,6 @@ namespace synth1x
 
         void setWaveTableBank (const synth1x::WaveTableBank* bank);
         void setGlobalLfoBlock (const dsp::LfoBlock* block) { globalLfoBlock = block; }
-        void setAmplitudeGainHorizon(int horizon,int boundary) noexcept
-        { amplitudeGainHorizon=horizon;amplitudeGainBoundary=boundary; }
         void setRenderWorkspaceOrigin(int origin) noexcept { nativeWorkspaceOrigin=origin; }
         bool hasEffectClockInput() const noexcept { return effectClockActive; }
         void beginOutputObservation() noexcept { renderedSignal=effectClockActive=false; }
@@ -147,7 +145,6 @@ namespace synth1x
         dsp::OscillatorPhaseRandom& phaseRandom;
         float sampleRate { 0.0f };
         int nativeWorkspaceOrigin {};
-        int amplitudeGainHorizon {},amplitudeGainBoundary {};
         int audioFactor=1,audioChunkStart=0;float* audioLeft=nullptr;float* audioRight=nullptr;
         bool renderedSignal {};
         bool effectClockActive {};
