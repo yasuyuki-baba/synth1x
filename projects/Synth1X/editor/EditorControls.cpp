@@ -259,7 +259,7 @@ CatalogListControl::CatalogListControl(const IRECT& bounds,const synth1x::host::
                    std::function<void(IControl*,const std::string&,float,float)> assignProgram,
                    std::function<void(const std::string&)> bank,std::function<void(const std::string&)> tag,
                    std::function<void(double)> scroll,
-                   std::function<void(const char*)> import)
+                   std::function<void(std::vector<std::string>)> import)
     : IControl(bounds),catalog(catalog),selected(selected),keyboardSelection(keyboardSelection),load(std::move(load)),
       favorite(std::move(favorite)),assignProgram(std::move(assignProgram)),
       filterBank(std::move(bank)),filterTag(std::move(tag)),
@@ -458,9 +458,14 @@ void CatalogListControl::OnMouseWheel(float,float,const IMouseMod&,float delta) 
     if(delta!=0)scroll(synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,offset-delta*3.));
 }
 
-void CatalogListControl::OnDrop(const char* path) {import(path);}
+void CatalogListControl::OnDrop(const char* path) {OnDropMultiple({path});}
 
-void CatalogListControl::OnDropMultiple(const std::vector<const char*>& paths) {for(const auto* path:paths)import(path);}
+void CatalogListControl::OnDropMultiple(const std::vector<const char*>& paths) {
+    if(!import)return;
+    std::vector<std::string> sources;
+    for(const auto* path:paths)if(path && *path)sources.emplace_back(path);
+    if(!sources.empty())import(std::move(sources));
+}
 
 LibraryFiltersControl::LibraryFiltersControl(const IRECT& bounds,
     std::function<void(const EditorLibraryFilter&)> remove,
