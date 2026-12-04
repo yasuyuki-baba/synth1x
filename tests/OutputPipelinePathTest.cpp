@@ -127,6 +127,31 @@ TEST(OutputPipelinePath, ReleaseRetainsOrClearsTheCurrentEqualizerHistory)
     used->release(false);first.clear();used->process(first,0,64,settings,context,{});
     for(int c=0;c<2;++c)for(int i=0;i<64;++i)EXPECT_EQ(first.getSample(c,i),0);
 }
+TEST(PanInputs, OutputBalanceRetainsItsFrameBasedSlewAcrossHostRates)
+{
+    using namespace synth1x::dsp;
+    auto pipeline=std::make_unique<OutputPipeline>();
+    OutputPipelineSettings settings;
+    settings.panLfo=true;
+    OutputProcessContext context;
+    context.bypassEffects=true;
+    synth1x::audio::AudioBuffer<float> audio(2,88);
+    int elapsed=0;
+    for(float rate:{48000.f,96000.f})
+    {
+        pipeline->prepareProcessors(rate,elapsed!=0);
+        settleGain(*pipeline,rate);
+        context.sampleRate=rate;
+        for(int channel=0;channel<2;++channel)
+            std::fill_n(audio.getWritePointer(channel),88,1.f);
+        pipeline->process(audio,0,88,settings,context,{});
+        elapsed+=88;
+        const float expected=1.f-std::exp2(-static_cast<float>(elapsed)/88.2f);
+        for(int channel=0;channel<2;++channel)
+            EXPECT_NEAR(audio.getSample(channel,87),expected,1e-6f);
+    }
+}
+
 TEST(PanInputs, CubicPanRunsAfterNonlinearEffectsForEverySourceHistory)
 {
     using namespace synth1x::dsp;

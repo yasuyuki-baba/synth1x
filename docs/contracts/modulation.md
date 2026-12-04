@@ -137,7 +137,8 @@ Engine stores physical pan controls at each MIDI subregion's depth. Output
 consumes each active slot once, using that prepared value and its held span.
 
 All pan LFO inputs use the existing output cubic response, smoothing and
-retained device state after MultiFX/Tone and before wet effects. Voice consumes
+retained device state after MultiFX/Tone and before wet effects. The output
+balance slew retains its 88.2-frame half-life across host sample rates. Voice consumes
 no global pan-LFO offset; its core/unison placement remains separate. Output
 chunks must stay within the current prepared source block, including oversized
 host callbacks. Preserve admitted output-region timing, semantic-silence behavior
