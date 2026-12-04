@@ -110,7 +110,7 @@ namespace synth1x::midi
                                 emit(::synth1x::audio::MidiMessage::noteOff(c+1,ch.heldOrder[static_cast<size_t>(i)]),begin);
                             ch.next = begin;
                         }
-                        else if(randomTiming && c==0)
+                        else if(idleTiming && c==0)
                         {
                             ch.idleNext=begin;ch.idleGateEnd=false;
                         }
