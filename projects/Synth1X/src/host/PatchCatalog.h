@@ -49,6 +49,7 @@ public:
     bool reload(std::string& error);
     void replaceSnapshot(std::vector<CatalogPatch> patches) { entries=std::move(patches); }
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
+    bool registerFiles(const std::vector<std::string>&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);
     std::string readProgramAssignment(int number, std::string& error) const;
