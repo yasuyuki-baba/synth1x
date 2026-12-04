@@ -15,6 +15,7 @@
 #include <condition_variable>
 
 namespace synth1x::editor::native {class EditorPaletteWindow;}
+namespace iplug::igraphics {class IGraphics; class IControl; struct IRECT;}
 
 class Synth1X final : public iplug::Plugin, public synth1x::editor::PaletteOwner
 {
@@ -22,19 +23,32 @@ public:
     const synth1x::editor::EditorPalette& currentPalette() const override {return editorPalette;}
     ~Synth1X() override;
     explicit Synth1X(const iplug::InstanceInfo& info);
+#if defined(WASM_DSP_API)
+    bool OnMessage(int msgTag, int ctrlTag, int dataSize, const void* data) override;
+#elif defined(WASM_UI_API)
+    void SendMidiMsgFromUI(const iplug::IMidiMsg& msg) override;
+    int openWebBank(const std::string& name, const std::string& bytes, std::string& error);
+    void finishWebPatch(bool loaded);
+    bool handleWebComputerKey(int code, bool up, bool modified);
+    void releaseWebComputerKeys();
+#endif
+#if !defined(WASM_UI_API)
     void ProcessBlock(iplug::sample**, iplug::sample** outputs, int frames) override;
     void ProcessMidiMsg(const iplug::IMidiMsg& message) override;
     void OnReset() override;
     void OnActivate(bool active) override;
+#endif
     void OnParamChange(int index) override;
     void OnParamChange(int index, iplug::EParamSource source, int sampleOffset = -1) override;
     void OnParamReset(iplug::EParamSource source) override;
     bool SerializeState(iplug::IByteChunk& chunk) const override;
     int UnserializeState(const iplug::IByteChunk& chunk, int start) override;
+#if !defined(WASM_DSP_API)
     void OnIdle() override;
     void OnUIOpen() override;
     void OnParentWindowResize(int width,int height) override;
     void OnUIClose() override;
+#endif
 #if defined(CLAP_API) && defined(__linux__)
     bool guiGetResizeHints(clap_gui_resize_hints_t* hints) noexcept override;
 #endif
@@ -54,6 +68,11 @@ public:
 #endif
 
 private:
+#if defined(WASM_UI_API)
+    bool selectWebPatch(const synth1x::host::CatalogPatch& item);
+    std::string webPatchId;
+    std::vector<uint8_t> webPatchState;
+#endif
     void loadPalettePreferences();
     void showPaletteEditor();
     void updatePaletteEditor();
@@ -78,7 +97,9 @@ private:
     bool editorScaleInitialized=false;
     bool reconcileEditorScale=false;
     int displayedOversampling=0;
+#if IPLUG_EDITOR
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
+#endif
     void layoutEditor(iplug::igraphics::IGraphics* graphics);
     void showPage(int page);
     void setKeyboardVisible(bool visible);
@@ -151,11 +172,17 @@ private:
     synth1x::editor::LibraryOperation libraryOperation=synth1x::editor::LibraryOperation::scan;
     std::shared_ptr<ImportPrompt> importPrompt;
     bool conflictShown = false;
+#if IPLUG_EDITOR
     std::unique_ptr<iplug::igraphics::IPopupMenu> libraryMenu, conflictMenu, saveMenu;
+#endif
     synth1x::host::ProcessorBridge processor;
     synth1x::host::PatchComparison comparison;
     bool prepared = false;
+#if defined(__EMSCRIPTEN__)
+    synth1x::host::PatchCatalog catalog;
+#else
     synth1x::host::PatchCatalog catalog {synth1x::host::PatchCatalog::userDirectory()};
+#endif
     synth1x::host::CatalogFilter libraryFilter;
     bool catalogLoaded = false;
     bool catalogReloadPending = false;
@@ -167,7 +194,9 @@ private:
     int page = 0;
     std::string currentPatch = "Init";
     std::string browserStatus;
+#if IPLUG_EDITOR
     std::unique_ptr<iplug::igraphics::IPopupMenu> presetMenu;
+#endif
     std::shared_ptr<int> dialogLifetime;
     std::atomic<bool> stateRestored {false};
 };

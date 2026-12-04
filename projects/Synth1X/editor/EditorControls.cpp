@@ -458,9 +458,9 @@ void CatalogListControl::OnMouseWheel(float,float,const IMouseMod&,float delta) 
     if(delta!=0)scroll(synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,offset-delta*3.));
 }
 
-void CatalogListControl::OnDrop(const char* path) {import(path);}
+void CatalogListControl::OnDrop(const char* path) {if(import)import(path);}
 
-void CatalogListControl::OnDropMultiple(const std::vector<const char*>& paths) {for(const auto* path:paths)import(path);}
+void CatalogListControl::OnDropMultiple(const std::vector<const char*>& paths) {if(import)for(const auto* path:paths)import(path);}
 
 LibraryFiltersControl::LibraryFiltersControl(const IRECT& bounds,
     std::function<void(const EditorLibraryFilter&)> remove,

@@ -7,6 +7,7 @@
 #include <utility>
 
 namespace synth1x::host {
+class ProcessorBridge;
 struct CatalogPatch {
     std::string id, bankId, bankName;
     LibraryPatch patch;
@@ -22,6 +23,8 @@ struct CatalogPatch {
     std::vector<std::string> allTags() const;
 
 };
+// Validate and derive tags from resolved patch controls without filesystem I/O.
+void analyzeCatalogPatch(CatalogPatch& patch, ProcessorBridge& scratch);
 struct CatalogBank { std::string id, name; };
 struct CatalogFilter {
     std::string query, bankId, tag;
@@ -44,6 +47,7 @@ public:
     static std::vector<std::string> splitTags(const std::string& text);
     static std::string tagText(const std::vector<std::string>& tags);
     bool reload(std::string& error);
+    void replaceSnapshot(std::vector<CatalogPatch> patches) { entries=std::move(patches); }
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);

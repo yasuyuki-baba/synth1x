@@ -565,6 +565,11 @@ void Synth1X::applyLibraryJob(LibraryJob result)
 
 void Synth1X::reloadCatalog(bool queueIfBusy)
 {
+#if defined(WASM_UI_API)
+    // The browser build does not start native file-library workers.
+    (void)queueIfBusy;
+    return;
+#else
     if (libraryJob.valid())
     {
         if(queueIfBusy){catalogReloadPending=true;browserStatus="Refresh queued...";refreshBrowser();}
@@ -581,6 +586,7 @@ void Synth1X::reloadCatalog(bool queueIfBusy)
     libraryOperation=synth1x::editor::LibraryOperation::scan;
     browserStatus.clear();
     refreshBrowser();
+#endif
 }
 void Synth1X::importBank(const std::string &path)
 {
@@ -623,6 +629,7 @@ void Synth1X::importBank(const std::string &path)
     showPage(synth1x::editor::editorLibraryView);
     refreshBrowser();
 }
+#if !defined(WASM_UI_API)
 void Synth1X::showImportMenu(IControl *caller)
 {
     presetMenu = std::make_unique<IPopupMenu>("Add sounds");
@@ -701,6 +708,7 @@ void Synth1X::showImportMenu(IControl *caller)
         });
     caller->GetUI()->CreatePopupMenu(*caller, *presetMenu, caller->GetRECT());
 }
+#endif
 void Synth1X::promptForFolder()
 {
     auto *graphics = GetUI();
