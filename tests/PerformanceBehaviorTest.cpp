@@ -376,6 +376,33 @@ TEST(PerformanceBehavior, SameTimeLegatoReplacementRetainsPhysicalAmplitudePhase
     EXPECT_EQ(actual[10],expected[10]);EXPECT_EQ(actual[11],expected[11]);EXPECT_EQ(actual[12],expected[12]);
 }
 
+TEST(PerformanceBehavior, NativeMonoChordStartsOnlyTheLatestPendingKey)
+{
+    for(int mode:{1,2})
+    {
+        const auto patch=hostvalidation::patch(1,mode)+"39,64\n90,0\n";
+        for(const auto& keys:{std::array<int,3>{48,60,67},std::array<int,3>{67,60,48}})
+        {
+            const auto single=render({{13,144,static_cast<uint8_t>(keys[2]),100}},{64},patch,512);
+            const std::vector<Event> chord{{13,144,static_cast<uint8_t>(keys[0]),80},
+                {13,144,static_cast<uint8_t>(keys[1]),90},
+                {13,144,static_cast<uint8_t>(keys[2]),100}};
+            EXPECT_EQ(render(chord,{64},patch,512),single);
+            auto released=chord;
+            released.push_back({255,128,static_cast<uint8_t>(keys[2]),0});
+            released.push_back({255,128,static_cast<uint8_t>(keys[1]),0});
+            released.push_back({255,128,static_cast<uint8_t>(keys[0]),0});
+            EXPECT_EQ(render(released,{64},patch,512),render({
+                {13,144,static_cast<uint8_t>(keys[2]),100},
+                {255,128,static_cast<uint8_t>(keys[2]),0}},{64},patch,512));
+            auto cancelled=chord;
+            cancelled.push_back({13,128,static_cast<uint8_t>(keys[2]),0});
+            EXPECT_EQ(render(cancelled,{64},patch,512),
+                render({{13,144,static_cast<uint8_t>(keys[1]),90}},{64},patch,512));
+        }
+    }
+}
+
 TEST(PerformanceBehavior, PolyphonicChordAssignsRecentKeysToFirstPhysicalCores)
 {
     for(const auto& keys:{std::array<int,3>{48,60,67},std::array<int,3>{67,48,60},std::array<int,3>{67,60,48}})

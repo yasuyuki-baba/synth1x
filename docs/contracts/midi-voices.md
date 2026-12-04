@@ -40,6 +40,11 @@ Preserve upstream LFO key/pedal tracking. Same-timestamp legato Off/On replaceme
 the sounding core through assignment, including partial/full ARP gates, bypass
 binding changes and intervening same-time ordinary controllers. An unmatched
 Note Off is flushed before audio advances; panic messages still take effect.
+For native Mono and Legato input with the arpeggiator bypassed, a run of
+same-timestamp Note Ons starts only the latest held key. Earlier pending
+keys remain available for fallback. When multiple keys are released together,
+remove the released fallback keys before releasing or reassigning the
+sounding voice.
 In Mono mode, full-gate Random ARP preserves overlap across a same-timestamp
 Off/On replacement so Auto Glide can use the preceding note.
 Deterministic LFO waveforms do not by themselves invalidate the running ARP clock.
