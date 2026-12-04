@@ -63,6 +63,8 @@ namespace synth1x
         void* activeOutputContext=nullptr;
         OutputSink activeOutputSink=nullptr;
         void rememberKeyDown(int channel,int note,float velocity);
+        bool hasHeldKey(int channel) const noexcept;
+        void startMonoNote(int channel,int note,float velocity,bool overlapping);
         void trackLfoKey(const ::synth1x::audio::MidiMessage&);
         void applyControllerMessage(int status,int first,int second);
         void renderVoicesWithLfos (::synth1x::audio::AudioBuffer<float>&, int startSample, int numSamples,bool completeGainDispatch=false);
@@ -79,7 +81,7 @@ namespace synth1x
         int nativeWorkspaceOrigin {};
         int channelVolume {64};
         // Only the prefix counted by renderRegion belongs to the current MIDI timestamp.
-        std::array<audio::MidiMessage,16*128> pendingPolyOns;
+        std::array<audio::MidiMessage,16*128> pendingNoteOns;
     };
 
 }

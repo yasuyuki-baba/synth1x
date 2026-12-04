@@ -59,20 +59,29 @@ namespace synth1x
         physicalKeys[c][note]=true;heldOrder[c][note]=++noteOrder;heldVelocity[c][note]=velocity;
     }
 
+    bool VoiceDispatcher::hasHeldKey(int channel) const noexcept
+    {
+        const auto& keys=heldOrder[static_cast<size_t>(channel-1)];
+        return std::any_of(keys.begin(),keys.end(),[](auto order){return order!=0;});
+    }
+
     void VoiceDispatcher::noteOn (int midiChannel, int midiNoteNumber, float velocity)
     {
         if (!dispatchingArpeggiator && midiChannel>=1 && midiChannel<=16 && midiNoteNumber>=0 && midiNoteNumber<128)
             trackLfoKey(::synth1x::audio::MidiMessage::noteOn(midiChannel,midiNoteNumber,static_cast<float>(velocity)));
         if (midiChannel < 1 || midiChannel > 16 || midiNoteNumber < 0 || midiNoteNumber > 127) return;
-        const auto& keys=heldOrder[static_cast<size_t>(midiChannel-1)];
-        const bool overlapping=params!=nullptr && params->playMode!=0
-            && std::any_of(keys.begin(),keys.end(),[](auto order){return order!=0;});
+        const bool overlapping=params!=nullptr && params->playMode!=0 && hasHeldKey(midiChannel);
         rememberKeyDown(midiChannel,midiNoteNumber,velocity);
         if (params == nullptr || params->playMode == 0)
         {
             ::synth1x::audio::VoiceBank::noteOn (midiChannel, midiNoteNumber, velocity);
             return;
         }
+        startMonoNote(midiChannel,midiNoteNumber,velocity,overlapping);
+    }
+
+    void VoiceDispatcher::startMonoNote(int midiChannel,int midiNoteNumber,float velocity,bool overlapping)
+    {
         const size_t channel = static_cast<size_t> (midiChannel - 1);
         auto* voice = soundingMonoVoice(midiChannel);
         const bool continuing = voice != nullptr && voice->isVoiceActive() && voice->isPlayingChannel (midiChannel);
@@ -377,37 +386,59 @@ namespace synth1x
         int cursor = startSample;
         nativeWorkspaceOrigin=startSample;
         auto inputBoundary=midi.findNextSamplePosition(startSample);
-        // The keyboard collects a timestamp before polyphonic admission.
-        // New keys are admitted most-recent first, independently of the input
-        // trace order and the physical slot/render order.
-        int pendingPolyCount=0;
+        const bool batchMonoOns=nativeOmniInput && params!=nullptr && params->playMode!=0
+            && !params->arpeggiator.enabled;
+        int pendingCount=0;
         const auto removePendingKey=[&](int channel,int note) {
-            for(int i=0;i<pendingPolyCount;)
+            const int previousCount=pendingCount;
+            for(int i=0;i<pendingCount;)
             {
-                if(pendingPolyOns[i].getChannel()==channel && (note<0 || pendingPolyOns[i].getNoteNumber()==note))
+                if(pendingNoteOns[i].getChannel()==channel && (note<0 || pendingNoteOns[i].getNoteNumber()==note))
                 {
-                    for(int j=i+1;j<pendingPolyCount;++j)pendingPolyOns[j-1]=pendingPolyOns[j];
-                    --pendingPolyCount;
+                    for(int j=i+1;j<pendingCount;++j)pendingNoteOns[j-1]=pendingNoteOns[j];
+                    --pendingCount;
                 }
                 else ++i;
             }
+            return pendingCount!=previousCount;
         };
-        const auto flushPolyOns=[&] {
+        const auto queueNoteOn=[&](const audio::MidiMessage& message) {
+            removePendingKey(message.getChannel(),message.getNoteNumber());
+            pendingNoteOns[pendingCount++]=message;
+        };
+        const auto flushNoteOns=[&] {
+            if(pendingCount==0)return;
             const ::synth1x::audio::ScopedValueSetter<bool> generated(dispatchingArpeggiator,true);
+            if(batchMonoOns)
+            {
+                // The native keyboard remembers every key, then assigns only
+                // the latest one. Pending keys cannot become glide origins.
+                const auto& latest=pendingNoteOns[pendingCount-1];
+                const int channel=latest.getChannel();
+                const bool overlapping=hasHeldKey(channel);
+                for(int i=0;i<pendingCount;++i)
+                {
+                    const auto& message=pendingNoteOns[i];
+                    rememberKeyDown(channel,message.getNoteNumber(),message.getFloatVelocity());
+                }
+                startMonoNote(channel,latest.getNoteNumber(),latest.getFloatVelocity(),overlapping);
+                pendingCount=0;
+                return;
+            }
             const int physical=params!=nullptr ? std::clamp(params->polyphony,1,32) : 32;
             const int group=params!=nullptr ? std::clamp(params->unisonVoices,1,8) : 1;
-            // Admit complete groups; one partial group remains possible when
+            // Admit the most recent complete groups first; one partial group remains possible when
             // the requested Unison itself exceeds the physical budget.
-            const int count=std::min(pendingPolyCount,std::max(1,physical/group));
+            const int count=std::min(pendingCount,std::max(1,physical/group));
             for(int i=0;i<count;++i)
             {
-                const auto& message=pendingPolyOns[pendingPolyCount-1-i];
+                const auto& message=pendingNoteOns[pendingCount-1-i];
                 const int channel=message.getChannel(),note=message.getNoteNumber();
                 ::synth1x::audio::VoiceBank::noteOn(channel,note,message.getFloatVelocity());
                 if(!physicalKeys[static_cast<size_t>(channel-1)][note])
                     ::synth1x::audio::VoiceBank::noteOff(channel,note,0,true);
             }
-            pendingPolyCount=0;
+            pendingCount=0;
         };
         std::optional<::synth1x::audio::MidiMessage> pendingMonoOff;
         int pendingMonoOffPosition=0;
@@ -420,7 +451,7 @@ namespace synth1x
         const auto renderUntil=[&](int position) {
             if(position>cursor)
             {
-                flushPolyOns();flushMonoOff();renderVoicesWithLfos(output,cursor,position-cursor,true);
+                flushNoteOns();flushMonoOff();renderVoicesWithLfos(output,cursor,position-cursor,true);
             }
             cursor=position;
             // The native VST bridge reuses its aligned workspace for each
@@ -441,15 +472,45 @@ namespace synth1x
                 if(message.isNoteOn())
                 {
                     rememberKeyDown(channel,note,message.getFloatVelocity());
-                    removePendingKey(channel,note);
-                    pendingPolyOns[pendingPolyCount++]=message;
+                    queueNoteOn(message);
                     return;
                 }
                 if(message.isNoteOff() && !sustainDown[static_cast<size_t>(channel-1)])removePendingKey(channel,note);
                 if(message.isAllNotesOff() || message.isAllSoundOff())removePendingKey(channel,-1);
             }
+            if(batchMonoOns && params->playMode==1 && !message.isNoteOff())flushMonoOff();
+            if(batchMonoOns && !pendingMonoOff)
+            {
+                const int channel=message.getChannel();
+                if(message.isNoteOn())
+                {
+                    queueNoteOn(message);
+                    return;
+                }
+                if(message.isNoteOff() && !sustainDown[static_cast<size_t>(channel-1)]
+                    && removePendingKey(channel,message.getNoteNumber()))
+                {
+                    handleMidiEvent(message);
+                    return;
+                }
+                if(message.isAllNotesOff() || message.isAllSoundOff())removePendingKey(channel,-1);
+                flushNoteOns();
+            }
             if(pendingMonoOff)
             {
+                if(batchMonoOns && message.isNoteOff()
+                    && message.getChannel()==pendingMonoOff->getChannel()
+                    && !sustainDown[static_cast<size_t>(message.getChannel()-1)])
+                {
+                    const auto* voice=soundingMonoVoice(message.getChannel());
+                    if(voice!=nullptr && voice->getCurrentlyPlayingNote()==pendingMonoOff->getNoteNumber())
+                    {
+                        // Remove the other released keys before deciding whether
+                        // to resume a held key or release the sounding voice.
+                        if(message.getNoteNumber()!=pendingMonoOff->getNoteNumber())handleMidiEvent(message);
+                        return;
+                    }
+                }
                 if(message.isNoteOn() && position==pendingMonoOffPosition
                     && message.getChannel()==pendingMonoOff->getChannel())
                 {
@@ -468,7 +529,8 @@ namespace synth1x
                 && params->portamentoAuto && params->sourcePortamentoDial>0.0f
                 && params->arpeggiator.enabled && params->arpeggiator.type==4
                 && params->arpeggiator.gate==127;
-            if(message.isNoteOff() && params!=nullptr && (params->playMode==2 || monoArpAutoGlide))
+            if(message.isNoteOff() && params!=nullptr && (params->playMode==2 || monoArpAutoGlide
+                || (batchMonoOns && !sustainDown[static_cast<size_t>(message.getChannel()-1)])))
             {
                 pendingMonoOff=message;pendingMonoOffPosition=position;return;
             }
@@ -483,7 +545,7 @@ namespace synth1x
                 renderUntil(position);trackLfoKey(message);
             }
         },nativeOmniInput);
-        flushPolyOns();flushMonoOff();
+        flushNoteOns();flushMonoOff();
         // The next MIDI region can begin exactly at this workspace end.
         // Its known boundary also caps projected ARP amplitude gain spans.
         const auto nextInput=midi.findNextSamplePosition(endSample);
