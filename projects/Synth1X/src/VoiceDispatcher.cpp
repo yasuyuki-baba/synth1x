@@ -181,11 +181,29 @@ namespace synth1x
         ::synth1x::audio::VoiceBank::handleChannelPressure(channel, pressure);
     }
 
+    void VoiceDispatcher::applyActiveControllerDials()
+    {
+        controllers.applyActive(*controllerSettings, [&](int destination, int dial) {
+            render::applyControllerDial(*params, destination, dial);
+        });
+    }
+
     void VoiceDispatcher::applyControllerMessage(int status,int first,int second)
     {
-        if(params!=nullptr && controllerSettings!=nullptr)
-            controllers.message(status,first,second,*controllerSettings,[&](int destination,int dial) {
-                render::applyControllerDial(*params,destination,dial);
+        if(params!=nullptr && controllerSettings!=nullptr && mappedControls!=nullptr)
+            controllers.message(status,first,second,*controllerSettings,[&](const midi::ControllerRoute& route, std::optional<int> dial) {
+                const int destination = route.destination;
+                if (dial)
+                    render::applyControllerDial(*params, destination, *dial);
+                else
+                {
+                    // Restore the exact mapped controls at this MIDI offset.
+                    // A second destination can still be modulated.
+                    const auto frames = params->globalSampleCount;
+                    *params = *mappedControls;
+                    params->globalSampleCount = frames;
+                    applyActiveControllerDials();
+                }
                 if(destination==2)
                 {
                     const float exponent=dsp::OscillatorTuning::coarseExponent(params->osc2PitchSemis);
@@ -195,7 +213,7 @@ namespace synth1x
                 if(modulation!=nullptr)
                 {
                     if(destination==44 || destination==49)
-                        modulation->applyHistory({dsp::LfoHistoryEvent::Kind::RandomEdit,destination,dial},params->hostBpm);
+                        modulation->applyHistory({dsp::LfoHistoryEvent::Kind::RandomEdit,destination,dial.value_or(route.base)},params->hostBpm);
                     if(destination==43)modulation->touchRate(0);
                     if(destination==48)modulation->touchRate(1);
                     modulation->synchronize(render::sharedModulation(*params),getSampleRate());
@@ -443,8 +461,9 @@ namespace synth1x
             while(inputBoundary!=midi.cend() && (*inputBoundary).samplePosition<position)++inputBoundary;
             if(inputBoundary!=midi.cend() && (*inputBoundary).samplePosition==position)nativeWorkspaceOrigin=position;
         };
+        const ArpeggiatorSettings defaultSettings {};
         arpeggiator.process (midi, startSample, numSamples,
-                             params != nullptr ? params->arpeggiator : ArpeggiatorSettings {},
+                             params != nullptr ? params->arpeggiator : defaultSettings,
                              params != nullptr ? params->hostBpm : 120.0f,
                              [&](const ::synth1x::audio::MidiMessage& message, int position)
         {

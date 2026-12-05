@@ -7,7 +7,6 @@
 #include "dsp/OscillatorTuning.h"
 #include "SynthEngine.h"
 #include "patch/Synth1ControlPromotion.h"
-#include "render/ControllerMapping.h"
 #include "render/OutputConfiguration.h"
 #include "render/SharedModulationConfiguration.h"
 #include <cmath>
@@ -195,9 +194,8 @@ namespace synth1x
             ~RestoreMappedControls(){target=base;target.globalSampleCount=sampleCount;}
         } restore{params,params,globalSampleCount};
         synth.nativeOmniInput=renderHistory.nativeMidiRoutingLoadHistory;
-        synth.controllers.applyActive(renderHistory.controllerRoutes,[&](int destination,int dial) {
-            render::applyControllerDial(params,destination,dial);
-        });
+        const audio::ScopedValueSetter<const RenderControls*> mapped(synth.mappedControls, &restore.base);
+        synth.applyActiveControllerDials();
         const auto sharedSettings=render::sharedModulation(params,renderHistory);
         sharedModulation.synchronize(sharedSettings,currentSampleRate);
         corePool.setPhaseDial(params.oscillatorPhaseDial);

@@ -208,13 +208,85 @@ TEST(ControllerBehavior, RoutedPanMatchesStaticBalanceOnHeldAndSubsequentNotes)
     }
 }
 
+TEST(ControllerBehavior, RoutedGateShortensTheCurrentArpStepAtTheMidiEvent)
+{
+    const auto patch = hostvalidation::patch() + "59,1\n33,18\n50,0\n89,-1\n91,1\n";
+    for (uint8_t cc : {1, 2})
+    {
+        const auto route = patch + "86," + std::to_string(0xb000 + cc) + "\n";
+        const std::vector<Event> events{{1024,0x90,60,100}, {1060,0xb0,cc,110}};
+        // A 1000-frame step starts at 1024. The wheel takes gate 127 to 16
+        // before its new release point, 125 frames into that step.
+        for (int block : {64, 256})
+        {
+            SCOPED_TRACE(::testing::Message() << "CC" << int(cc) << ", block " << block);
+            const auto routed = render(events, {block}, route + "34,127\n87,34\n", 2048);
+            const auto fixed = render(events, {block}, route + "34,16\n87,-1\n", 2048);
+            ASSERT_GT(energy(fixed, 1060, 1149), 0.01);
+            EXPECT_EQ(routed, fixed);
+        }
+    }
+}
+
+TEST(ControllerBehavior, NeutralRoutesPreserveFractionalLevelAndOtherModulation)
+{
+    auto source = hostvalidation::processor();
+    hostvalidation::load(*source, hostvalidation::patch());
+    auto patch = synth1x::parseContinuousPatch(source->savePatch());
+    patch.values[29] = 0.49f;
+    patch.values[50] = 64;
+    patch.values[51] = 127;
+    patch.values[88] = 0xd000; // Channel aftertouch shares the level destination.
+    patch.values[89] = 29;
+    for (uint8_t cc : {1, 2})
+    {
+        SCOPED_TRACE(::testing::Message() << "CC" << int(cc));
+        patch.values[86] = 0xb000 + cc;
+        const std::vector<Event> events{{0,0x90,60,100}, {203,0xb0,cc,127}, {701,0xd0,63,0},
+                                        {1001,0xb0,cc,32}, {1313,0xd0,0,0}, {1900,0xb0,cc,0}};
+        patch.values[87] = -1;
+        const auto reference = render(events, {256}, synth1x::formatContinuousPatch(patch), 2560);
+        patch.values[87] = 29;
+        const auto routed = render(events, {256}, synth1x::formatContinuousPatch(patch), 2560);
+        EXPECT_EQ(routed, reference);
+        EXPECT_GT(energy(routed, 350, 600), 0);
+        EXPECT_GT(energy(routed, 800, 1000), 100 * energy(routed, 350, 600));
+
+        // A neutral level event must also leave modulation of a different destination intact.
+        patch.values[89] = 90; // Aftertouch pans right while the wheel is moving.
+        const auto panned = render(events, {256}, synth1x::formatContinuousPatch(patch), 2560);
+        patch.values[87] = -1;
+        EXPECT_EQ(panned, render(events, {256}, synth1x::formatContinuousPatch(patch), 2560));
+        patch.values[89] = 29;
+    }
+}
+
+TEST(ControllerBehavior, OppositeOffsetsRestoreTheFractionalLevelBeforeTheNextNote)
+{
+    auto source = hostvalidation::processor();
+    hostvalidation::load(*source, hostvalidation::patch());
+    auto patch = synth1x::parseContinuousPatch(source->savePatch());
+    patch.values[29] = 0.49f;
+    patch.values[86] = 0xb001;
+    patch.values[88] = 0xb002;
+    patch.values[50] = 127;
+    patch.values[51] = 0;
+    const std::vector<Event> events{{32,0xb0,1,100}, {66,0xb0,2,100}, {113,0x90,60,100}};
+    patch.values[87] = patch.values[89] = -1;
+    const auto dry = render(events, {256}, synth1x::formatContinuousPatch(patch), 1024);
+    ASSERT_GT(energy(dry, 113, 256), 0);
+    patch.values[87] = patch.values[89] = 29;
+    const auto cancelled = render(events, {256}, synth1x::formatContinuousPatch(patch), 1024);
+    EXPECT_EQ(cancelled, dry);
+}
+
 TEST(ControllerBehavior, RoutesSumBeforeClampingAndSelectiveResetPreservesOtherInputs)
 {
     using namespace synth1x::midi;
     ControllerRuntime runtime;
     const std::array<ControllerRoute,2> routes{{{45057,19,64,0,127,1},
                                                {57344,19,64,0,127,-1}}};
-    const auto ignore=[](int,int){};
+    const auto ignore=[](const ControllerRoute&,std::optional<int>){};
     runtime.message(0xb0,1,127,routes,ignore);
     EXPECT_EQ(runtime.dial(0,routes),127);
     runtime.message(0xe0,0,96,routes,ignore); // Half positive bend subtracts 64.
@@ -224,13 +296,13 @@ TEST(ControllerBehavior, RoutesSumBeforeClampingAndSelectiveResetPreservesOtherI
     runtime.message(0xb0,1,0,routes,ignore);
     EXPECT_EQ(runtime.dial(0,routes),0);
     runtime.reset({false,true});
-    EXPECT_EQ(runtime.dial(0,routes),64);
+    EXPECT_EQ(runtime.dial(0,routes),std::nullopt);
     runtime.message(0xb0,1,64,routes,ignore);
     const auto wheel=runtime.inputs[0];
     runtime.reset({false,true});
     EXPECT_EQ(runtime.inputs[0],wheel);
     runtime.reset();
-    EXPECT_EQ(runtime.dial(0,routes),64);
+    EXPECT_EQ(runtime.dial(0,routes),std::nullopt);
 }
 
 TEST(PerformanceBehavior, BendUsesOneReceiverWithChannelIsolationAndNativeOmniIngress)

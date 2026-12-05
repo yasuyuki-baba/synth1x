@@ -23,7 +23,9 @@ namespace synth1x
         midi::Arpeggiator arpeggiator;
         dsp::SharedModulationRuntime* modulation=nullptr;
         const std::array<midi::ControllerRoute,2>* controllerSettings=nullptr;
+        const RenderControls* mappedControls = nullptr;
         midi::ControllerRuntime controllers;
+        void applyActiveControllerDials();
 
         void noteOn (int midiChannel, int midiNoteNumber, float velocity) override;
         void noteOff (int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff) override;
