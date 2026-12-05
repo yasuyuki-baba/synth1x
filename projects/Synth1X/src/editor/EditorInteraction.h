@@ -15,6 +15,11 @@ inline std::optional<int> editorSelectedSourceValue(const std::vector<EditorChoi
     return choices[static_cast<size_t>(selection)].value;
 }
 inline int editorToggledSourceValue(double source) noexcept { return source!=0 ? 0 : 1; }
+inline std::optional<int> editorKnobDoubleClickSource(int parameter) noexcept
+{
+    if (parameter==50 || parameter==51) return 64; // Neutral MIDI sensitivity.
+    return std::nullopt;
+}
 inline std::string editorChoiceDisplay(bool toggle,double source,const std::vector<EditorChoice>& choices)
 {
     if(toggle) return source!=0 ? "ON" : "OFF";

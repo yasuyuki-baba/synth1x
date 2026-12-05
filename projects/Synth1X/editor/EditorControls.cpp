@@ -142,6 +142,13 @@ PanelKnobControl::PanelKnobControl(const IRECT& bounds,int parameter,const char*
     SetTooltip("Drag to adjust. Click value to edit the original source number.");
 }
 
+void PanelKnobControl::OnMouseDblClick(float x,float y,const IMouseMod& mod) {
+    if (const auto source=editorKnobDoubleClickSource(GetParamIdx()))
+        SetValueFromUserInput(GetParam()->ToNormalized(*source));
+    else
+        IVKnobControl::OnMouseDblClick(x,y,mod);
+}
+
 void PanelKnobControl::OnResize() {
     IVKnobControl::OnResize();
     const float diameter=static_cast<float>(synth1x::editor::editorKnobDiameter(GetParamIdx(),static_cast<int>(mRECT.H())));

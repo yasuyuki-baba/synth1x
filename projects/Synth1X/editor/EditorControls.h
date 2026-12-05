@@ -81,6 +81,7 @@ class PanelKnobControl final : public IVKnobControl
 {
 public:
     PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style);
+    void OnMouseDblClick(float x,float y,const IMouseMod& mod) override;
     void OnResize() override;
     void DrawValue(IGraphics& graphics,bool mouseOver) override;
     void DrawHandle(IGraphics& graphics,const IRECT& bounds) override;
