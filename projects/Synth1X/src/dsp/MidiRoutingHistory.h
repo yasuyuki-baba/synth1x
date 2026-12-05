@@ -1,5 +1,5 @@
 #pragma once
-#include <algorithm>
+#include "../midi/ControllerChoices.h"
 #include <array>
 
 namespace synth1x::dsp
@@ -42,18 +42,10 @@ namespace synth1x::dsp
         }
 
         static bool validSource(int value) noexcept
-        { return (value >= 45057 && value <= 45067) || value == 53248 || value == 57344; }
+        { return synth1x::midi::findMidiRouteId(synth1x::midi::midiSources, value).has_value(); }
 
         static bool validDestination(int value) noexcept
-        {
-            // Read from the initialized DLL choice list, not the legal source
-            // knob range; notably zero is absent and -1 is a valid DSP choice.
-            constexpr std::array<int,53> choices {
-                -1,76,45,95,2,12,13,11,5,8,91,15,16,17,18,19,20,21,23,22,
-                25,26,27,28,29,79,80,81,61,62,63,60,90,35,83,36,98,37,52,
-                53,54,55,56,39,75,92,84,85,34,43,44,48,49};
-            return std::find(choices.begin(),choices.end(),value) != choices.end();
-        }
+        { return synth1x::midi::findMidiRouteId(synth1x::midi::midiDestinations, value).has_value(); }
 
         std::array<int,2> destinations {{-1,-1}};
     };

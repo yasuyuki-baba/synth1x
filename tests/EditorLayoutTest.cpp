@@ -8,6 +8,7 @@
 #include "editor/EditorLibraryColumns.h"
 #include "patch/Synth1SourceRange.h"
 #include <Synth1PatchIo.h>
+#include <Synth1ParameterDescriptor.h>
 #include <array>
 #include <map>
 #include <set>
@@ -121,6 +122,45 @@ TEST(EditorLayout, ChoiceLabelsFollowCanonicalPatchWaveformAndFilterCodecs)
         const auto model=importSynth1Patch(Synth1PatchDocument::makeParsed("GUI",113,{{14,choice.value}}));
         ASSERT_TRUE(model.filter.type.has_value()); EXPECT_EQ(*model.filter.type,filters.at(choice.label));
     }
+}
+
+TEST(EditorLayout, MidiMenusRetainNativeOrderAndRoundTripSy1Words)
+{
+    constexpr std::array sourceWords {
+        45057,45058,45059,45060,45061,45062,45063,45064,45065,45066,45067,53248,57344
+    };
+    constexpr std::array destinationWords {
+        -1,76,45,95,2,12,13,11,5,8,91,15,16,17,18,19,20,21,23,22,25,26,27,28,29,
+        79,80,81,61,62,63,60,90,35,83,36,98,37,52,53,54,55,56,39,75,92,84,85,34,
+        43,44,48,49
+    };
+    const auto sources = editorChoices(86);
+    const auto destinations = editorChoices(87);
+    ASSERT_EQ(sources.size(), sourceWords.size());
+    ASSERT_EQ(destinations.size(), destinationWords.size());
+    for (std::size_t i = 0; i < destinationWords.size(); ++i) {
+        const auto source = i % sourceWords.size();
+        ASSERT_EQ(sources[source].value, sourceWords[source]);
+        ASSERT_EQ(destinations[i].value, destinationWords[i]);
+        const auto patch = importSynth1Patch(Synth1PatchDocument::makeParsed("MIDI route", 113,
+            {{86, sources[source].value}, {87, destinations[i].value}}));
+        const auto& route = patch.wheelMidi.route1;
+        ASSERT_TRUE(route.source.has_value());
+        ASSERT_TRUE(route.destination.has_value());
+        EXPECT_EQ(static_cast<int>(*route.source), sourceWords[source]);
+        EXPECT_EQ(static_cast<int>(*route.destination), destinationWords[i]);
+        const auto saved = exportSynth1Patch(patch);
+        const auto* savedSource = findSynth1PatchEntryByIndex(saved, 86);
+        const auto* savedDestination = findSynth1PatchEntryByIndex(saved, 87);
+        ASSERT_NE(savedSource, nullptr);
+        ASSERT_NE(savedDestination, nullptr);
+        EXPECT_EQ(savedSource->rawValue, sourceWords[source]);
+        EXPECT_EQ(savedDestination->rawValue, destinationWords[i]);
+    }
+    const auto invalid = importSynth1Patch(Synth1PatchDocument::makeParsed("Unknown MIDI words", 113,
+        {{86, 45068}, {87, 0}}));
+    EXPECT_FALSE(invalid.wheelMidi.route1.source.has_value());
+    EXPECT_FALSE(invalid.wheelMidi.route1.destination.has_value());
 }
 
 TEST(EditorLayout, ChoicesRetainSourceWordsIncludingNonconsecutiveChorusValues)

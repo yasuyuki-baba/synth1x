@@ -1,4 +1,5 @@
 #pragma once
+#include "../midi/ControllerChoices.h"
 #include <algorithm>
 #include <initializer_list>
 #include <string>
@@ -56,8 +57,17 @@ inline bool editorToggle(int index)
         default: return false;
     }
 }
-// Source integers from Synth1PatchIoCodec.cpp, not indices into a new host
-// enumeration. The host's source ranges and saved values stay intact.
+template<class Id, std::size_t N>
+inline std::vector<EditorChoice> editorMidiChoices(const synth1x::midi::MidiRouteChoice<Id> (&choices)[N])
+{
+    std::vector<EditorChoice> result;
+    result.reserve(N);
+    for (const auto& choice : choices)
+        result.push_back({static_cast<int>(choice.id), choice.label, choice.group});
+    return result;
+}
+
+// Values are source words from the saved patch.
 inline std::vector<EditorChoice> editorChoices(int index)
 {
     switch(index)
@@ -90,25 +100,8 @@ inline std::vector<EditorChoice> editorChoices(int index)
                          {5,"Compressor"},{6,"Phaser (2 stage)"},{7,"Phaser (4 stage)"},
                          {8,"Phaser (8 stage)"},{9,"Phaser (12 stage)"}};
         case 82: return {{0,"Stereo"},{1,"Cross"},{2,"Ping-pong"}};
-        case 86: case 88: return {
-            {45057,"CC1 - Mod Wheel"},{45058,"CC2 - Breath"},{45059,"CC3"},
-            {45060,"CC4 - Foot Controller"},{45061,"CC5 - Portamento Time"},
-            {45062,"CC6 - Data Entry"},{45063,"CC7 - Volume"},{45064,"CC8 - Balance"},
-            {45065,"CC9"},{45066,"CC10 - Pan"},{45067,"CC11 - Expression"},
-            {53248,"Channel Aftertouch"},{57344,"Pitch Bend"}};
-        case 87: case 89: return {
-            {-1,"None"},{76,"OSC1 Detune","Oscillators"},{45,"OSC1 FM","Oscillators"},{95,"Sub Level","Oscillators"},{2,"OSC2 Pitch","Oscillators"},
-            {12,"Mod Env Attack","Oscillators"},{13,"Mod Env Decay","Oscillators"},{11,"Mod Env Amount","Oscillators"},{5,"Oscillator Mix","Oscillators"},
-            {8,"Pulse Width","Oscillators"},{91,"Oscillator Phase","Oscillators"},{15,"Filter Attack","Filter"},{16,"Filter Decay","Filter"},
-            {17,"Filter Sustain","Filter"},{18,"Filter Release","Filter"},{19,"Filter Cutoff","Filter"},{20,"Filter Resonance","Filter"},
-            {21,"Filter Env Depth","Filter"},{23,"Filter Drive","Filter"},{22,"Filter Key Track","Filter"},
-            {25,"Amp Attack","Amplifier"},{26,"Amp Decay","Amplifier"},{27,"Amp Sustain","Amplifier"},{28,"Amp Release","Amplifier"},{29,"Amp Level","Amplifier"},
-            {79,"Effect Control 1","Effect"},{80,"Effect Control 2","Effect"},{81,"Effect Output","Effect"},
-            {61,"EQ Frequency","EQ"},{62,"EQ Level","EQ"},{63,"EQ Q","EQ"},{60,"EQ Tone","EQ"},{90,"Pan","Output"},
-            {35,"Delay Time","Delay"},{83,"Delay Spread","Delay"},{36,"Delay Feedback","Delay"},{98,"Delay Tone","Delay"},{37,"Delay Mix","Delay"},
-            {52,"Chorus Time","Chorus"},{53,"Chorus Depth","Chorus"},{54,"Chorus Rate","Chorus"},{55,"Chorus Feedback","Chorus"},{56,"Chorus Level","Chorus"},
-            {39,"Glide Time","Voice"},{75,"Unison Detune","Voice"},{92,"Unison Phase","Voice"},{84,"Unison Spread","Voice"},{85,"Unison Pitch","Voice"},
-            {34,"Arp Gate","Arpeggiator"},{43,"LFO1 Rate","LFO"},{44,"LFO1 Amount","LFO"},{48,"LFO2 Rate","LFO"},{49,"LFO2 Amount","LFO"}};
+        case 86: case 88: return editorMidiChoices(synth1x::midi::midiSources);
+        case 87: case 89: return editorMidiChoices(synth1x::midi::midiDestinations);
         case 96: return {{0,"Sine"},{1,"Triangle"},{2,"Saw"},{3,"Pulse"}};
         case 97: return {{0,"Same"},{1,"-1 oct"}};
         default: return {};

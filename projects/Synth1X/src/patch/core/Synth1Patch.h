@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../midi/ControllerChoices.h"
+
 #include <optional>
 #include <bitset>
 #include <string>
@@ -88,78 +90,6 @@ enum class Synth1EffectType {
     phaser2,
     phaser3,
     phaser4,
-};
-
-enum class Synth1MidiControlSource {
-    modWheel = 45057,
-    breathControl = 45058,
-    control3 = 45059,
-    footControl = 45060,
-    portamentoTime = 45061,
-    dataEntry = 45062,
-    volume = 45063,
-    balance = 45064,
-    control9 = 45065,
-    pan = 45066,
-    expression = 45067,
-    aftertouch = 53248,
-    pitchBend = 57344,
-};
-
-enum class Synth1MidiControlDestination {
-    none = -1,
-    osc2Pitch = 2,
-    oscMix = 5,
-    oscPulseWidth = 8,
-    oscEnvAmount = 11,
-    oscEnvAttack = 12,
-    oscEnvDecay = 13,
-    filterAttack = 15,
-    filterDecay = 16,
-    filterSustain = 17,
-    filterRelease = 18,
-    filterFreq = 19,
-    filterResonance = 20,
-    filterAmount = 21,
-    filterKeyTrack = 22,
-    filterSaturation = 23,
-    ampAttack = 25,
-    ampDecay = 26,
-    ampSustain = 27,
-    ampRelease = 28,
-    ampGain = 29,
-    arpGate = 34,
-    delayTime = 35,
-    delayFeedback = 36,
-    delayDryWet = 37,
-    portamentoTime = 39,
-    lfo1Speed = 43,
-    lfo1Depth = 44,
-    osc1Fm = 45,
-    lfo2Speed = 48,
-    lfo2Depth = 49,
-    chorusTime = 52,
-    chorusDepth = 53,
-    chorusRate = 54,
-    chorusFeedback = 55,
-    chorusLevel = 56,
-    eqTone = 60,
-    eqFreq = 61,
-    eqLevel = 62,
-    eqQ = 63,
-    unisonDetune = 75,
-    osc1Detune = 76,
-    effectControl1 = 79,
-    effectControl2 = 80,
-    effectOutput = 81,
-    delaySpread = 83,
-    unisonSpread = 84,
-    unisonPitch = 85,
-    pan = 90,
-    oscPhaseShift = 91,
-    unisonPhaseShift = 92,
-    osc1SubLevel = 95,
-    delayTone = 98,
 };
 
 struct Synth1OscillatorPatch {
