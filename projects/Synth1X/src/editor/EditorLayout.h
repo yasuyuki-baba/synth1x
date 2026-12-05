@@ -92,7 +92,7 @@ inline std::vector<EditorChoice> editorChoices(int index)
             {11,"11 st"},{12,"12 st"},{13,"13 st"},{14,"14 st"},{15,"15 st"},
             {16,"16 st"},{17,"17 st"},{18,"18 st"},{19,"19 st"},{20,"20 st"},
             {21,"21 st"},{22,"22 st"},{23,"23 st"},{24,"24 st"}};
-        case 41: case 46: return {{1,"OSC2"},{2,"OSC1 + 2"},{3,"Filter"},{4,"Amp"},{5,"Width"},{6,"FM"},{7,"Pan"}};
+        case 41: case 46: return {{1,"OSC2"},{2,"OSC1 + 2"},{3,"Filter"},{4,"Amp"},{5,"Pulse Width"},{6,"FM"},{7,"Pan"}};
         case 42: case 47: return {{0,"Saw"},{1,"Triangle"},{2,"Square"},{3,"Random S&H"},{4,"Random smooth"},{5,"Sine"}};
         case 64: return {{1,"1x"},{2,"2x"},{4,"4x"}};
         case 71: return {{0,"OSC2"},{1,"FM"},{2,"Width"}};
