@@ -143,10 +143,16 @@ TEST(EditorInteraction, HostAutomationAndStateRecallReachChoiceAndNumericPresent
     ProcessorBridge processor,restored;
     submitSource(processor,64,4); // Chorus menu ordinal 2 is source word 4.
     submitSource(processor,9,-12);
+    for (int destination : {41,46})
+        submitSource(processor,destination,5);
+    submitSource(processor,71,2); // Mod Env has its own destination list.
     const auto saved=processor.saveState();
     restored.restoreState(saved.data(),static_cast<int>(saved.size()));
     EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,64),editorChoices(64)),"4x");
     EXPECT_EQ(editorValueDisplay(9,sourceValue(restored,9)),"-12");
+    for (int destination : {41,46})
+        EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,destination),editorChoices(destination)),"Pulse Width");
+    EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,71),editorChoices(71)),"Width");
     submitSource(restored,64,2);
     EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,64),editorChoices(64)),"2x");
     EXPECT_EQ(editorChoiceDisplay(false,127,editorChoices(64)),"Custom");

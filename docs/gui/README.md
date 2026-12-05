@@ -62,7 +62,8 @@ uses the short display name Rnd smooth. Source words and saved controls are unch
 The standard 1280-by-840 view remains supported. Knob label/value bands reserve
 space for the larger text. Panel side padding is 8 units and controls start 38
 units below the panel top. Both LFOs use a selector row followed by Rate, Amount,
-Tempo and Key sync, with full-size Rate/Amount knobs. Chorus uses three full-width
+Tempo and Key sync, with full-size Rate/Amount knobs. Both LFO To selectors label
+the oscillator pulse-width destination "Pulse Width". Chorus uses three full-width
 lower-row columns.
 Use Synth1's original functional groupings as a reference while retaining the
 larger Nord Lead 2-inspired Cutoff and its filter emphasis. Oscillator rows frame
