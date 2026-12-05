@@ -4,6 +4,7 @@
 #include "../patch/Synth1EnvelopeTime.h"
 #include "../patch/Synth1Tuning.h"
 #include "../dsp/SubOscillatorStack.h"
+#include "../dsp/StereoBalance.h"
 #include "../dsp/Portamento.h"
 #include "FilterParameterMapping.h"
 
@@ -67,7 +68,7 @@ namespace synth1x::render
             case Destination::delaySpread: p.delay.spread = unit; return true;
             case Destination::unisonSpread: p.unisonPan = (dial-64.0f)*(1.0f/64.0f); return true;
             case Destination::unisonPitch: p.unisonPitchDial = dial; return true;
-            case Destination::pan: p.ampVelocity = unit; return true;
+            case Destination::pan: p.pan = dsp::StereoBalance::panFromDial(dial); return true;
             case Destination::oscPhaseShift: p.oscillatorPhaseDial = dial; return true;
             case Destination::unisonPhaseShift: p.unisonPhaseDial = dial; return true;
             case Destination::osc1SubLevel: p.subOscGain = dsp::SubOscillatorStack::level(dial); return true;

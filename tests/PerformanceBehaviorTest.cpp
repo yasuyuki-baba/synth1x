@@ -187,6 +187,27 @@ TEST(PerformanceBehavior, PerformanceMessagesNeverModifySavedPatchOrSourceGetter
     }
 }
 
+TEST(ControllerBehavior, RoutedPanMatchesStaticBalanceOnHeldAndSubsequentNotes)
+{
+    const std::vector<Event> events{{0,0x90,60,40},{1024,0xb0,1,32},{2048,0xb0,1,127},
+        {3072,0x80,60,0},{3584,0x90,60,90},{4608,0xb0,1,0}};
+    constexpr int frames=6144;
+    const auto patch=hostvalidation::patch()+"30,110\n";
+    for(int depth:{0,127})
+    {
+        const auto routed=render(events,{256},patch+"50,"+std::to_string(depth)+"\n86,45057\n87,90\n",frames);
+        const std::array<int,4> dials{64,depth==127 ? 96 : 31,depth==127 ? 127 : 0,64};
+        const std::array<int,5> boundaries{0,1024,2048,4608,frames};
+        for(size_t i=0;i<dials.size();++i)
+        {
+            const auto fixed=render(events,{256},patch+"87,-1\n90,"+std::to_string(dials[i])+"\n",frames);
+            ASSERT_GT(energy(fixed,boundaries[i],boundaries[i+1]),0);
+            EXPECT_TRUE(std::equal(fixed.begin()+2*boundaries[i],fixed.begin()+2*boundaries[i+1],
+                                   routed.begin()+2*boundaries[i]))<<depth<<" at frame "<<boundaries[i];
+        }
+    }
+}
+
 TEST(ControllerBehavior, RoutesSumBeforeClampingAndSelectiveResetPreservesOtherInputs)
 {
     using namespace synth1x::midi;

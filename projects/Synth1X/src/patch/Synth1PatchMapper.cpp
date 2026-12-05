@@ -1,4 +1,5 @@
 #include "../dsp/FractionalDial.h"
+#include "../dsp/StereoBalance.h"
 #include "../dsp/CompatibleControlCurve.h"
 #include "Synth1PatchMapper.h"
 #include "../render/RenderPolicy.h"
@@ -237,7 +238,7 @@ namespace synth1x
         target.unisonPitchDial = std::clamp(patch.voice.unisonPitch.value_or(24),0,48);
         target.unisonPan = (patch.voice.spread.value_or (64) - 64.0f) * (1.0f/64.0f);
         const int pan = std::clamp (patch.equalizerPan.pan.value_or (64), 0, 127);
-        target.pan = (pan - 64.0f) / (pan >= 64 ? 63.0f : 64.0f);
+        target.pan = dsp::StereoBalance::panFromDial(pan);
         target.delay.enable = patch.tempoDelay.enabled.value_or (false);
         target.delay.time = unit (patch.tempoDelay.time);
         target.delay.feedback = unit (patch.tempoDelay.feedback);
@@ -344,8 +345,7 @@ namespace synth1x
                 if(target.osc1StackDial>0)target.osc1StackDial=dsp::fractionalDial(controls[76]);
             }
             target.unisonPan=(dial(84)-64.0f)/64.0f;
-            const float pan=dial(90);
-            target.pan=(pan-64.0f)/(pan>=64.0f ? 63.0f : 64.0f);
+            target.pan=dsp::StereoBalance::panFromDial(dial(90));
             target.delay.time=normalized(35);
             target.delay.feedback=normalized(36);
             target.delay.level=normalized(37);
