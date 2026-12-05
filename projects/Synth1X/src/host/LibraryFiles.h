@@ -1,10 +1,17 @@
 #pragma once
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
 namespace synth1x::host
 {
+inline constexpr char libraryWritePrefix[] = ".patch-write-";
+std::string libraryPathUtf8(const std::filesystem::path& path);
+std::string readLibraryFile(const std::filesystem::path& path, std::uintmax_t maximumBytes);
+bool writeLibraryFile(const std::filesystem::path& destination, const std::string& bytes,
+                      bool replace, std::string& error);
+
 enum class LibraryFileKind
 {
     unsupported,
