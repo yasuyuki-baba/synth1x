@@ -30,7 +30,7 @@ namespace synth1x::dsp
             initial = level = std::clamp (initialLevel, 0.0f, 2048.0f);
             counter = boundary = pending = 0;
             active = true;
-            updateResolution();
+            advanceAmplitudeResolution(duration, boundary, step);
         }
 
         void setDuration (int frames) noexcept
@@ -74,7 +74,7 @@ namespace synth1x::dsp
                 horizon=std::max(0,horizon-count);
                 counter += count;
                 frames -= count;
-                if (pending==0 && counter >= boundary) updateResolution();
+                if (pending==0 && counter >= boundary) advanceAmplitudeResolution(duration, boundary, step);
             }
             // The native release completes when its integer target reaches
             // zero. Finish the pending real-valued gain segment before
@@ -88,20 +88,6 @@ namespace synth1x::dsp
         }
 
     private:
-        void updateResolution() noexcept
-        {
-            // Advance from the previous boundary, even when a callback has
-            // overshot it. The DLL reads +0x68 here, not counter at +0x60.
-            if      (boundary >= duration/2)  boundary = duration;
-            else if (boundary >= duration/3)  boundary = duration/2;
-            else if (boundary >= duration/4)  boundary = duration/3;
-            else if (boundary >= duration/10) boundary = duration/4;
-            else if (boundary >= duration/20) boundary = duration/10;
-            else                            boundary = duration/20;
-            // Native amplitude flag at +0x34 overrides the level-based step.
-            step = std::max (1,boundary/2);
-        }
-
         int duration {},counter {},boundary {},step {1},pending {};
         float initial {},level {};
         bool active {};

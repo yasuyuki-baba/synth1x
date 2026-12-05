@@ -151,7 +151,7 @@ namespace synth1x::dsp
                     if (counter >= attack)
                     {
                         phase = Phase::Decay; level = 2048; counter = boundary = 0;
-                        updateResolution();
+                        advanceAmplitudeResolution(decay, boundary, step);
                         if (decay == 0 || level <= sustain) { phase = Phase::Sustain; level = sustain; }
                     }
                 }
@@ -165,7 +165,7 @@ namespace synth1x::dsp
                         })+sustain;
                         segment (gains+offset,count,level);
                         offset += count; counter += count;
-                        if (counter >= boundary) updateResolution();
+                        if (counter >= boundary) advanceAmplitudeResolution(decay, boundary, step);
                     }
                     if (counter >= decay || level <= sustain)
                     {
@@ -183,17 +183,6 @@ namespace synth1x::dsp
         }
 
     private:
-        void updateResolution() noexcept
-        {
-            if      (boundary >= decay/2)  boundary = decay;
-            else if (boundary >= decay/3)  boundary = decay/2;
-            else if (boundary >= decay/4)  boundary = decay/3;
-            else if (boundary >= decay/10) boundary = decay/4;
-            else if (boundary >= decay/20) boundary = decay/10;
-            else                          boundary = decay/20;
-            step = std::max (1,boundary/2);
-        }
-
         void segment (float* output,int count,float target,int horizon = 0) noexcept
         {
             if (count <= 0) return;
