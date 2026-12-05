@@ -68,15 +68,9 @@ namespace synth1x::midi
                     updatePeriod(begin,std::max(1,dsp::ArpeggiatorClock::period(sampleRate,tempo,params.beat)),params.gate);
                 if(tempo!=safeBpm)updatePeriod(begin,nextInterval,params.gate);
             }
-            if(interval>0 && idleGate!=params.gate)updateGate(begin,params.gate);
             beat=params.beat;tempo=safeBpm;
             interval = nextInterval;
-            idleGate=params.gate;
-            arpType=params.type;
-            randomTiming=params.type==4 && params.gate>0;
-            idleTiming= ((params.type>=1 && params.type<=3) || randomTiming) && idleGate>0 && idleGate<=127;
-            if(!idleTiming)for(auto& ch:channels)ch.idleNext=infinity;
-            idleGateFrames=idleTiming ? std::max(1,dsp::ArpeggiatorClock::gateFrames(static_cast<int>(interval),idleGate)) : 0;
+            synchronizeGate(begin, params);
             if (params.enabled != enabled)
             {
                 for (int c = 0; c < 16; ++c)
@@ -179,6 +173,9 @@ namespace synth1x::midi
                     if(nativeOmni && message.getChannel()!=0)message.setChannel(1);
                     inputEvent(message,position);
                     handle (message, time, emit);
+                    // A routed controller can move this step's release point.
+                    if (idleGate != params.gate)
+                        synchronizeGate(time, params);
                     ++it;
                 } while (it != input.cend() && (*it).samplePosition == position);
                 // Same-sample chord notes are collected before the first step.
@@ -243,6 +240,18 @@ namespace synth1x::midi
             }
             interval=next;
             idleGateFrames=std::max(1,dsp::ArpeggiatorClock::gateFrames(interval,gate));
+        }
+        void synchronizeGate(int64_t time, const ArpeggiatorSettings& settings) noexcept
+        {
+            if (idleGate != settings.gate)
+                updateGate(time, settings.gate);
+            idleGate = settings.gate;
+            arpType = settings.type;
+            randomTiming = arpType == 4 && idleGate > 0;
+            idleTiming = ((arpType >= 1 && arpType <= 3) || randomTiming) && idleGate > 0 && idleGate <= 127;
+            if (!idleTiming)
+                for (auto& ch : channels) ch.idleNext = infinity;
+            idleGateFrames = idleTiming ? std::max(1, dsp::ArpeggiatorClock::gateFrames(interval, idleGate)) : 0;
         }
         void updateGate(int64_t begin,int gate) noexcept
         {

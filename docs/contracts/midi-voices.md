@@ -10,6 +10,10 @@ must not enter source getters, mapper caches or saved patch values. Restore the
 mapped render controls at the callback boundary after applying performance offsets.
 The Pan destination applies the resolved dial to the output balance of held and
 subsequent notes, independently of amp velocity sensitivity.
+When the two route offsets for a destination sum to zero, use the exact mapped
+control, including any fractional value. Other destinations retain their offsets.
+A routed ARP Gate edit reschedules the current step at the MIDI event's sample
+offset, including when the new release falls inside the same audio callback.
 The VST3 event input advertises all 16 MIDI channels and maps CC, channel
 pressure and pitch bend on each channel. Process every point in a mapped
 controller queue at its sample offset. For simultaneous points, preserve the
