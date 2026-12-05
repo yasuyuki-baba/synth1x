@@ -565,6 +565,11 @@ void Synth1X::applyLibraryJob(LibraryJob result)
 
 void Synth1X::reloadCatalog(bool queueIfBusy)
 {
+#if defined(WASM_UI_API)
+    // The browser build does not start native file-library workers.
+    (void)queueIfBusy;
+    return;
+#else
     if (libraryJob.valid())
     {
         if(queueIfBusy){catalogReloadPending=true;browserStatus="Refresh queued...";refreshBrowser();}
@@ -581,8 +586,43 @@ void Synth1X::reloadCatalog(bool queueIfBusy)
     libraryOperation=synth1x::editor::LibraryOperation::scan;
     browserStatus.clear();
     refreshBrowser();
+#endif
 }
 void Synth1X::importBank(const std::string &path)
+{
+    importBanks({path});
+}
+
+#if !defined(WASM_UI_API)
+void Synth1X::confirmDroppedBanks(std::vector<std::string> paths)
+{
+    auto* ui = GetUI();
+    if (!ui || paths.empty()) return;
+    if (libraryJob.valid()) {
+        browserStatus = "Please wait for the current library operation.";
+        refreshBrowser();
+        return;
+    }
+    const auto root = catalog.root();
+    const auto utf8 = root.u8string();
+    const auto message = "Copy presets from " + std::to_string(paths.size()) +
+        (paths.size() == 1 ? " dropped item" : " dropped items") + " into:\n" +
+        std::string(utf8.begin(), utf8.end()) + "\n\nOriginal files will not be changed.";
+    const std::weak_ptr<int> lifetime = dialogLifetime;
+    ui->ShowMessageBox(message.c_str(), "Copy presets into Library?", kMB_YESNO,
+        [this, lifetime, root, paths = std::move(paths)](EMsgBoxResult result) {
+            if (lifetime.expired() || result != kYES) return;
+            if (catalog.root() != root) {
+                browserStatus = "The preset folder changed. Drop the items again to confirm the new destination.";
+                refreshBrowser();
+                return;
+            }
+            importBanks(std::move(paths));
+        });
+}
+#endif
+
+void Synth1X::importBanks(std::vector<std::string> paths)
 {
     if (libraryJob.valid())
     {
@@ -596,12 +636,12 @@ void Synth1X::importBank(const std::string &path)
     auto generation = browserGeneration.load();
     libraryJob = std::async(
         std::launch::async,
-        [root, path, prompt, generation]
+        [root, paths = std::move(paths), prompt, generation]
         {
             LibraryJob job{synth1x::host::PatchCatalog(root)};
             job.generation = generation;
             job.catalog.registerFiles(
-                path,
+                paths,
                 [prompt](const auto &destination)
                 {
                     std::unique_lock lock(prompt->mutex);
@@ -623,6 +663,7 @@ void Synth1X::importBank(const std::string &path)
     showPage(synth1x::editor::editorLibraryView);
     refreshBrowser();
 }
+#if !defined(WASM_UI_API)
 void Synth1X::showImportMenu(IControl *caller)
 {
     presetMenu = std::make_unique<IPopupMenu>("Add sounds");
@@ -701,6 +742,7 @@ void Synth1X::showImportMenu(IControl *caller)
         });
     caller->GetUI()->CreatePopupMenu(*caller, *presetMenu, caller->GetRECT());
 }
+#endif
 void Synth1X::promptForFolder()
 {
     auto *graphics = GetUI();

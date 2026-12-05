@@ -176,6 +176,11 @@ std::string PatchCatalog::tagText(const std::vector<std::string>& tags) {
     std::string result;for(const auto& tag:tags){if(!result.empty())result+=", ";result+=tag;}return result;
 }
 
+void analyzeCatalogPatch(CatalogPatch& patch, ProcessorBridge& scratch) {
+    if(scratch.loadPatch(patch.patch.text,patch.error))
+        patch.automaticTags=explainPatchTags(scratch.currentPatchName(),parseContinuousPatch(scratch.savePatch()).values);
+}
+
 bool PatchCatalog::reload(std::string& error) {
     try {
         std::vector<CatalogPatch> next;
@@ -279,8 +284,7 @@ bool PatchCatalog::reload(std::string& error) {
                 patch.automaticTags=found->second.tags;patch.error=found->second.error;++stats.reused;
             }else {
                 ++stats.rebuilt;
-                if(scratch.loadPatch(patch.patch.text,patch.error))
-                    patch.automaticTags=explainPatchTags(scratch.currentPatchName(),parseContinuousPatch(scratch.savePatch()).values);
+                analyzeCatalogPatch(patch,scratch);
             }
             std::ostringstream record;
             record<<std::quoted(patch.id)<<' '<<std::quoted(patch.patch.text)<<' '
@@ -300,11 +304,24 @@ bool PatchCatalog::reload(std::string& error) {
 }
 
 bool PatchCatalog::registerFiles(const std::string& path,const ResolveConflict& resolve,PresetImportResult& result) {
+    return registerFiles(std::vector<std::string>{path},resolve,result);
+}
+
+bool PatchCatalog::registerFiles(const std::vector<std::string>& paths,const ResolveConflict& resolve,PresetImportResult& result) {
     try {
         requireRoot(directory);
         result = {};
         PresetFiles files(directory);
-        const auto registered = files.copySources(fs::path(std::u8string(path.begin(), path.end())), resolve, result);
+        std::unordered_set<fs::path> registered;
+        ConflictChoice batchChoice;
+        const auto resolveBatch = [&](const fs::path& destination) {
+            if (!batchChoice.applyToAll) batchChoice = resolve(destination);
+            return batchChoice;
+        };
+        for (const auto& path : paths) {
+            auto copied = files.copySources(fs::path(std::u8string(path.begin(), path.end())), resolveBatch, result);
+            registered.merge(copied);
+        }
         std::string error;
         result.catalogReady = reload(error);
         if (!result.catalogReady) {

@@ -13,6 +13,18 @@
 
 using namespace iplug;
 
+#if defined(WASM_DSP_API)
+bool Synth1X::OnMessage(int msgTag, int request, int size, const void* data)
+{
+    if(msgTag!=0x53315842)return false;
+    const bool loaded=data && size>0 && processor.tryRestoreState(data,size);
+    if(loaded){syncParametersFromProcessor();syncQualityLatency();}
+    const auto reply=std::to_string(request)+(loaded ? ":ok" : ":error");
+    SendArbitraryMsgFromDelegate(msgTag,static_cast<int>(reply.size()),reply.data());
+    return true;
+}
+#endif
+
 Synth1X::Synth1X(const InstanceInfo& info)
     : iplug::Plugin(info, MakeConfig(synth1x::host::ProcessorBridge::parameterCount+1, 1))
 {
@@ -31,6 +43,7 @@ Synth1X::Synth1X(const InstanceInfo& info)
         if (!editorScaleInitialized)
         {
             editorScaleInitialized = true;
+#if !defined(WASM_UI_API)
             try
             {
                 using synth1x::host::PresetFiles;
@@ -47,6 +60,7 @@ Synth1X::Synth1X(const InstanceInfo& info)
             {
                 // A host can run without access to a user settings directory.
             }
+#endif
         }
         return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
                             editorScale);
@@ -63,6 +77,7 @@ void Synth1X::syncParametersFromProcessor()
     GetParam(qualityParameter)->Set(choice);
 }
 
+#if !defined(WASM_UI_API)
 void Synth1X::OnReset()
 {
     if (GetSampleRate() > 0 && GetBlockSize() > 0)
@@ -79,10 +94,13 @@ void Synth1X::OnActivate(bool active)
     if (!active) { processor.release(); prepared = false; }
     else if (!prepared) OnReset();
 }
+#endif
 void Synth1X::syncQualityLatency()
 {
+#if !defined(WASM_UI_API)
     const int next=processor.latencySamples();
     if(next!=GetLatency())SetLatency(next);
+#endif
 }
 void Synth1X::OnParamChange(int index)
 {
@@ -110,6 +128,7 @@ void Synth1X::OnParamReset(EParamSource source)
     // already synchronizes DSP and parameters transactionally below.
     for (int index=0; index<synth1x::host::ProcessorBridge::parameterCount; ++index) OnParamChangeUI(index, source);
 }
+#if !defined(WASM_UI_API)
 void Synth1X::ProcessMidiMsg(const IMidiMsg& message)
 {
     if (message.StatusMsg() == IMidiMsg::kProgramChange)
@@ -124,9 +143,13 @@ void Synth1X::ProcessBlock(sample**, sample** outputs, int frames)
 {
     processor.process(outputs ? outputs[0] : nullptr, outputs ? outputs[1] : nullptr, frames, GetTempo());
 }
+#endif
 
 bool Synth1X::loadCatalogPatch(const synth1x::host::CatalogPatch& item)
 {
+#if defined(WASM_UI_API)
+    return selectWebPatch(item);
+#else
     if (!item.error.empty()) {
         browserStatus = item.error;
         return false;
@@ -144,6 +167,7 @@ bool Synth1X::loadCatalogPatch(const synth1x::host::CatalogPatch& item)
     browser.capture(processor);
     notifyHostOfPatch();
     return true;
+#endif
 }
 
 void Synth1X::pollMidiProgram()
