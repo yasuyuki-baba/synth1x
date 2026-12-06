@@ -112,18 +112,11 @@ namespace synth1x::dsp {
             const float* stackTable=reads.stack;
             if(stackTable)
             {
-                const bool pulse=params.osc1Wave==1;
-                if(pulse)
-                {
-                    const auto width=first.widthCoordinate();
-                    renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
-                        return readStackPulse(stackTable,WaveTableRead::index(phase),width);
-                    });
-                }
-                else renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
-                    return stackTable[WaveTableRead::index(phase)];
+                const auto width=first.widthCoordinate();
+                renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
+                    return OscillatorStack::read(stackTable,phase,width);
                 });
-                const float gain=pulse ? 0.15f : 0.3f;
+                const float gain=params.osc1Wave==1 ? 0.15f : 0.3f;
                 mixFixedSpan(output,count,reads.second,mix,scale,[&](int i,uint32_t) {return output[i]*gain;});
             }
             else mixFixedSpan(output,count,reads.second,mix,scale,[&](int,uint32_t phase) {return first.at(phase);});
@@ -214,14 +207,6 @@ namespace synth1x::dsp {
             }
         }
 
-        template<unsigned extraBits=0>
-        static float readStackPulse(const float* table,uint32_t index,PulseWidthRead::Coordinate width)
-        {
-            return width.fromSaw<false>(table[index],[&](uint32_t offset) {
-                return table[(index+(offset<<extraBits))&WaveTableRead::indexMask<extraBits>];
-            });
-        }
-
         template<class Read> void renderStackLanes(float* output,int count,uint32_t main,
                                                   std::array<uint32_t,8>& phases,Read read,bool mainFirst=false) const
         {
@@ -295,7 +280,7 @@ namespace synth1x::dsp {
             {
                 const int n=std::min(count-pos,static_cast<int>(sub.size()));
                 renderStackLanes(sub.data(),n,main,phases,[&](uint32_t phase) {
-                    return table[WaveTableRead::index(SubOscillatorStack::readPhase(phase,down))];
+                    return OscillatorStack::read(table,SubOscillatorStack::readPhase(phase,down));
                 },down);
                 for(int i=0;i<n;++i)output[pos+i]+=((sub[i]*0.3f)*vol1*input.subGain)*scale;
                 main+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(n);
@@ -419,20 +404,14 @@ namespace synth1x::dsp {
                     const auto read=[&](uint32_t phase) {
                         if constexpr(oversampled)
                             if(step && fineStack)
-                            {
-                                const auto index=WaveTableRead::nearestIndex<WaveTableBank::fineBits>(phase);
-                                if(params.osc1Wave==1)
-                                    return readStackPulse<WaveTableBank::fineBits>(fineStack,index,firstRead.widthCoordinate());
-                                return fineStack[index];
-                            }
-                        if(params.osc1Wave==1)return readStackPulse(stackTable,WaveTableRead::index(phase),firstRead.widthCoordinate());
-                        return stackTable[WaveTableRead::index(phase)];
+                                return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,firstRead.widthCoordinate());
+                        return OscillatorStack::read(stackTable,phase,firstRead.widthCoordinate());
                     };
                     const auto readSub=[&](uint32_t phase) {
                         phase=SubOscillatorStack::readPhase(phase,down);
                         if constexpr(oversampled)
-                            if(step && fineSub)return fineSub[WaveTableRead::nearestIndex<WaveTableBank::fineBits>(phase)];
-                        return subTable[WaveTableRead::index(phase)];
+                            if(step && fineSub)return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,phase);
+                        return OscillatorStack::read(subTable,phase);
                     };
                     const uint32_t lane0=stackPhases[0]+offset(laneAdvance[0]);
                     s1=read(lane0)+read(firstPhase);
