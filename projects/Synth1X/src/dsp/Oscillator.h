@@ -76,23 +76,17 @@ namespace synth1x::dsp {
             float fineAt(const float* fine,uint32_t phase) const noexcept {
                 if(!fine)return at(phase);
                 return sampleWave(phase,[&](uint32_t p) {
-                    constexpr unsigned shift=16-WaveTableBank::fineBits;
-                    constexpr unsigned mask=2048*WaveTableBank::fineDensity-1;
-                    const auto i=(p>>shift)&mask;
-                    const float fraction=float(p&((1u<<shift)-1)) / (1u<<shift);
-                    return fine[i]+(fine[(i+1)&mask]-fine[i])*fraction;
+                    return WaveTableRead::linear<WaveTableRead::FractionScale::beforeMultiply,
+                        WaveTableBank::fineBits>(fine,p);
                 });
             }
 
             template<class Read> float sampleWave(uint32_t phase,Read read) const noexcept {
                 const float origin=read(phase);
                 if(!pulseOffset)return origin;
-                const float first=.5f*(origin-read(phase+pulseOffset));
-                // An integral pulse width selects the first endpoint. Keep the
-                // original zero calculation to preserve its floating-point sign.
-                if(pulseFraction==0.0f && first!=0.0f)return first;
-                const float second=.5f*(origin-read(phase+pulseOffset+WaveTableRead::phaseStep));
-                return first+(second-first)*pulseFraction;
+                return widthCoordinate().fromSaw<true>(origin,[&](uint32_t offset) {
+                    return read(phase+offset*WaveTableRead::phaseStep);
+                });
             }
         };
 
