@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include "OverdriveKernel.h"
+#include "OversamplingSettings.h"
 #include "EffectSettings.h"
 #include "ControlTables.h"
 #include "FractionalDial.h"
@@ -72,6 +73,51 @@ namespace synth1x::dsp
             return false;
         }
         std::array<float,7> snapshot() const noexcept{return {mix,static_cast<float>(downsample),static_cast<float>(bits),cosine,sine,step,static_cast<float>(counter)};}
+
+        bool canOversampleRing() const noexcept
+        {
+            return mix>0 && frequency<sampleRate*.5f && step>-1.99f && step<1.99f;
+        }
+
+        std::array<float,2> ringPhase() const noexcept { return {cosine,sine}; }
+        void restoreRingPhase(const std::array<float,2>& phase) noexcept
+        { cosine=phase[0];sine=phase[1]; }
+
+        void prepareOversampledRing(int count) noexcept
+        {
+            if(ringReadFactor!=count || ringReadStep!=step)
+            {
+                ringReadFactor=count;
+                ringReadStep=step;
+                const double halfStep=static_cast<double>(step)*.5;
+                const double angle=2.*std::asin(halfStep);
+                const double invQuadrature=1./std::sqrt(1.-halfStep*halfStep);
+                for(int i=0;i<count;++i)
+                {
+                    // Match the host-rate modulator after the decimator's group delay.
+                    const double phase=angle*(OversamplingSettings::decimationLatency(count)+i/static_cast<double>(count));
+                    const double sin=std::sin(phase)*invQuadrature;
+                    ringReadCosine[i]=static_cast<float>(std::cos(phase)+halfStep*sin);
+                    ringReadSine[i]=static_cast<float>(-sin);
+                }
+            }
+        }
+
+        void processOversampledRing(float* left,float* right,int count) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            cosine-=step*sine;
+            sine+=cosine*step;
+            const float dry=1.0f-mix;
+            for(int i=0;i<count;++i)
+            {
+                const float gain=mix*(cosine*ringReadCosine[i]+sine*ringReadSine[i])+dry;
+                left[i]*=gain;
+                right[i]*=gain;
+            }
+        }
     private:
         void processDecimator(float* left,float* right,int count,float dry) noexcept
         {
@@ -222,6 +268,9 @@ namespace synth1x::dsp
         float sampleRate=44100;
         float downsample=0;int bits=0;uint64_t counter=0;
         float mix=0,frequency=1000,cosine=0,sine=1,step=0;
+        int ringReadFactor=0;
+        float ringReadStep=0;
+        std::array<float,16> ringReadCosine{},ringReadSine{};
         float threshold=1,makeup=1,level=1,milliseconds=1,coefficient=0;
         std::array<float,2> envelope{};
         std::array<float,2> held{};std::array<float,3> previous{-1,-1,-1};

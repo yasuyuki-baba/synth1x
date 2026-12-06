@@ -47,12 +47,17 @@ namespace synth1x::dsp
         const bool nativeGainSilence=settings.nativeGainSilence;
         nativeMultiEffect.setDials(settings.nativeMultiEffectDials[0],settings.nativeMultiEffectDials[1],settings.nativeMultiEffectDials[2]);
         const bool highRateDrive=audioOversampler.getFactor()>1 && isDistortion(settings.nativeMultiEffectType);
+        const bool highRateRing=audioOversampler.getFactor()>1 && settings.nativeMultiEffectType==MultiEffectType::RingModulator
+            && nativeMultiEffect.canOversampleRing();
+        if(highRateRing)nativeMultiEffect.prepareOversampledRing(audioOversampler.getFactor());
         if(audioOversampler.getFactor()>1)
         {
+            const auto startingRingPhase=highRateRing && inputSilent ? nativeMultiEffect.ringPhase() : std::array<float,2>{};
             auto* left=buffer.getWritePointer(0,outputStart);
             auto* right=buffer.getNumChannels()>1 ? buffer.getWritePointer(1,outputStart) : nullptr;
             bool nonzero=false;
-            for(int i=0;i<outputFrames;++i)
+            const bool skipRing=highRateRing && inputSilent && audioOversampler.linearTailDrained();
+            for(int i=0;i<outputFrames && !skipRing;++i)
             {
                 const float inputRight=right ? right[i] : left[i];
                 const auto output=highRateDrive
@@ -61,15 +66,19 @@ namespace synth1x::dsp
                         nativeMultiEffect.process(settings.nativeMultiEffectType,l,r,count,false);
                         for(int k=0;k<count;++k){l[k]*=OutputGain::defaultTarget;r[k]*=OutputGain::defaultTarget;}
                     })
-                    : audioOversampler.processLinear(left[i],inputRight);
+                    : highRateRing ? audioOversampler.processWithoutKernelTail(left[i],inputRight,[&](float* l,float* r,int count) {
+                        nativeMultiEffect.processOversampledRing(l,r,count);
+                    }) : audioOversampler.processLinear(left[i],inputRight);
                 left[i]=output[0];if(right)right[i]=output[1];
                 nonzero=nonzero || output[0]!=0 || output[1]!=0;
             }
+            // Render pending FIR tails before deciding if a quiet block advances Ring.
+            if(highRateRing && inputSilent && !nonzero)nativeMultiEffect.restoreRingPhase(startingRingPhase);
             inputSilent=!nonzero;
             pauseEffectClock=false;
             graphSilent=false; // Prepared FIR/drive tails must drain during idle input.
         }
-        if(!highRateDrive && settings.nativeMultiEffectType!=MultiEffectType::Off)
+        if(!highRateDrive && !highRateRing && settings.nativeMultiEffectType!=MultiEffectType::Off)
         {
             // Nonlinear effects consume the native VCA level. The existing
             // voice trim represents the master stage after these devices.
