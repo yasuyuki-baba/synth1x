@@ -3,13 +3,13 @@
 #if defined(SYNTH1X_HOST_PROFILING)
 #include "HostCallbackProfile.h"
 #endif
-#include "dsp/OscillatorTables.h"
 #include "dsp/StackTableData.h"
 #include "dsp/OscillatorTuning.h"
 #include "SynthEngine.h"
 #include "patch/Synth1ControlPromotion.h"
 #include "render/OutputConfiguration.h"
 #include "render/SharedModulationConfiguration.h"
+#include <array>
 #include <cmath>
 
 namespace synth1x
@@ -144,37 +144,66 @@ namespace synth1x
         if(audioFactor>1)setOversamplingFactor(audioFactor);
     }
 
+    namespace
+    {
+        constexpr auto nativeLength = dsp::oscillatorSine.size();
+        constexpr auto nativeBandSamples = nativeLength * dsp::oscillatorBorders.size();
+        static_assert(nativeLength * WaveTableBank::fineDensity == dsp::StackTableData::length);
+
+        struct NativeWaveTables
+        {
+            std::array<float,nativeBandSamples> saw, square, triangle;
+            std::array<float,nativeLength> sine;
+
+            NativeWaveTables()
+            {
+                copyNativeSamples(saw,dsp::StackTableData::saw);
+                copyNativeSamples(square,dsp::StackTableData::square);
+                copyNativeSamples(triangle,dsp::StackTableData::triangle);
+                copyNativeSamples(sine,dsp::StackTableData::sine);
+            }
+
+        private:
+            template<std::size_t size>
+            static void copyNativeSamples(std::array<float,size>& native,const float* fine) noexcept
+            {
+                for (std::size_t i = 0; i < native.size(); ++i)
+                    native[i] = fine[i * WaveTableBank::fineDensity];
+            }
+        };
+    }
+
     void SynthEngine::initWaveTables (float sampleRateForTables)
     {
+        // prepareToPlay initializes the shared cycles before rendering.
+        static const NativeWaveTables native;
         const float nyquist = sampleRateForTables * 0.5f;
+        waveTableBank->setAliasBorderHz(nyquist);
 
-        waveTableBank->setAliasBorderHz ((float) nyquist);
-        
-        constexpr int N = 2048;
-        constexpr int halfN = N / 2;
+        ShapeTables banded;
+        for (const auto border : dsp::oscillatorBorders)
+            banded.infos.push_back({banded.infos.size() * nativeLength,nativeLength,border});
 
-        const std::vector<float> sinTable(dsp::oscillatorSine.begin(),dsp::oscillatorSine.end());
+        banded.sharedSampleCount = nativeBandSamples;
+        banded.fineSamples = dsp::StackTableData::saw;
+        banded.sharedSamples = native.saw.data();
+        waveTableBank->setShapeTables(0,banded);
+        waveTableBank->setShapeTables(5,banded);
 
-        auto nativeSaw = dsp::buildNativeSaw (sinTable);
-        auto square = nativeSaw;
-        for (const auto& info : square.infos)
-            for (int n = 0; n < N; ++n)
-                square.data[info.offset+n] = .5f * (static_cast<float>(nativeSaw.data[info.offset+n])
-                    - static_cast<float>(nativeSaw.data[info.offset+((n+halfN)&(N-1))]));
-        static_assert(N * WaveTableBank::fineDensity == dsp::StackTableData::length);
-        square.fineSamples = dsp::StackTableData::square;
-        nativeSaw.fineSamples = dsp::StackTableData::saw;
-        waveTableBank->setShapeTables (1,std::move (square));
-        waveTableBank->setShapeTables (5,nativeSaw);
-        waveTableBank->setShapeTables (0,std::move(nativeSaw));
-        auto triangle = dsp::buildNativeTriangle(sinTable);
-        triangle.fineSamples = dsp::StackTableData::triangle;
-        waveTableBank->setShapeTables (2,std::move(triangle));
-        synth1x::ShapeTables sineShape;
-        sineShape.fineSamples = dsp::StackTableData::sine;
-        sineShape.data.assign(sinTable.begin(),sinTable.end());
-        sineShape.infos.push_back ({ 0u, (std::size_t) N, (float) nyquist });
-        waveTableBank->setShapeTables (3,std::move (sineShape));
+        banded.fineSamples = dsp::StackTableData::square;
+        banded.sharedSamples = native.square.data();
+        waveTableBank->setShapeTables(1,banded);
+
+        banded.fineSamples = dsp::StackTableData::triangle;
+        banded.sharedSamples = native.triangle.data();
+        waveTableBank->setShapeTables(2,std::move(banded));
+
+        ShapeTables sine;
+        sine.infos.push_back({0,nativeLength,nyquist});
+        sine.fineSamples = dsp::StackTableData::sine;
+        sine.sharedSamples = native.sine.data();
+        sine.sharedSampleCount = nativeLength;
+        waveTableBank->setShapeTables(3,std::move(sine));
     }
 
     void SynthEngine::releaseResources()
