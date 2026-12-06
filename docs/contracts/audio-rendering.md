@@ -22,6 +22,12 @@ scale the FM depth by the factor, or reset FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
 The retained discrete FM feedback can already contain aliased components.
 
+OSC1 Stack and its sub use the native 2,048-point cycles at host sample
+boundaries. At intermediate phases they read the nearest point in a 16,384-point
+cycle generated directly from the same band-limited harmonics at build time.
+Instances of the same loaded module share the read-only cycles. Pulse uses the
+same saw data as the saw oscillator.
+
 Run the complete per-core filter, limiter and saturation at the internal rate.
 Apply base-rate VCA and pan values to fine samples, sum them, then decimate
 globally so tails outlive logical voice retirement. Keep the fixed 22 kHz base

@@ -378,6 +378,14 @@ namespace synth1x::dsp {
             const bool down=input.subOctave<0;
             const float* stackTable=reads.stack;
             const float* subTable=reads.sub;
+            const float* fineStack=nullptr;
+            const float* fineSub=nullptr;
+            if constexpr(oversampled)
+                if(stackTable)
+                {
+                    fineStack=input.bank->fineTableFor(params.osc1Wave==1 ? 5 : params.osc1Wave,stackTable);
+                    fineSub=input.bank->fineTableFor(input.subShape,subTable);
+                }
             // FM, sync and noise advance once. Fine reads share the resolved
             // tables and follow the signed advance up to the next host boundary.
             std::array<int64_t,8> laneAdvance;
@@ -432,12 +440,31 @@ namespace synth1x::dsp {
                 float sub=0.0f;
                 if(stackTable)
                 {
+                    constexpr unsigned density=WaveTableBank::fineDensity;
+                    constexpr unsigned fineMask=2048*density-1;
+                    const auto fineIndex=[](uint32_t phase) {
+                        constexpr unsigned shift=16-WaveTableBank::fineBits;
+                        return ((phase+(1u<<(shift-1)))>>shift)&fineMask;
+                    };
                     const auto read=[&](uint32_t phase) {
+                        if constexpr(oversampled)
+                            if(step && fineStack)
+                            {
+                                const auto index=fineIndex(phase);
+                                if(params.osc1Wave==1)
+                                    return firstRead.widthCoordinate().at([&](uint32_t offset) {
+                                        return fineStack[index]-fineStack[(index+offset*density)&fineMask];
+                                    });
+                                return fineStack[index];
+                            }
                         if(params.osc1Wave==1)return readStackPulse(stackTable,phase,firstRead.widthCoordinate());
                         return stackTable[WaveTableRead::index(phase)];
                     };
                     const auto readSub=[&](uint32_t phase) {
-                        return subTable[WaveTableRead::index(SubOscillatorStack::readPhase(phase,down))];
+                        phase=SubOscillatorStack::readPhase(phase,down);
+                        if constexpr(oversampled)
+                            if(step && fineSub)return fineSub[fineIndex(phase)];
+                        return subTable[WaveTableRead::index(phase)];
                     };
                     const uint32_t lane0=stackPhases[0]+offset(laneAdvance[0]);
                     s1=read(lane0)+read(firstPhase);
