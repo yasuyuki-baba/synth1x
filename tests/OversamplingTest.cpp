@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "dsp/AudioOversampler.h"
+#include "dsp/OutputPipeline.h"
 #include "host/ProcessorBridge.h"
 #include "SynthEngine.h"
 #include "support/StateDocument.h"
@@ -144,6 +145,101 @@ TEST(Oversampling, CubicShapingSuppressesFoldedThirdHarmonicAtEveryHigherFactor)
         const double magnitude=std::hypot(re,im);
         if(factor==1){reference=magnitude;ASSERT_GT(reference,100);}
         else EXPECT_LT(magnitude,reference*.02);
+    }
+}
+
+TEST(Oversampling, OutputRingSuppressesTheFoldedUpperSideband)
+{
+    constexpr int rate=48000, block=256;
+    constexpr double pi=3.14159265358979323846;
+    // At full wet and the maximum 8 kHz setting, the 19 kHz carrier gives
+    // an 11 kHz lower sideband and a 27 kHz upper sideband folding to 21 kHz.
+    for(int factor:{1,2,4,8,16})
+    {
+        SCOPED_TRACE(factor);
+        auto pipeline=std::make_unique<synth1x::dsp::OutputPipeline>();
+        pipeline->setOversamplingFactor(factor);
+        pipeline->prepareGain(rate,false);
+        pipeline->prepareProcessors(rate,false);
+        pipeline->prepareEffects({rate,block,2},false,false);
+        synth1x::dsp::OutputPipelineSettings settings;
+        settings.nativeMultiEffectType=synth1x::MultiEffectType::RingModulator;
+        settings.nativeMultiEffectDials={127,0,127};
+        synth1x::dsp::OutputProcessContext context;
+        context.sampleRate=rate;
+        synth1x::audio::AudioBuffer<float> audio(2,block);
+        std::array<double,2> real{},imag{};
+        constexpr std::array<int,2> bins{11000,21000};
+        for(int start=0;start<rate+4096;start+=block)
+        {
+            for(int i=0;i<block;++i)
+            {
+                const float sample=static_cast<float>(.25*std::sin(2*pi*19000*(start+i)/rate));
+                audio.setSample(0,i,sample);
+                audio.setSample(1,i,sample*.75f);
+            }
+            pipeline->process(audio,0,block,settings,context,{});
+            for(int i=0;i<block && start+i<rate+4096;++i)
+            {
+                if(start+i<4096)continue;
+                for(size_t j=0;j<bins.size();++j)
+                {
+                    const double phase=2*pi*bins[j]*(start+i)/rate;
+                    real[j]+=audio.getSample(0,i)*std::cos(phase);
+                    imag[j]+=audio.getSample(0,i)*std::sin(phase);
+                }
+            }
+        }
+        const double lower=std::hypot(real[0],imag[0]),folded=std::hypot(real[1],imag[1]);
+        ASSERT_GT(lower,100);
+        if(factor==1)EXPECT_GT(folded/lower,.2);
+        else EXPECT_LT(folded/lower,.02);
+    }
+}
+
+TEST(Oversampling, OutputRingDrainsItsFirBeforePausingTheClock)
+{
+    constexpr int rate=48000, factor=4, block=256;
+    using namespace synth1x::dsp;
+    auto pipeline=std::make_unique<OutputPipeline>();
+    pipeline->setOversamplingFactor(factor);
+    pipeline->prepareGain(rate,false);
+    pipeline->prepareProcessors(rate,false);
+    pipeline->prepareEffects({rate,block,2},false,false);
+    OutputPipelineSettings settings;
+    settings.nativeMultiEffectType=synth1x::MultiEffectType::RingModulator;
+    settings.nativeMultiEffectDials={75,0,25};
+    OutputProcessContext context;
+    context.sampleRate=rate;
+    synth1x::audio::AudioBuffer<float> audio(2,block);
+    audio.clear();
+    context.inputSilent=true;
+    pipeline->process(audio,0,block,settings,context,{});
+    const auto initial=pipeline->multiEffectState();
+    context.inputSilent=false;
+    // Place the impulse close enough to the boundary for the next block to
+    // contain the delayed peak, even though its input is silent.
+    constexpr int position=block-20;
+    audio.setSample(0,position,.25f);
+    audio.setSample(1,position,.25f);
+    pipeline->process(audio,0,block,settings,context,{});
+    EXPECT_NE(pipeline->multiEffectState(),initial);
+    context.inputSilent=true;
+    audio.clear();
+    pipeline->process(audio,0,block,settings,context,{});
+    const auto* first=audio.getReadPointer(0);
+    const auto peak=std::max_element(first,first+block,[](float a,float b){return std::abs(a)<std::abs(b);});
+    EXPECT_EQ(std::distance(first,peak),position+2*OversamplingSettings::decimationLatency(factor)-block);
+    const float impulsePeak=std::abs(*peak);
+    EXPECT_GT(impulsePeak,.01f);
+    const auto drained=pipeline->multiEffectState();
+    for(int i=0;i<3;++i)
+    {
+        audio.clear();
+        pipeline->process(audio,0,block,settings,context,{});
+        EXPECT_EQ(pipeline->multiEffectState(),drained);
+        // Downstream tone/EQ can still emit a small tail after Ring has stopped.
+        EXPECT_LT(audio.getMagnitude(0,block),impulsePeak*1e-4f);
     }
 }
 

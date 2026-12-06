@@ -254,14 +254,21 @@ public:
     {
         // Each linear-phase FIR has a finite span of twice its group delay.
         // Drain both FIR chains before skipping all-zero input frames.
-        const int drainFrames=4*OversamplingSettings::decimationLatency(factor)+1;
         if(left==0.0f && right==0.0f)
         {
-            if(silentLinearFrames==drainFrames)return {};
+            if(linearTailDrained())return {};
             ++silentLinearFrames;
         }
         else silentLinearFrames=0;
         return processFrame(left,right,LinearKernel{});
+    }
+
+    bool linearTailDrained() const noexcept { return silentLinearFrames==finiteTailFrames(); }
+
+    template<class Kernel> std::array<float,2> processWithoutKernelTail(float left,float right,Kernel&& kernel) noexcept
+    {
+        trackFiniteTail(left,right);
+        return processFrame(left,right,kernel);
     }
 
     template<class Kernel> std::array<float,2> process(float left,float right,Kernel&& kernel) noexcept
@@ -271,6 +278,13 @@ public:
     }
 
 private:
+    int finiteTailFrames() const noexcept { return 4*OversamplingSettings::decimationLatency(factor)+1; }
+    void trackFiniteTail(float left,float right) noexcept
+    {
+        if(left!=0.0f || right!=0.0f)silentLinearFrames=0;
+        else if(!linearTailDrained())++silentLinearFrames;
+    }
+
     struct LinearKernel { void operator()(float*,float*,int) const noexcept {} };
     void resetUpsamplers() noexcept
     {

@@ -26,11 +26,15 @@ frequency ceiling. Shared noise/RNG and MIDI, ARP, LFO, portamento and all
 FM/cutoff/envelope receivers retain the host cadence. Hold resolved controls
 across each internal audio frame group.
 
-The output drive uses interpolation/decimation at the selected factor. Run
-its overdrive kernels and tone filters at that rate. Other output processing,
-including intentional decimation, Ring, compressor, EQ, pan, Delay and Chorus,
-keeps its host-rate cadence. Keep a consistent interpolation/decimation stage
-before those effects even when drive is off, so latency is independent of patch.
+Output drive uses interpolation/decimation at the selected factor. Run its
+overdrive kernels and tone filters at that rate. At higher factors, the output
+Ring Modulator multiplies the fine samples before decimation, while its
+oscillator state advances at the host rate. Compensate the gain phase for the
+decimator delay and drain FIR tails before pausing the Ring clock on silence.
+Dry Ring and settings near or above host Nyquist use the host-rate path.
+Intentional decimation, compressor, EQ, pan, Delay and Chorus keep their
+host-rate cadence. Keep the interpolation/decimation stage in the output path
+for consistent latency across patches.
 
 Use prepared 65-tap linear-phase half-band stages and phase-zero decimation.
 Voice decimation plus the output interpolation/decimation pair produces fixed
