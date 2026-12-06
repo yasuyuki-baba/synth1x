@@ -358,11 +358,12 @@ namespace synth1x::dsp {
             const float* fineStack=nullptr;
             const float* fineSub=nullptr;
             if constexpr(oversampled)
+            {
                 if(stackTable)
-                {
                     fineStack=input.bank->fineTableFor(params.osc1Wave==1 ? 5 : params.osc1Wave,stackTable);
+                if(subTable)
                     fineSub=input.bank->fineTableFor(input.subShape,subTable);
-                }
+            }
             // FM, sync and noise advance once. Fine reads share the resolved
             // tables and follow the signed advance up to the next host boundary.
             std::array<int64_t,8> laneAdvance;
@@ -435,7 +436,10 @@ namespace synth1x::dsp {
                 else if(subTable)
                 {
                     const auto phase=SubOscillator::readPhase(subPhase,down);
-                    const float value=WaveTableRead::linear<WaveTableRead::FractionScale::afterMultiply>(subTable,phase);
+                    constexpr auto scaleOrder=WaveTableRead::FractionScale::afterMultiply;
+                    const float value=oversampled && step && fineSub
+                        ? WaveTableRead::linear<scaleOrder,WaveTableBank::fineBits>(fineSub,phase)
+                        : WaveTableRead::linear<scaleOrder>(subTable,phase);
                     combined+=(value*(vol1*scale))*input.subGain;
                 }
                 output[step]=combined;
