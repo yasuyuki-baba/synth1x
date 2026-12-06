@@ -9,7 +9,6 @@
 #include "patch/Synth1ControlPromotion.h"
 #include "render/OutputConfiguration.h"
 #include "render/SharedModulationConfiguration.h"
-#include <array>
 #include <cmath>
 
 namespace synth1x
@@ -144,65 +143,37 @@ namespace synth1x
         if(audioFactor>1)setOversamplingFactor(audioFactor);
     }
 
-    namespace
-    {
-        constexpr auto nativeLength = dsp::oscillatorSine.size();
-        constexpr auto nativeBandSamples = nativeLength * dsp::oscillatorBorders.size();
-        static_assert(nativeLength * WaveTableBank::fineDensity == dsp::StackTableData::length);
-
-        struct NativeWaveTables
-        {
-            std::array<float,nativeBandSamples> saw, square, triangle;
-            std::array<float,nativeLength> sine;
-
-            NativeWaveTables()
-            {
-                copyNativeSamples(saw,dsp::StackTableData::saw);
-                copyNativeSamples(square,dsp::StackTableData::square);
-                copyNativeSamples(triangle,dsp::StackTableData::triangle);
-                copyNativeSamples(sine,dsp::StackTableData::sine);
-            }
-
-        private:
-            template<std::size_t size>
-            static void copyNativeSamples(std::array<float,size>& native,const float* fine) noexcept
-            {
-                for (std::size_t i = 0; i < native.size(); ++i)
-                    native[i] = fine[i * WaveTableBank::fineDensity];
-            }
-        };
-    }
-
     void SynthEngine::initWaveTables (float sampleRateForTables)
     {
-        // prepareToPlay initializes the shared cycles before rendering.
-        static const NativeWaveTables native;
+        namespace tables = dsp::StackTableData;
+        static_assert(WaveTableBank::fineBits == tables::extraPhaseBits);
+
         const float nyquist = sampleRateForTables * 0.5f;
         waveTableBank->setAliasBorderHz(nyquist);
 
         ShapeTables banded;
         for (const auto border : dsp::oscillatorBorders)
-            banded.infos.push_back({banded.infos.size() * nativeLength,nativeLength,border});
+            banded.infos.push_back({banded.infos.size() * tables::nativeLength,tables::nativeLength,border});
 
-        banded.sharedSampleCount = nativeBandSamples;
-        banded.fineSamples = dsp::StackTableData::saw;
-        banded.sharedSamples = native.saw.data();
+        banded.sharedSampleCount = tables::nativeBandSamples;
+        banded.fineSamples = tables::saw;
+        banded.sharedSamples = tables::nativeSaw;
         waveTableBank->setShapeTables(0,banded);
         waveTableBank->setShapeTables(5,banded);
 
-        banded.fineSamples = dsp::StackTableData::square;
-        banded.sharedSamples = native.square.data();
+        banded.fineSamples = tables::square;
+        banded.sharedSamples = tables::nativeSquare;
         waveTableBank->setShapeTables(1,banded);
 
-        banded.fineSamples = dsp::StackTableData::triangle;
-        banded.sharedSamples = native.triangle.data();
+        banded.fineSamples = tables::triangle;
+        banded.sharedSamples = tables::nativeTriangle;
         waveTableBank->setShapeTables(2,std::move(banded));
 
         ShapeTables sine;
-        sine.infos.push_back({0,nativeLength,nyquist});
-        sine.fineSamples = dsp::StackTableData::sine;
-        sine.sharedSamples = native.sine.data();
-        sine.sharedSampleCount = nativeLength;
+        sine.infos.push_back({0,tables::nativeLength,nyquist});
+        sine.fineSamples = tables::sine;
+        sine.sharedSamples = tables::nativeSine;
+        sine.sharedSampleCount = tables::nativeLength;
         waveTableBank->setShapeTables(3,std::move(sine));
     }
 

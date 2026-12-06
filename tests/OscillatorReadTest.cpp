@@ -30,18 +30,25 @@ TEST(OscillatorRead, DirectTablesPreserveTheNativeCycleInEveryFrequencyBand)
 {
     using namespace synth1x::dsp;
     const std::vector<float> native(oscillatorSine.begin(),oscillatorSine.end());
-    constexpr auto density=StackTableData::length/2048;
+    constexpr auto density=StackTableData::length/StackTableData::nativeLength;
+    const auto bits = [](float value) { return std::bit_cast<uint32_t>(value); };
     const auto saw=buildNativeSaw(native);
     const auto triangle=buildNativeTriangle(native);
     ASSERT_EQ(saw.data.size()*density,StackTableData::bandSamples);
     for(size_t i=0;i<native.size();++i)
+    {
         ASSERT_EQ(native[i],StackTableData::sine[i*density]);
+        ASSERT_EQ(bits(StackTableData::nativeSine[i]),bits(StackTableData::sine[i*density]));
+    }
     for(const auto& band:saw.infos)
         for(size_t i=0;i<band.length;++i)
         {
             const auto index=band.offset+i;
             ASSERT_EQ(saw.data[index],StackTableData::saw[index*density]);
             ASSERT_EQ(triangle.data[index],StackTableData::triangle[index*density]);
+            ASSERT_EQ(bits(StackTableData::nativeSaw[index]),bits(StackTableData::saw[index*density]));
+            ASSERT_EQ(bits(StackTableData::nativeTriangle[index]),bits(StackTableData::triangle[index*density]));
+            ASSERT_EQ(bits(StackTableData::nativeSquare[index]),bits(StackTableData::square[index*density]));
             const auto opposite=band.offset+((i+band.length/2)&(band.length-1));
             ASSERT_EQ(.5f*(saw.data[index]-saw.data[opposite]),StackTableData::square[index*density]);
         }
