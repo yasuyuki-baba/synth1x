@@ -353,14 +353,20 @@ namespace synth1x::dsp {
             const uint32_t firstStart=osc1.getPhaseFixed27();
             const auto& secondRead=reads.second;
             const bool ringUsesFmGain=input.ring && (input.fmDepth!=0 || input.fmTargetActive);
-            const auto readSecond=[&](uint32_t phase) {
-                float value=secondRead.at(phase);
+            const float* fineFirst=nullptr;
+            const float* fineSecond=nullptr;
+            if constexpr(oversampled)
+            {
+                if(!reads.stack)fineFirst=reads.first.fineTable(input.bank,params.osc1Wave);
+                fineSecond=secondRead.fineTable(input.bank,params.osc2Wave);
+            }
+            const auto scaleSecond=[&](float value) {
                 if(params.osc2Wave==4 && !ringUsesFmGain)value*=.65f;
                 if(params.osc2Wave==1 && ringUsesFmGain)value*=2.0f;
                 return value;
             };
             const uint32_t secondStart=osc2.getPhaseFixed27();
-            const float fmSource=readSecond(secondStart);
+            const float fmSource=scaleSecond(secondRead.at(secondStart));
 
             // Native isolated two-tone/noise captures use a linear crossfade.
             const float vol1 = 1.0f - input.mix;
@@ -432,8 +438,9 @@ namespace synth1x::dsp {
                 if constexpr(oversampled)
                 {
                     if(step==resetStep)secondOrigin=fineSlaveEnd-slaveIncrement;
-                    s2=step==0 && secondOrigin==secondStart ? fmSource
-                        : readSecond(secondOrigin+offset(slaveIncrement));
+                    const auto phase=secondOrigin+offset(slaveIncrement);
+                    if(step==0)s2=secondOrigin==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
+                    else s2=scaleSecond(secondRead.fineAt(fineSecond,phase));
                 }
                 else s2=fmSource;
                 float s1;
@@ -478,6 +485,8 @@ namespace synth1x::dsp {
                     s1*=params.osc1Wave==1 ? 0.15f : 0.3f;
                     if(!input.ring)sub*=0.3f;
                 }
+                else if constexpr(oversampled)
+                    s1=step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
                 else s1=firstRead.at(firstPhase);
                 float combined=input.ring ? ((s2*(vol2*scale))*s1+s1*(vol1*scale))
                                           : (s1*vol1+s2*vol2)*scale;

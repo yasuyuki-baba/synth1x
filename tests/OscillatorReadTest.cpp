@@ -697,6 +697,36 @@ TEST(OscillatorRead, CeilingAppliesAfterPitchModulation)
     }
 }
 
+TEST(OscillatorRead, OrdinarySawAndPulseReadFineCyclesOnlyBetweenHostSamples)
+{
+    constexpr size_t length=2048*synth1x::WaveTableBank::fineDensity;
+    std::vector<float> fine(length);
+    for(size_t i=0;i<length;++i)fine[i]=1.f+static_cast<float>(i)/length;
+    synth1x::ShapeTables shape;
+    shape.infos={{0,2048,24000}};
+    shape.data.resize(2048,0.f);
+    shape.fineSamples=fine.data();
+    synth1x::WaveTableBank bank;
+    bank.setShapeTables(0,shape);
+    bank.setShapeTables(5,shape);
+    for(int wave:{0,1})for(float mix:{0.f,1.f})
+    {
+        synth1x::dsp::OscillatorSection oscillator;
+        oscillator.prepare({48000,64,2});
+        oscillator.params={wave,wave};
+        oscillator.resetPhase(0.f);
+        std::array<float,4> samples{};
+        oscillator.processFrame(samples.data(),4,{.firstFrequency=1500,.secondFrequency=1500,
+            .mix=mix,.bank=&bank,.pulseWidthBins=512.5f});
+        EXPECT_EQ(samples[0],0.f);
+        for(int step=1;step<4;++step)
+        {
+            const float expected=wave==0 ? 1.f+step/128.f : -.5f*512.5f/2048.f;
+            EXPECT_FLOAT_EQ(samples[step],expected);
+        }
+    }
+}
+
 TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlChanges)
 {
     const auto bank=generatedBank();
