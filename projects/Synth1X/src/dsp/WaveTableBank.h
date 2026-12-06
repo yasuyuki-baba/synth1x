@@ -35,12 +35,26 @@ namespace synth1x
         std::vector<WaveTableInfo> infos;
         // すべてのテーブルを連結したサンプル配列
         std::vector<float> data;
+        // Optional static high-resolution cycles, in the same band order.
+        const float* fineSamples = nullptr;
     };
 
     class WaveTableBank
     {
     public:
         WaveTableBank() = default;
+
+        // native points to the band selected from this shape.
+        const float* fineTableFor(int shapeIndex, const float* native) const noexcept
+        {
+            if (!native) return nullptr;
+            const auto& shape = shapes[static_cast<std::size_t>(shapeIndex)];
+            if (!shape.fineSamples) return nullptr;
+            return shape.fineSamples + (native - shape.data.data()) * fineDensity;
+        }
+
+        static constexpr unsigned fineBits = 3;
+        static constexpr unsigned fineDensity = 1u << fineBits;
 
         // shapeIndex に対応するテーブル群をセットする。
         //

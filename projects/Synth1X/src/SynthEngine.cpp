@@ -4,6 +4,7 @@
 #include "HostCallbackProfile.h"
 #endif
 #include "dsp/OscillatorTables.h"
+#include "dsp/StackTableData.h"
 #include "dsp/OscillatorTuning.h"
 #include "SynthEngine.h"
 #include "patch/Synth1ControlPromotion.h"
@@ -154,17 +155,23 @@ namespace synth1x
 
         const std::vector<float> sinTable(dsp::oscillatorSine.begin(),dsp::oscillatorSine.end());
 
-        const auto nativeSaw = dsp::buildNativeSaw (sinTable);
+        auto nativeSaw = dsp::buildNativeSaw (sinTable);
         auto square = nativeSaw;
         for (const auto& info : square.infos)
             for (int n = 0; n < N; ++n)
                 square.data[info.offset+n] = .5f * (static_cast<float>(nativeSaw.data[info.offset+n])
                     - static_cast<float>(nativeSaw.data[info.offset+((n+halfN)&(N-1))]));
+        static_assert(N * WaveTableBank::fineDensity == dsp::StackTableData::length);
+        square.fineSamples = dsp::StackTableData::square;
+        nativeSaw.fineSamples = dsp::StackTableData::saw;
         waveTableBank->setShapeTables (1,std::move (square));
         waveTableBank->setShapeTables (5,nativeSaw);
-        waveTableBank->setShapeTables (0,nativeSaw);
-        waveTableBank->setShapeTables (2,dsp::buildNativeTriangle (sinTable));
+        waveTableBank->setShapeTables (0,std::move(nativeSaw));
+        auto triangle = dsp::buildNativeTriangle(sinTable);
+        triangle.fineSamples = dsp::StackTableData::triangle;
+        waveTableBank->setShapeTables (2,std::move(triangle));
         synth1x::ShapeTables sineShape;
+        sineShape.fineSamples = dsp::StackTableData::sine;
         sineShape.data.assign(sinTable.begin(),sinTable.end());
         sineShape.infos.push_back ({ 0u, (std::size_t) N, (float) nyquist });
         waveTableBank->setShapeTables (3,std::move (sineShape));
