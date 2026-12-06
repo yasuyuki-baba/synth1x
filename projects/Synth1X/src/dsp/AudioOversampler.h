@@ -298,17 +298,24 @@ private:
     std::array<Sample,16> upsample(Sample input,std::array<UpsamplingStage<Sample>,4>& stages) noexcept
     {
         std::array<Sample,16> values{};
-        values[0]=input;
-        for(int count=1,stage=0;count<factor;count*=2,++stage)
+        if(factor==2)
         {
-            std::array<Sample,16> next;
-            for(int i=0;i<count;++i)
+            const auto pair=stages[0].process(input);
+            values[0]=pair[0];
+            values[1]=pair[1];
+            return values;
+        }
+        values[0]=input;
+        // Start with the input on the final sample grid. Each stage fills
+        // the gaps in order, so it cannot overwrite the next input.
+        for(int stride=factor,stage=0;stride>1;stride/=2,++stage)
+        {
+            for(int i=0;i<factor;i+=stride)
             {
                 const auto pair=stages[stage].process(values[i]);
-                next[2*i]=pair[0];
-                next[2*i+1]=pair[1];
+                values[i]=pair[0];
+                values[i+stride/2]=pair[1];
             }
-            std::copy_n(next.begin(),2*count,values.begin());
         }
         return values;
     }
