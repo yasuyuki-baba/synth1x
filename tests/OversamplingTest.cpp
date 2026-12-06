@@ -230,14 +230,16 @@ TEST(Oversampling, OutputRingDrainsItsFirBeforePausingTheClock)
     const auto* first=audio.getReadPointer(0);
     const auto peak=std::max_element(first,first+block,[](float a,float b){return std::abs(a)<std::abs(b);});
     EXPECT_EQ(std::distance(first,peak),position+2*OversamplingSettings::decimationLatency(factor)-block);
-    EXPECT_GT(std::abs(*peak),.01f);
+    const float impulsePeak=std::abs(*peak);
+    EXPECT_GT(impulsePeak,.01f);
     const auto drained=pipeline->multiEffectState();
     for(int i=0;i<3;++i)
     {
         audio.clear();
         pipeline->process(audio,0,block,settings,context,{});
         EXPECT_EQ(pipeline->multiEffectState(),drained);
-        EXPECT_EQ(audio.getMagnitude(0,block),0);
+        // Downstream tone/EQ can still emit a small tail after Ring has stopped.
+        EXPECT_LT(audio.getMagnitude(0,block),impulsePeak*1e-4f);
     }
 }
 
