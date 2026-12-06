@@ -41,10 +41,6 @@ namespace synth1x::dsp {
         uint32_t getPhaseIncFixed27() const noexcept { return phaseIncFixed27; }
         void synchronizeNoise(uint32_t master,uint32_t nextMaster) noexcept { noise.synchronize(master,nextMaster); }
 
-        float renderSample(int waveIndex,float pulseWidth,uint32_t phaseOffset27=0,
-            const WaveTableBank* bank=nullptr,float nativePulseWidthBins=-1) noexcept
-        {return readSample(waveIndex,pulseWidth,phaseOffset27,bank,nativePulseWidthBins);}
-
         float readSample(int waveIndex,float pulseWidth,uint32_t phaseOffset27=0,
             const WaveTableBank* bank=nullptr,float nativePulseWidthBins=-1) noexcept
         {

@@ -2,7 +2,7 @@
 #include "Oscillator.h"
 #include "ReceiverControls.h"
 #include "OscillatorStack.h"
-#include "SubOscillatorStack.h"
+#include "SubOscillator.h"
 #include "OscillatorSync.h"
 #include "FmPhaseCorrection.h"
 #include "audio/AudioTypes.h"
@@ -164,7 +164,7 @@ namespace synth1x::dsp {
             osc2.setPhaseFixed27(secondStart+count*secondStep);
         }
 
-        static float readFrequency(float base,float pitch,bool modulated)
+        static float resolveFrequencyHz(float base,float pitch,bool modulated)
         {
             return std::min(modulated ? ModulationEnvelope::pitchFrequency(base,pitch) : base,22000.0f);
         }
@@ -258,7 +258,7 @@ namespace synth1x::dsp {
                 if(!table)return;
                 for(int i=0;i<count;++i)
                 {
-                    const auto phase=SubOscillatorStack::readPhase(main,down);
+                    const auto phase=SubOscillator::readPhase(main,down);
                     const float sub=WaveTableRead::linear<WaveTableRead::FractionScale::afterMultiply>(table,phase);
                     output[i]+=(sub*(vol1*scale))*input.subGain;
                     main+=osc1.getPhaseIncFixed27();
@@ -280,7 +280,7 @@ namespace synth1x::dsp {
             {
                 const int n=std::min(count-pos,static_cast<int>(sub.size()));
                 renderStackLanes(sub.data(),n,main,phases,[&](uint32_t phase) {
-                    return OscillatorStack::read(table,SubOscillatorStack::readPhase(phase,down));
+                    return OscillatorStack::read(table,SubOscillator::readPhase(phase,down));
                 },down);
                 for(int i=0;i<n;++i)output[pos+i]+=((sub[i]*0.3f)*vol1*input.subGain)*scale;
                 main+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(n);
@@ -290,8 +290,8 @@ namespace synth1x::dsp {
 
         FrameReads prepareFrame(const Input& input,bool deferNoiseRead=false)
         {
-            const float f1=readFrequency(input.firstFrequency,input.firstPitch,input.pitchReceiver);
-            const float f2=readFrequency(input.secondFrequency,input.secondPitch,input.pitchReceiver);
+            const float f1=resolveFrequencyHz(input.firstFrequency,input.firstPitch,input.pitchReceiver);
+            const float f2=resolveFrequencyHz(input.secondFrequency,input.secondPitch,input.pitchReceiver);
             osc1.updatePhaseIncrement(f1);
             osc2.updatePhaseIncrement(f2);
             FrameReads reads;
@@ -299,7 +299,7 @@ namespace synth1x::dsp {
             // A fixed span clocks the noise generator once per output sample.
             if(!deferNoiseRead)reads.second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,bins);
             reads.first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,bins);
-            reads.scale=SubOscillatorStack::normalizer(input.subGain,input.mix);
+            reads.scale=SubOscillator::normalizer(input.subGain,input.mix);
             reads.stackEnabled=stackDial>=0.5f && input.bank;
             reads.sub=selectSubTable(input,f1,reads.stackEnabled);
             if(reads.stackEnabled)
@@ -408,7 +408,7 @@ namespace synth1x::dsp {
                         return OscillatorStack::read(stackTable,phase,firstRead.widthCoordinate());
                     };
                     const auto readSub=[&](uint32_t phase) {
-                        phase=SubOscillatorStack::readPhase(phase,down);
+                        phase=SubOscillator::readPhase(phase,down);
                         if constexpr(oversampled)
                             if(step && fineSub)return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,phase);
                         return OscillatorStack::read(subTable,phase);
@@ -434,7 +434,7 @@ namespace synth1x::dsp {
                     combined+=(sub*vol1*input.subGain)*scale;
                 else if(subTable)
                 {
-                    const auto phase=SubOscillatorStack::readPhase(subPhase,down);
+                    const auto phase=SubOscillator::readPhase(subPhase,down);
                     const float value=WaveTableRead::linear<WaveTableRead::FractionScale::afterMultiply>(subTable,phase);
                     combined+=(value*(vol1*scale))*input.subGain;
                 }

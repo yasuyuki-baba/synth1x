@@ -59,14 +59,14 @@ TEST(OscillatorRead, EveryTableReadUsesAdjacentSamplesWithoutAdvancingPhase)
             for(unsigned bin:{0u,31u,511u,1023u,2047u})
             {
                 oscillator.setPhaseFixed27(bin<<16);
-                const float first=oscillator.renderSample(shape,.5f,0,&bank);
+                const float first=oscillator.readSample(shape,.5f,0,&bank);
                 oscillator.setPhaseFixed27(((bin+1)&2047u)<<16);
-                const float second=oscillator.renderSample(shape,.5f,0,&bank);
+                const float second=oscillator.readSample(shape,.5f,0,&bank);
                 for(unsigned fraction:{0u,8192u,32768u,57344u})
                 {
                     const unsigned phase=(bin<<16)|fraction;oscillator.setPhaseFixed27(phase);
                     const float weight=static_cast<float>(fraction)/65536.f;
-                    EXPECT_EQ(oscillator.renderSample(shape,.5f,0,&bank),first+weight*(second-first));
+                    EXPECT_EQ(oscillator.readSample(shape,.5f,0,&bank),first+weight*(second-first));
                     EXPECT_EQ(oscillator.getPhaseFixed27(),phase);
                 }
             }
@@ -143,8 +143,8 @@ TEST(OscillatorRead, RingAlwaysUsesProductMixAndSuppressesFmPhaseOffsets)
         std::array<float,2> frame{};
         for(int i=0;i<256;++i)
         {
-            const float carrier=first.renderSample(3,.5f,0,&bank);
-            float modulator=second.renderSample(shape,.5f,0,&bank);
+            const float carrier=first.readSample(3,.5f,0,&bank);
+            float modulator=second.readSample(shape,.5f,0,&bank);
             if(shape==4 && !fmSelected)modulator*=.65f;
             if(shape==1 && fmSelected)modulator*=2.f;
             const float expected=(modulator*mix)*carrier+carrier*(1.f-mix);
@@ -844,7 +844,7 @@ TEST(OscillatorRead, FineFmTrajectorySuppressesAnAboveNyquistCarrierWithoutRetun
     }
 }
 
-TEST(OscillatorRead, AudioAndFmUseTheSameFloatTableRead)
+TEST(OscillatorRead, FloatTableInterpolationPreservesPhase)
 {
     synth1x::ShapeTables table;table.infos.push_back({0,2048,100000});table.data.assign(2048,0);
     table.data[0]=1.0;table.data[1]=std::nextafter(-1.0f,0.0f);
@@ -853,6 +853,5 @@ TEST(OscillatorRead, AudioAndFmUseTheSameFloatTableRead)
     oscillator.setPhaseFixed27(1u<<15);
     const auto sample=oscillator.readSample(3,.5,0,&bank);
     EXPECT_EQ(sample,0.0f);
-    EXPECT_EQ(oscillator.renderSample(3,.5,0,&bank),sample);
     EXPECT_EQ(oscillator.getPhaseFixed27(),1u<<15);
 }
