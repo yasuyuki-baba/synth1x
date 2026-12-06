@@ -13,14 +13,16 @@ namespace synth1x::dsp {
     public:
         void prepare(const ::synth1x::audio::ProcessSpec& spec) {
             subRead.bank=nullptr;
+            oversampledSlaveReady=false;
             sampleRate = spec.sampleRate;
             osc1.setSampleRate(sampleRate);
             osc2.setSampleRate(sampleRate);
         }
-        void reset() { subRead.bank=nullptr; osc1.reset(); osc2.reset(); stackPhases.fill(0); subSharedPhase=0; fmPhase.reset(); }
+        void reset() { subRead.bank=nullptr; osc1.reset(); osc2.reset(); stackPhases.fill(0); subSharedPhase=0; fmPhase.reset(); oversampledSlaveReady=false; }
         void resetFmPhase() noexcept { fmPhase.reset(); }
         void resetPhase(float phase01) {
             fmPhase.reset();
+            oversampledSlaveReady=false;
             osc1.resetPhase(phase01, params.osc1Wave);
             osc2.resetPhase(phase01, params.osc2Wave);
         }
@@ -384,6 +386,32 @@ namespace synth1x::dsp {
                 for(size_t lane=0;lane<stackPhases.size();++lane)
                     laneAdvance[lane]=int64_t(stackIncrements[lane])+static_cast<int32_t>(phaseAdd);
             }
+            const uint32_t slaveIncrement=osc2.getPhaseIncFixed27();
+            int resetStep=sampleCount;
+            uint32_t secondOrigin=secondStart;
+            uint32_t fineSlaveEnd=0;
+            if constexpr(oversampled)
+            {
+                // Changing the engine's oversampling factor prepares the oscillator again.
+                const uint32_t masterIncrement=osc1.getPhaseIncFixed27();
+                const bool useFineSync=sampleCount>1 && input.sync && params.osc2Wave!=4 && !input.ring &&
+                   input.fmDepth==0 && !fmPhase.hasHistory() &&
+                   fmAdvance.referenceOffset==0 && fmAdvance.referenceBefore==firstStart &&
+                   masterIncrement!=0;
+                if(useFineSync)
+                {
+                    if(oversampledSlaveReady)secondOrigin=oversampledSlavePhase;
+                    oversampledSlavePhase=secondOrigin+slaveIncrement;
+                    if(fmAdvance.referenceAfter<firstStart)
+                    {
+                        const auto distance=(kPhaseMask27+1u)-firstStart;
+                        resetStep=static_cast<int>((uint64_t(distance)*sampleCount+masterIncrement-1)/masterIncrement);
+                        fineSlaveEnd=static_cast<uint32_t>(uint64_t(masterIncrement-distance)*slaveIncrement/masterIncrement);
+                        oversampledSlavePhase=fineSlaveEnd;
+                    }
+                }
+                oversampledSlaveReady=useFineSync;
+            }
             for(int step=0;step<sampleCount;++step)
             {
                 const auto offset=[&](int64_t delta) {
@@ -392,7 +420,14 @@ namespace synth1x::dsp {
                 const uint32_t firstOffset=offset(firstAdvance);
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
                 const uint32_t subPhase=subSharedPhase+firstOffset;
-                const float s2=step==0 ? fmSource : readSecond(secondStart+offset(osc2.getPhaseIncFixed27()));
+                float s2;
+                if constexpr(oversampled)
+                {
+                    if(step==resetStep)secondOrigin=fineSlaveEnd-slaveIncrement;
+                    s2=step==0 && secondOrigin==secondStart ? fmSource
+                        : readSecond(secondOrigin+offset(slaveIncrement));
+                }
+                else s2=fmSource;
                 float s1;
                 float sub=0.0f;
                 if(stackTable)
@@ -459,6 +494,8 @@ namespace synth1x::dsp {
         Oscillator osc1, osc2;
         FmPhaseCorrection fmPhase;
     private:
+        uint32_t oversampledSlavePhase {};
+        bool oversampledSlaveReady {};
         std::array<uint32_t,8> stackIncrements {};
         float stackIncrementRate {},stackIncrementPitch {};
         struct SubTableRead

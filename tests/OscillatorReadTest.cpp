@@ -677,7 +677,7 @@ TEST(OscillatorRead, CeilingAppliesAfterPitchModulation)
 TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlChanges)
 {
     const auto bank=generatedBank();
-    for(double rate:{44100.,48000.})for(int factor:{2,4,8,16})
+    for(double rate:{44100.,48000.})for(int factor:{1,2,4,8,16})
     for(int first:{0,1,2,3})for(int second:{0,1,2,3,4})for(int mode:{0,1,2,3})
     {
         synth1x::dsp::OscillatorSection base,fine;
@@ -700,11 +700,41 @@ TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlCh
             const double expected=base.processSample(input);
             std::array<float,16> actual{};
             fine.processFrame(actual.data(),factor,input);
-            ASSERT_EQ(actual[0],expected);
+            const bool fineTonalSync=factor>1 && sync && !ring && second!=4 && depth==0;
+            if(!fineTonalSync)ASSERT_EQ(actual[0],expected);
             ASSERT_EQ(fine.readPhaseWords(),base.readPhaseWords());
             ASSERT_EQ(fine.subSharedPhase,base.subSharedPhase);
             ASSERT_EQ(fine.stackPhases,base.stackPhases);
             for(int i=0;i<factor;++i)ASSERT_TRUE(std::isfinite(actual[i]));
+        }
+    }
+}
+
+TEST(OscillatorRead, FineTonalSyncResetsAtTheMasterCrossingAndCarriesTheSlavePhase)
+{
+    const auto bank=generatedBank();
+    for(int factor:{2,4,8,16})for(float start:{.875f,.9375f})
+    {
+        synth1x::dsp::OscillatorSection oscillator;
+        oscillator.prepare({48000,64,2});
+        oscillator.params={3,3};
+        oscillator.resetPhase(start);
+        const synth1x::dsp::OscillatorSection::Input input{
+            .firstFrequency=12000, .secondFrequency=9000, .mix=1.f, .sync=true, .bank=&bank
+        };
+        std::array<float,16> samples{};
+        for(int frame=0;frame<2;++frame)
+        {
+            oscillator.processFrame(samples.data(),factor,input);
+            for(int i=0;i<factor;++i)
+            {
+                const double t=frame+static_cast<double>(i)/factor;
+                // At the crossing the master reaches one cycle. The
+                // slave advances from zero for the remaining elapsed time.
+                const double crossing=(1.-start)*4;
+                const double phase=t<crossing ? start+t*.1875 : (t-crossing)*.1875;
+                EXPECT_NEAR(samples[i],std::sin(2*std::acos(-1.)*phase),2e-6);
+            }
         }
     }
 }

@@ -10,14 +10,17 @@ policy. Old states without the setting restore 1x. Unsupported factors are rejec
 transactionally. Append the native non-automatable quality parameter after the
 existing 129 host controls without renumbering them.
 
-At higher factors, preserve oscillator phase, FM feedback, Sync reset, stack/sub
-and oscillator-noise updates at the host rate. Reconstruct intermediate waveform
-reads along the signed phase advance of each base frame, retaining Sync resets
-at its boundary. Do not infer the advance from the shortest circular phase arc,
+At higher factors, preserve the native oscillator phase words, FM feedback,
+Sync state, stack/sub and oscillator-noise updates at the host rate.
+Reconstruct intermediate waveform reads along the signed phase advance of
+each base frame. For tonal hard Sync with aligned master clocks, zero FM depth
+and Ring disabled, reset the oversampled slave read phase at the master
+crossing and carry the elapsed phase into the next frame. The native slave
+phase still follows the host clock. FM and Ring paths retain their host-boundary
+Sync behavior. Do not infer the advance from the shortest circular phase arc,
 scale the FM depth by the factor, or reset FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
-This retains the discrete feedback model; it does not remove aliasing already
-embedded in that model or claim a continuous-time FM/Sync replacement.
+The retained discrete FM feedback can already contain aliased components.
 
 Run the complete per-core filter, limiter and saturation at the internal rate.
 Apply base-rate VCA and pan values to fine samples, sum them, then decimate
