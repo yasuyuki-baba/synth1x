@@ -91,14 +91,9 @@ namespace synth1x::dsp {
 
         void renderFixedSpan(float* output,int count,const Input& input)
         {
-            const bool stack=stackDial>=0.5f && input.bank;
-            const float f1=readFrequency(input.firstFrequency,input.firstPitch,input.pitchReceiver);
-            const float f2=readFrequency(input.secondFrequency,input.secondPitch,input.pitchReceiver);
-            osc1.updatePhaseIncrement(f1);
-            osc2.updatePhaseIncrement(f2);
-            const auto first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
-            const float mix=input.mix,vol1=1.0f-mix;
-            const float scale=SubOscillatorStack::normalizer(input.subGain,mix);
+            const auto reads=prepareFrame(input,params.osc2Wave==4);
+            const auto& first=reads.first;
+            const float mix=input.mix,vol1=1.0f-mix,scale=reads.scale;
             if(params.osc2Wave==4)
             {
                 for(int i=0;i<count;++i)
@@ -110,20 +105,13 @@ namespace synth1x::dsp {
                     if(input.sync)osc2.synchronizeNoise(master,osc1.getPhaseFixed27());
                 }
                 if(input.subGain>0)
-                    addFixedSub(output,count,input,f1,false,false,vol1,scale);
+                    addFixedSub(output,count,input,reads,vol1,scale);
                 subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
                 return;
             }
-            const auto second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,input.pulseWidthBins);
-            const float* stackTable=nullptr;
-            if(stack)
-            {
-                updateStackFrequencies(input.firstFrequency);
-                stackTable=selectStackTable(*input.bank,f1,&first);
-            }
+            const float* stackTable=reads.stack;
             if(stackTable)
             {
-                updateStackIncrements(input.firstPitch);
                 const bool pulse=params.osc1Wave==1;
                 if(pulse)
                 {
@@ -136,11 +124,11 @@ namespace synth1x::dsp {
                     return stackTable[WaveTableRead::index(phase)];
                 });
                 const float gain=pulse ? 0.15f : 0.3f;
-                mixFixedSpan(output,count,second,mix,scale,[&](int i,uint32_t) {return output[i]*gain;});
+                mixFixedSpan(output,count,reads.second,mix,scale,[&](int i,uint32_t) {return output[i]*gain;});
             }
-            else mixFixedSpan(output,count,second,mix,scale,[&](int,uint32_t phase) {return first.at(phase);});
+            else mixFixedSpan(output,count,reads.second,mix,scale,[&](int,uint32_t phase) {return first.at(phase);});
             if(input.subGain>0)
-                addFixedSub(output,count,input,f1,stack,stackTable!=nullptr,vol1,scale);
+                addFixedSub(output,count,input,reads,vol1,scale);
             subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
         }
 
@@ -189,15 +177,12 @@ namespace synth1x::dsp {
         }
 
         const float* selectStackTable(const WaveTableBank& bank,float frequency,
-                                      const Oscillator::WaveRead* prepared=nullptr) const
+                                      const Oscillator::WaveRead& first) const
         {
             const int wave=params.osc1Wave;
-            if(wave==0 || wave==1 || wave==2 || wave==5)
-            {
-                if(prepared)
-                    return wave!=1 || prepared->pulseOffset ? prepared->table : nullptr;
-                return bank.getNativeTableFor(wave==1 ? 5 : wave,frequency).first;
-            }
+            if(wave==0 || wave==2)return first.table;
+            if(wave==1)return first.pulseOffset ? first.table : nullptr;
+            if(wave==5)return bank.getNativeTableFor(5,frequency).first;
             // Sine Stack selects by requested frequency. The ordinary sine
             // reader uses the frequency reconstructed from its phase increment.
             return bank.getTableFor(wave,frequency).first;
@@ -268,13 +253,22 @@ namespace synth1x::dsp {
             return subRead.select(*input.bank,input.subShape,hz,native);
         }
 
-        void addFixedSub(float* output,int count,const Input& input,float f1,bool stack,
-                         bool lanesAdvanced,float vol1,float scale)
+        struct FrameReads
         {
-            const auto* table=selectSubTable(input,f1,stack);
+            Oscillator::WaveRead first,second;
+            const float* stack {};
+            const float* sub {};
+            float scale {};
+            bool stackEnabled {};
+        };
+
+        void addFixedSub(float* output,int count,const Input& input,const FrameReads& reads,
+                         float vol1,float scale)
+        {
+            const auto* table=reads.sub;
             const bool down=input.subOctave<0;
             uint32_t main=subSharedPhase;
-            if(!stack)
+            if(!reads.stackEnabled)
             {
                 if(!table)return;
                 for(int i=0;i<count;++i)
@@ -286,7 +280,7 @@ namespace synth1x::dsp {
                 }
                 return;
             }
-            if(!lanesAdvanced || !table)
+            if(!reads.stack || !table)
             {
                 for(int i=0;i<count;++i)output[i]+=(0.0f*vol1*input.subGain)*scale;
                 return;
@@ -309,16 +303,7 @@ namespace synth1x::dsp {
             }
         }
 
-        struct FrameReads
-        {
-            Oscillator::WaveRead first,second;
-            const float* stack {};
-            const float* sub {};
-            float scale {};
-            bool stackEnabled {};
-        };
-
-        FrameReads prepareFrame(const Input& input)
+        FrameReads prepareFrame(const Input& input,bool deferNoiseRead=false)
         {
             const float f1=readFrequency(input.firstFrequency,input.firstPitch,input.pitchReceiver);
             const float f2=readFrequency(input.secondFrequency,input.secondPitch,input.pitchReceiver);
@@ -326,7 +311,8 @@ namespace synth1x::dsp {
             osc2.updatePhaseIncrement(f2);
             FrameReads reads;
             const float bins=input.pulseWidthBins>=0 ? input.pulseWidthBins : resolvePulseWidth(input.pulseWidth,0.0f);
-            reads.second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,bins);
+            // A fixed span clocks the noise generator once per output sample.
+            if(!deferNoiseRead)reads.second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,bins);
             reads.first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,bins);
             reads.scale=SubOscillatorStack::normalizer(input.subGain,input.mix);
             reads.stackEnabled=stackDial>=0.5f && input.bank;
@@ -334,7 +320,7 @@ namespace synth1x::dsp {
             if(reads.stackEnabled)
             {
                 updateStackFrequencies(input.firstFrequency);
-                reads.stack=selectStackTable(*input.bank,f1);
+                reads.stack=selectStackTable(*input.bank,f1,reads.first);
                 if(reads.stack)updateStackIncrements(input.firstPitch);
             }
             return reads;
