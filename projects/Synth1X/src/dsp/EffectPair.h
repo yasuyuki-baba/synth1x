@@ -15,6 +15,7 @@ namespace synth1x::dsp
     public:
         void prepare(float rate) noexcept {sampleRate=static_cast<int>(std::clamp(rate,1.0f,384000.0f));reset();}
         void reset() noexcept {delay->reset();chorus.reset();initialized=false;}
+        void setFourPointChorus(bool enabled) noexcept {chorus.setFourPointInterpolation(enabled);}
         void setParams(const DelaySettings& d,const ChorusSettings& c,float bpm) noexcept
         {
             if (!std::isfinite(bpm) || bpm <= 0) bpm = 120;

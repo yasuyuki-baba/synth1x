@@ -100,6 +100,7 @@ namespace synth1x
             && (params.lfo1.on || params.lfo2.on);
         if(!preserveVoices || rateChanged)audioDownsamplers.reset();
         currentSampleRate = sampleRate;
+        audioDownsamplers.setExtendedFinalStage(dsp::OversamplingSettings::extendedVoiceDecimation(sampleRate));
         outputPipeline.prepareGain(sampleRate,preserveVoices);
         if (!preserveVoices)
         {
