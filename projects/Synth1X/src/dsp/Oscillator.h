@@ -65,7 +65,7 @@ namespace synth1x::dsp {
             }
 
             const float* fineTable(const WaveTableBank* bank,int wave) const noexcept {
-                if(!bank || (wave!=0 && wave!=1))return nullptr;
+                if(!bank || !table)return nullptr;
                 return bank->fineTableFor(pulseOffset ? 5 : wave,table);
             }
 

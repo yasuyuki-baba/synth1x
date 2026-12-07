@@ -25,16 +25,20 @@ int main(int argc, char** argv)
     auto* output = std::fopen(argv[1], "w");
     if (!output) return 1;
     std::fputs("#include \"StackTableData.h\"\nnamespace synth1x::dsp::StackTableData {\n", output);
-    const auto emit = [&](const char* name, const std::vector<float>& samples) {
+    const auto emit = [&](const char* name, const std::vector<float>& samples, size_t stride = 1) {
         std::fprintf(output, "const float %s[] = {\n", name);
-        for (size_t i = 0; i < samples.size(); ++i)
-            std::fprintf(output, "%af,%c", static_cast<double>(samples[i]), i%8==7 ? '\n' : ' ');
+        for (size_t i = 0; i < samples.size() / stride; ++i)
+            std::fprintf(output, "%af,%c", static_cast<double>(samples[i * stride]), i%8==7 ? '\n' : ' ');
         std::fputs("};\n", output);
     };
     emit("saw", saw.data);
     emit("square", square);
     emit("triangle", triangle.data);
     emit("sine", sine);
+    emit("nativeSaw", saw.data, density);
+    emit("nativeSquare", square, density);
+    emit("nativeTriangle", triangle.data, density);
+    emit("nativeSine", sine, density);
     std::fputs("}\n", output);
     const bool failed = std::ferror(output);
     return std::fclose(output) != 0 || failed;
