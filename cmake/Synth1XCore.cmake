@@ -20,7 +20,35 @@ add_custom_command(OUTPUT ${core_generated_dir}/CoreResources.cpp ${core_generat
         ${CMAKE_CURRENT_SOURCE_DIR} ${core_generated_dir}
     DEPENDS tools/embed_core_resources.py resources/init.sy1 resources/parameter_names.json
     VERBATIM)
-add_library(Synth1XResources STATIC ${core_generated_dir}/CoreResources.cpp)
+# The table generator runs on the build host, including during cross builds.
+set(stack_generator_dir ${CMAKE_CURRENT_SOURCE_DIR}/tools/stack_tables)
+if(CMAKE_CROSSCOMPILING OR (APPLE AND CMAKE_OSX_ARCHITECTURES AND
+        NOT CMAKE_OSX_ARCHITECTURES STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR))
+    include(ExternalProject)
+    set(host_dir ${CMAKE_CURRENT_BINARY_DIR}/host-tools)
+    set(stack_generator ${host_dir}/bin/StackTableGenerator)
+    if(CMAKE_HOST_WIN32)
+        set(stack_generator ${host_dir}/bin/StackTableGenerator.exe)
+    endif()
+    ExternalProject_Add(StackTableHostBuild SOURCE_DIR ${stack_generator_dir}
+        BINARY_DIR ${host_dir}
+        CONFIGURE_COMMAND ${CMAKE_COMMAND} -S <SOURCE_DIR> -B <BINARY_DIR>
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=${host_dir}/bin
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release
+        BUILD_ALWAYS ON BUILD_BYPRODUCTS ${stack_generator} INSTALL_COMMAND "")
+    set(stack_generator_dep StackTableHostBuild ${stack_generator})
+else()
+    add_subdirectory(tools/stack_tables)
+    set(stack_generator $<TARGET_FILE:StackTableGenerator>)
+    set(stack_generator_dep StackTableGenerator)
+endif()
+add_custom_command(OUTPUT ${core_generated_dir}/StackTableData.cpp
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${core_generated_dir}
+    COMMAND ${stack_generator} ${core_generated_dir}/StackTableData.cpp
+    DEPENDS ${stack_generator_dep}
+    VERBATIM)
+add_library(Synth1XResources STATIC ${core_generated_dir}/CoreResources.cpp ${core_generated_dir}/StackTableData.cpp)
+target_include_directories(Synth1XResources PRIVATE projects/Synth1X/src/dsp)
 target_include_directories(Synth1XResources PUBLIC ${core_generated_dir})
 target_compile_features(Synth1XResources PRIVATE cxx_std_20)
 set_target_properties(Synth1XResources PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)

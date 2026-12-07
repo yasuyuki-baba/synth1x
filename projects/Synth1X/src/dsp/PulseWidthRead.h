@@ -5,7 +5,7 @@
 namespace synth1x::dsp
 {
     // Read the same pulse-offset coordinate for integral and fractional widths.
-    // The caller retains its phase lookup, normalization and lane summation rules.
+    // The caller supplies table reads and retains its lane summation order.
     struct PulseWidthRead
     {
         struct Coordinate
@@ -13,10 +13,24 @@ namespace synth1x::dsp
             uint32_t low;
             float fraction;
 
-            template<class Sample> float at(Sample sample) const noexcept
+            // Ordinary oscillators halve each saw difference before blending.
+            // Stack applies its gain after summing all lanes.
+            template<bool halfAmplitude,class Read>
+            float fromSaw(float origin,Read shifted) const noexcept
             {
-                const float first=sample(low),second=sample(low+1);
-                return first+(second-first)*fraction;
+                return at<halfAmplitude>([&](uint32_t offset) {
+                    const float value=origin-shifted(offset);
+                    if constexpr(halfAmplitude)return .5f*value;
+                    return value;
+                });
+            }
+
+            template<bool skipIntegral=false,class Sample> float at(Sample sample) const noexcept
+            {
+                const float first=sample(low);
+                if constexpr(skipIntegral)
+                    if(fraction==0.0f && first!=0.0f)return first;
+                return first+(sample(low+1)-first)*fraction;
             }
         };
 

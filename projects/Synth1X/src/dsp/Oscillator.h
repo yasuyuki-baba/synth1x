@@ -41,10 +41,6 @@ namespace synth1x::dsp {
         uint32_t getPhaseIncFixed27() const noexcept { return phaseIncFixed27; }
         void synchronizeNoise(uint32_t master,uint32_t nextMaster) noexcept { noise.synchronize(master,nextMaster); }
 
-        float renderSample(int waveIndex,float pulseWidth,uint32_t phaseOffset27=0,
-            const WaveTableBank* bank=nullptr,float nativePulseWidthBins=-1) noexcept
-        {return readSample(waveIndex,pulseWidth,phaseOffset27,bank,nativePulseWidthBins);}
-
         float readSample(int waveIndex,float pulseWidth,uint32_t phaseOffset27=0,
             const WaveTableBank* bank=nullptr,float nativePulseWidthBins=-1) noexcept
         {
@@ -65,14 +61,28 @@ namespace synth1x::dsp {
 
             float at(uint32_t phase) const noexcept {
                 if(!table)return held;
-                const float origin=WaveTableRead::linear(table,phase);
+                return sampleWave(phase,[&](uint32_t p){return WaveTableRead::linear(table,p);});
+            }
+
+            const float* fineTable(const WaveTableBank* bank,int wave) const noexcept {
+                if(!bank || !table)return nullptr;
+                return bank->fineTableFor(pulseOffset ? 5 : wave,table);
+            }
+
+            float fineAt(const float* fine,uint32_t phase) const noexcept {
+                if(!fine)return at(phase);
+                return sampleWave(phase,[&](uint32_t p) {
+                    return WaveTableRead::linear<WaveTableRead::FractionScale::beforeMultiply,
+                        WaveTableBank::fineBits>(fine,p);
+                });
+            }
+
+            template<class Read> float sampleWave(uint32_t phase,Read read) const noexcept {
+                const float origin=read(phase);
                 if(!pulseOffset)return origin;
-                const float first=.5f*(origin-WaveTableRead::linear(table,phase+pulseOffset));
-                // An integral pulse width selects the first endpoint. Keep the
-                // original zero calculation to preserve its floating-point sign.
-                if(pulseFraction==0.0f && first!=0.0f)return first;
-                const float second=.5f*(origin-WaveTableRead::linear(table,phase+pulseOffset+WaveTableRead::phaseStep));
-                return first+(second-first)*pulseFraction;
+                return widthCoordinate().fromSaw<true>(origin,[&](uint32_t offset) {
+                    return read(phase+offset*WaveTableRead::phaseStep);
+                });
             }
         };
 

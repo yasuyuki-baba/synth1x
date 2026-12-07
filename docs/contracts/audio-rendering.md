@@ -10,14 +10,23 @@ policy. Old states without the setting restore 1x. Unsupported factors are rejec
 transactionally. Append the native non-automatable quality parameter after the
 existing 129 host controls without renumbering them.
 
-At higher factors, preserve oscillator phase, FM feedback, Sync reset, stack/sub
-and oscillator-noise updates at the host rate. Reconstruct intermediate waveform
-reads along the signed phase advance of each base frame, retaining Sync resets
-at its boundary. Do not infer the advance from the shortest circular phase arc,
+At higher factors, preserve the native oscillator phase words, FM feedback,
+Sync state, stack/sub and oscillator-noise updates at the host rate.
+Reconstruct intermediate waveform reads along the signed phase advance of
+each base frame. For tonal hard Sync with aligned master clocks, zero FM depth
+and Ring disabled, reset the oversampled slave read phase at the master
+crossing and carry the elapsed phase into the next frame. The native slave
+phase still follows the host clock. FM and Ring paths retain their host-boundary
+Sync behavior. Do not infer the advance from the shortest circular phase arc,
 scale the FM depth by the factor, or reset FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
-This retains the discrete feedback model; it does not remove aliasing already
-embedded in that model or claim a continuous-time FM/Sync replacement.
+The retained discrete FM feedback can already contain aliased components.
+
+OSC1 Stack and its sub use the native 2,048-point cycles at host sample
+boundaries. At intermediate phases they read the nearest point in a 16,384-point
+cycle generated directly from the same band-limited harmonics at build time.
+Instances of the same loaded module share the read-only cycles. Pulse uses the
+same saw data as the saw oscillator.
 
 Run the complete per-core filter, limiter and saturation at the internal rate.
 Apply base-rate VCA and pan values to fine samples, sum them, then decimate
@@ -32,10 +41,12 @@ including intentional decimation, Ring, compressor, EQ, pan, Delay and Chorus,
 keeps its host-rate cadence. Keep a consistent interpolation/decimation stage
 before those effects even when drive is off, so latency is independent of patch.
 
-Use prepared 65-tap linear-phase half-band stages and phase-zero decimation.
-Voice decimation plus the output interpolation/decimation pair produces fixed
-host-frame delays of 0/48/72/84/90 at 1x/2x/4x/8x/16x. Expose the delay to native
-hosts. A live selection fades out before applying the new internal rates and
+Use prepared linear-phase half-band stages and phase-zero decimation. At
+44.1 kHz, the final voice decimation stage uses 97 taps, and the other stages
+use 65 taps. Voice decimation plus the output interpolation/decimation pair
+produces host-frame delays of 0/56/80/92/98 at 1x/2x/4x/8x/16x. Other sample
+rates use 65-tap stages with delays of 0/48/72/84/90. Expose the delay to
+native hosts. A live selection fades out before applying the new internal rates and
 fades back in; do not allocate or reset MIDI/control history during the switch.
 Higher-factor rendering deliberately changes timbre and latency and is not a way
 to force original-engine error bounds. Compatibility comparisons retain 1x.

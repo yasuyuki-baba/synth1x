@@ -35,12 +35,32 @@ namespace synth1x
         std::vector<WaveTableInfo> infos;
         // すべてのテーブルを連結したサンプル配列
         std::vector<float> data;
+        // Optional static high-resolution cycles, in the same band order.
+        const float* fineSamples = nullptr;
+        // Process-lifetime samples used by the engine. Fixture banks own their data.
+        const float* sharedSamples {};
+        std::size_t sharedSampleCount {};
+
+        const float* sampleData() const noexcept { return sharedSamples ? sharedSamples : data.data(); }
+        std::size_t sampleCount() const noexcept { return sharedSamples ? sharedSampleCount : data.size(); }
     };
 
     class WaveTableBank
     {
     public:
         WaveTableBank() = default;
+
+        // native points to the band selected from this shape.
+        const float* fineTableFor(int shapeIndex, const float* native) const noexcept
+        {
+            if (!native) return nullptr;
+            const auto& shape = shapes[static_cast<std::size_t>(shapeIndex)];
+            if (!shape.fineSamples) return nullptr;
+            return shape.fineSamples + (native - shape.sampleData()) * fineDensity;
+        }
+
+        static constexpr unsigned fineBits = 3;
+        static constexpr unsigned fineDensity = 1u << fineBits;
 
         // shapeIndex に対応するテーブル群をセットする。
         //
@@ -75,7 +95,7 @@ namespace synth1x
 
             const auto& shape = shapes[(std::size_t) shapeIndex];
             const auto n = shape.infos.size();
-            if (n == 0 || shape.data.empty())
+            if (n == 0 || shape.sampleCount() == 0)
                 return { nullptr, 0 };
 
             // Synth1 の getWaveTablePointerSize 相当のロジック:
@@ -109,10 +129,10 @@ namespace synth1x
                 --idx;
 
             const auto& info = shape.infos[(std::size_t) idx];
-            if (info.length == 0 || info.offset + info.length > shape.data.size())
+            if (info.length == 0 || info.offset + info.length > shape.sampleCount())
                 return { nullptr, 0 };
 
-            return { shape.data.data() + info.offset, info.length };
+            return { shape.sampleData() + info.offset, info.length };
         }
 
         // Win64 shape-3 selector (RVA 0x3cad0). Search first strictly greater
@@ -127,8 +147,8 @@ namespace synth1x
                                                          : static_cast<std::size_t> (upper-shape.infos.begin());
             if (frequency != shape.infos[index].freqBorderHz && frequency <= 1575.0f && index > 0) --index;
             const auto& info = shape.infos[index];
-            if (info.offset+info.length > shape.data.size()) return {nullptr,0};
-            return {shape.data.data()+info.offset,info.length};
+            if (info.offset+info.length > shape.sampleCount()) return {nullptr,0};
+            return {shape.sampleData()+info.offset,info.length};
         }
 
         std::pair<const float*, std::size_t> getNativeTriangleFor (float frequency) const

@@ -66,6 +66,7 @@ struct ProcessorBridge::Impl
 {
     SynthEngine engine;
     std::atomic<int> requestedOversampling{1};
+    std::atomic<bool> extendedVoiceDecimation{true};
     std::atomic<float> displayedTempo{},displayedDelayLeft{},displayedDelayRight{};
     int fadeOut=0,fadeIn=0;float fadeFrom=1,fadeGain=1;
     std::array<std::atomic<float>,parameterCount> values{};
@@ -468,13 +469,15 @@ void ProcessorBridge::prepare(double rate,int frames)
     impl->scratch.setSize(2,frames);impl->eventCount=0;impl->overflow=false;impl->midi.clear();
     impl->flushNativeLfoHistory();if(rate!=44100. || frames!=64)impl->engine.invalidateNativeRandomHistory();
     impl->engine.prepareToPlay(static_cast<float>(rate),frames);impl->engine.setOversamplingFactor(impl->requestedOversampling.load());
+    impl->extendedVoiceDecimation.store(dsp::OversamplingSettings::extendedVoiceDecimation(static_cast<float>(rate)));
     impl->fadeOut=impl->fadeIn=0;impl->fadeGain=1;
     impl->capacity=frames;
 }
 bool ProcessorBridge::setOversamplingFactor(int factor) noexcept
 {if(!dsp::OversamplingSettings::valid(factor))return false;impl->requestedOversampling.store(factor);return true;}
 int ProcessorBridge::oversamplingFactor() const noexcept {return impl->requestedOversampling.load();}
-int ProcessorBridge::latencySamples() const noexcept {return dsp::OversamplingSettings::latency(oversamplingFactor());}
+int ProcessorBridge::latencySamples() const noexcept
+{return dsp::OversamplingSettings::latency(oversamplingFactor(),impl->extendedVoiceDecimation.load());}
 DelayTimingView ProcessorBridge::delayTiming() const noexcept
 {
     return {impl->displayedTempo.load(std::memory_order_relaxed),
