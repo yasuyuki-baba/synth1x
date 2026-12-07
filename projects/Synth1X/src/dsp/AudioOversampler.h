@@ -49,13 +49,14 @@ public:
         Sample result=Sample(h[32])*history[center];
         int index=head-1;
         if(index<0)index+=65;
-        // Visit odd taps in coefficient order, wrapping within one ring.
-        for(int i=1;i<65;i+=2)
-        {
+        // Split the odd taps at the ring boundary, retaining coefficient order.
+        const int firstEnd=std::min(65,(index & ~1)+3);
+        int i=1;
+        for(;i<firstEnd;i+=2,index-=2)
             result+=Sample(h[i])*history[index];
-            index-=2;
-            if(index<0)index+=65;
-        }
+        index+=65;
+        for(;i<65;i+=2,index-=2)
+            result+=Sample(h[i])*history[index];
         return result;
     }
     std::array<Sample,2> processAdjacentOutputs(const Sample* input) noexcept
@@ -78,16 +79,18 @@ public:
         // supplies the first output now and the second output on the next tap.
         auto later=history[wrap(head+64)];
         int index=wrap(head+62);
-        for(int i=1;i<63;i+=2)
-        {
-            const auto earlier=history[index];
-            const Sample weight=h[i];
+        const int firstEnd=std::min(63,(index & ~1)+3);
+        int i=1;
+        const auto accumulate=[&](int tap,int position) {
+            const auto earlier=history[position];
+            const Sample weight=h[tap];
             first+=weight*earlier;
             second+=weight*later;
             later=earlier;
-            index-=2;
-            if(index<0)index+=65;
-        }
+        };
+        for(;i<firstEnd;i+=2,index-=2)accumulate(i,index);
+        index+=65;
+        for(;i<63;i+=2,index-=2)accumulate(i,index);
         const Sample last=h[63];
         first+=last*oldest;
         second+=last*later;
