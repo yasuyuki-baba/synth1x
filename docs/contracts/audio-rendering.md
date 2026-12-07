@@ -41,10 +41,12 @@ including intentional decimation, Ring, compressor, EQ, pan, Delay and Chorus,
 keeps its host-rate cadence. Keep a consistent interpolation/decimation stage
 before those effects even when drive is off, so latency is independent of patch.
 
-Use prepared 65-tap linear-phase half-band stages and phase-zero decimation.
-Voice decimation plus the output interpolation/decimation pair produces fixed
-host-frame delays of 0/48/72/84/90 at 1x/2x/4x/8x/16x. Expose the delay to native
-hosts. A live selection fades out before applying the new internal rates and
+Use prepared linear-phase half-band stages and phase-zero decimation. At
+44.1 kHz, the final voice decimation stage uses 97 taps, and the other stages
+use 65 taps. Voice decimation plus the output interpolation/decimation pair
+produces host-frame delays of 0/56/80/92/98 at 1x/2x/4x/8x/16x. Other sample
+rates use 65-tap stages with delays of 0/48/72/84/90. Expose the delay to
+native hosts. A live selection fades out before applying the new internal rates and
 fades back in; do not allocate or reset MIDI/control history during the switch.
 Higher-factor rendering deliberately changes timbre and latency and is not a way
 to force original-engine error bounds. Compatibility comparisons retain 1x.
