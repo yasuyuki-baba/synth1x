@@ -76,6 +76,7 @@ namespace synth1x::dsp
             if(value && !enabled)ring.fill(0);
             enabled=value;
         }
+        void setFourPointInterpolation(bool value) noexcept {fourPoint=value;}
         bool setVoices(int voices) noexcept
         {
             if(voices!=1 && voices!=2 && voices!=4)return false;
@@ -198,7 +199,17 @@ namespace synth1x::dsp
             const float fraction=offset-whole;
             const int index=(read+static_cast<int>(whole))&mask,next=(index+1)&mask;
             const float a=ring[2*index+channel],b=ring[2*next+channel];
-            return a+(b-a)*fraction;
+            const float linear=a+(b-a)*fraction;
+            if(!fourPoint || fraction==0.0f)return linear;
+            // Keep additional taps within the available delay history.
+            const int age=delayFrames-static_cast<int>(whole);
+            if(age<2 || age>=mask)return linear;
+            const float previous=ring[2*((index-1)&mask)+channel];
+            const float following=ring[2*((next+1)&mask)+channel];
+            const float leftCurvature=previous-2.0f*a+b;
+            const float rightCurvature=a-2.0f*b+following;
+            return linear + fraction*(fraction-1.0f)/6.0f
+                *((2.0f-fraction)*leftCurvature+(1.0f+fraction)*rightCurvature);
         }
         void updateScale() noexcept
         {
@@ -213,7 +224,7 @@ namespace synth1x::dsp
         float depthDial{},feedbackDial{64},depthExtent{},timeDial{},rateDial{};
         float delayExtent{},periodExtent{},phaseExtent{};
         int tailFrames{1},silentFrames{99999999};
-        bool enabled{true};
+        bool enabled{true},fourPoint{};
         float coefficient{},amplitudeScale{1},feedbackGain{},wet{};
         // The recursive modulation clock and its block reset compare native
         // phase words. They are not audio samples or delay-line storage.

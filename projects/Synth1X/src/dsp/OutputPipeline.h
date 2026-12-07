@@ -17,7 +17,11 @@ namespace synth1x::dsp
         // The engine invokes preparation phases at their existing lifecycle
         // boundaries. Keeping them separate preserves rate-change retention.
         void setOversamplingFactor(int factor) noexcept
-        {audioOversampler.setFactor(factor);nativeMultiEffect.setOversamplingFactor(factor);}
+        {
+            audioOversampler.setFactor(factor);
+            nativeMultiEffect.setOversamplingFactor(factor);
+            wetEffects.setFourPointChorus(factor>1);
+        }
         void prepareGain(float rate,bool preserve);
         void prepareProcessors(float rate,bool preserve);
         void prepareEffects(const ::synth1x::audio::ProcessSpec&,bool preserveVoices,bool rateChanged);
