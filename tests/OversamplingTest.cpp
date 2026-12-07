@@ -96,10 +96,16 @@ TEST(Oversampling, LinearSilenceSkipPreservesTailsAndResumesAcrossDriveChanges)
 
 TEST(Oversampling, ImpulseDelayMatchesReportedLatencyAndDCGainStaysUnity)
 {
+    for(float rate:{44100.f,48000.f})
     for(int factor:synth1x::dsp::OversamplingSettings::factors)
     {
+        SCOPED_TRACE(rate);
         SCOPED_TRACE(factor);
-        synth1x::dsp::AudioDownsampler voice;
+        auto bridge=std::make_unique<synth1x::host::ProcessorBridge>();
+        bridge->prepare(rate,64);
+        ASSERT_TRUE(bridge->setOversamplingFactor(factor));
+        synth1x::dsp::VoiceAudioDownsampler voice;
+        voice.setExtendedFinalStage(synth1x::dsp::OversamplingSettings::extendedVoiceDecimation(rate));
         synth1x::dsp::StereoOversampler output;
         voice.setFactor(factor);output.setFactor(factor);
         std::vector<double> impulse(512);
@@ -107,19 +113,42 @@ TEST(Oversampling, ImpulseDelayMatchesReportedLatencyAndDCGainStaysUnity)
         {
             std::array<float,16> input{};
             if(frame==0)input[0]=static_cast<float>(factor);
-            const auto value=output.process(voice.process(input),0,[](float*,float*,int){});
+            const auto value=output.process(voice.process(input.data(),input.data())[0],0,[](float*,float*,int){});
             impulse[frame]=value[0];
         }
         const auto peak=std::max_element(impulse.begin(),impulse.end());
-        EXPECT_EQ(std::distance(impulse.begin(),peak),synth1x::dsp::OversamplingSettings::latency(factor));
+        EXPECT_EQ(std::distance(impulse.begin(),peak),bridge->latencySamples());
         float steady=0;
         for(int frame=0;frame<1024;++frame)
         {
             std::array<float,16> input{};input.fill(1.f);
-            steady=output.process(voice.process(input),1,[](float*,float*,int){})[0];
+            steady=output.process(voice.process(input.data(),input.data())[0],1,[](float*,float*,int){})[0];
         }
         EXPECT_NEAR(steady,1.f,2e-5f);
     }
+}
+
+TEST(Oversampling, ExtendedVoiceStageSuppressesFoldbackAtTwentyKilohertz)
+{
+    const auto rms=[](bool extended,double frequency) {
+        synth1x::dsp::VoiceAudioDownsampler voice;
+        voice.setFactor(2);
+        voice.setExtendedFinalStage(extended);
+        constexpr int warmup=512, measured=4410;
+        constexpr double tau=6.283185307179586;
+        double power=0;
+        for(int frame=0;frame<warmup+measured;++frame)
+        {
+            std::array<float,2> input;
+            for(int step=0;step<2;++step)
+                input[step]=static_cast<float>(std::sin(tau*frequency*(2*frame+step)/88200));
+            const float sample=voice.process(input.data(),input.data())[0];
+            if(frame>=warmup)power+=double(sample)*sample;
+        }
+        return std::sqrt(power/measured);
+    };
+    EXPECT_GT(rms(true,20000),0.70);
+    EXPECT_LT(rms(true,24100),0.1*rms(false,24100));
 }
 
 TEST(Oversampling, CubicShapingSuppressesFoldedThirdHarmonicAtEveryHigherFactor)

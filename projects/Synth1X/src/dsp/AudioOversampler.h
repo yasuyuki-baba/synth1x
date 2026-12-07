@@ -106,13 +106,77 @@ private:
 using OversamplingFilter=OversamplingFir<float>;
 
 template<class Sample>
+class ExtendedFinalStage
+{
+    static constexpr int delay=32+2*OversamplingSettings::extendedVoiceDelay;
+    static constexpr int taps=2*delay+1;
+
+public:
+    ExtendedFinalStage() noexcept { (void)coefficients(); }
+    void reset() noexcept { history={};head=taps-1; }
+
+    Sample process(Sample even,Sample odd) noexcept
+    {
+        push(even);
+        const auto* recent=history.data()+head+taps;
+        const auto& weights=coefficients();
+        Sample output=recent[-delay]*Sample(weights[delay]);
+        for(int i=1;i<delay;i+=2)
+            output+=(recent[-i]+recent[-(taps-1-i)])*Sample(weights[i]);
+        push(odd);
+        return output;
+    }
+
+    bool enabled=false;
+
+private:
+    static const std::array<float,taps>& coefficients() noexcept
+    {
+        static const auto weights=[] {
+            std::array<float,taps> result{};
+            constexpr double pi=3.14159265358979323846;
+            double sum=0;
+            for(int i=0;i<taps;++i)
+            {
+                const int n=i-delay;
+                const double window=.42-.5*std::cos(2*pi*i/(taps-1))+.08*std::cos(4*pi*i/(taps-1));
+                result[i]=static_cast<float>(n==0 ? .5 : n%2==0 ? 0 : std::sin(.5*pi*n)/(pi*n)*window);
+                sum+=result[i];
+            }
+            for(auto& tap:result)tap=static_cast<float>(tap/sum);
+            return result;
+        }();
+        return weights;
+    }
+
+    void push(Sample value) noexcept
+    {
+        if(++head==taps)head=0;
+        history[head]=history[head+taps]=value;
+    }
+
+    // Mirroring keeps both sides of each symmetric pair contiguous at the wrap.
+    std::array<Sample,taps*2> history{};
+    int head=taps-1;
+};
+
+template<class Sample,bool extended=false>
 class OversamplingDownsampler
 {
 public:
     void setFactor(int next) noexcept
     { if(OversamplingSettings::valid(next) && next!=factor){factor=next;reset();} }
     int getFactor() const noexcept { return factor; }
-    void reset() noexcept { for(auto& stage:stages)stage.reset(); }
+    void setExtendedFinalStage(bool enable) noexcept
+    {
+        if constexpr(extended)
+            if(finalStage.enabled!=enable){finalStage.enabled=enable;reset();}
+    }
+    void reset() noexcept
+    {
+        for(auto& stage:stages)stage.reset();
+        if constexpr(extended)finalStage.reset();
+    }
     Sample process(const std::array<Sample,16>& input) noexcept
     {
         if(factor==1)return input[0];
@@ -120,6 +184,8 @@ public:
         int count=factor;
         for(int stage=0;count>1;++stage,count/=2)
         {
+            if constexpr(extended)
+                if(count==2 && finalStage.enabled)return finalStage.process(values[0],values[1]);
 #if SYNTH1X_STEREO_UNFUSED
             if constexpr(std::is_same_v<Sample,StereoFloat>)
             {
@@ -148,6 +214,8 @@ public:
 private:
     int factor=1;
     std::array<OversamplingFir<Sample>,4> stages;
+    struct NoExtendedStage {};
+    [[no_unique_address]] std::conditional_t<extended,ExtendedFinalStage<Sample>,NoExtendedStage> finalStage;
 };
 
 using AudioDownsampler=OversamplingDownsampler<float>;
@@ -184,7 +252,8 @@ private:
 
 using AudioUpsamplingStage=UpsamplingStage<float>;
 
-class StereoAudioDownsampler
+template<bool extended=false>
+class StereoDownsampler
 {
 public:
     void setFactor(int next) noexcept
@@ -193,6 +262,14 @@ public:
         down.setFactor(next);
 #else
         for(auto& channel:down)channel.setFactor(next);
+#endif
+    }
+    void setExtendedFinalStage(bool enable) noexcept
+    {
+#if SYNTH1X_STEREO_UNFUSED
+        down.setExtendedFinalStage(enable);
+#else
+        for(auto& channel:down)channel.setExtendedFinalStage(enable);
 #endif
     }
     void reset() noexcept
@@ -222,7 +299,7 @@ public:
         return down.process(frames).read();
     }
 private:
-    OversamplingDownsampler<StereoFloat> down;
+    OversamplingDownsampler<StereoFloat,extended> down;
 #else
     std::array<float,2> process(const std::array<float,16>& left,
                                const std::array<float,16>& right) noexcept
@@ -230,9 +307,12 @@ private:
         return {down[0].process(left),down[1].process(right)};
     }
 private:
-    std::array<AudioDownsampler,2> down;
+    std::array<OversamplingDownsampler<float,extended>,2> down;
 #endif
 };
+
+using StereoAudioDownsampler=StereoDownsampler<>;
+using VoiceAudioDownsampler=StereoDownsampler<true>;
 
 class StereoOversampler
 {

@@ -198,6 +198,29 @@ the applicable product suite. Add cases and exact timelines for the behavior
 being changed, and use additional observations when the selected TSV fields do
 not cover it.
 
+## Oversampling example
+
+The README spectrum uses a [hard-sync test patch](oversampling-hard-sync.sy1)
+with a sine master and a saw slave. Only the slave is audible in the
+oscillator mix. Synth1X Release build `ffe2324` rendered MIDI note 84 (C6)
+at a 48 kHz output sample rate and a 256-frame block size.
+
+```sh
+for factor in 1 4 16; do
+  SYNTH1X_PROBE_SAMPLE_RATE=48000 SYNTH1X_PROBE_BLOCK_SIZE=256 \
+    SYNTH1X_PROBE_VELOCITY=127 SYNTH1X_NOTE_OFF_SEC=1.5 \
+    build/core/Synth1XProbe --float-wav -p docs/validation/oversampling-hard-sync.sy1 \
+    -n 84 -d 1.6 --oversampling "$factor" -o "build/core/sync-${factor}x.wav"
+done
+```
+
+The plot shows a one-second Blackman-windowed FFT of the left channel from
+0.25 to 1.25 seconds. All three panels use the same dBFS scale. Within
+30 Hz to 20 kHz, bins within ±7 Hz of each harmonic of the measured
+fundamental (about 1,046.5 Hz) count as harmonic energy. The ratio of
+remaining energy to harmonic energy was −14.5 dB at 1×, −40.6 dB at 4× and
+−52.8 dB at 16×. This ratio is an aliasing indicator for this steady note.
+
 ## Independent original-instrument observations
 
 When reporting an independent original-instrument observation, identify the exact
