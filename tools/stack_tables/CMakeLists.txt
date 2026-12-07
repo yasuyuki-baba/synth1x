@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.25)
+project(StackTableGenerator LANGUAGES CXX)
+add_executable(StackTableGenerator generate.cpp)
+target_compile_features(StackTableGenerator PRIVATE cxx_std_20)
+target_include_directories(StackTableGenerator PRIVATE ../../projects/Synth1X/src/dsp)

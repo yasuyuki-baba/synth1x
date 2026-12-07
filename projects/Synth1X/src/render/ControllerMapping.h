@@ -3,7 +3,7 @@
 #include "../midi/ControllerChoices.h"
 #include "../patch/Synth1EnvelopeTime.h"
 #include "../patch/Synth1Tuning.h"
-#include "../dsp/SubOscillatorStack.h"
+#include "../dsp/SubOscillator.h"
 #include "../dsp/StereoBalance.h"
 #include "../dsp/Portamento.h"
 #include "FilterParameterMapping.h"
@@ -71,7 +71,7 @@ namespace synth1x::render
             case Destination::pan: p.pan = dsp::StereoBalance::panFromDial(dial); return true;
             case Destination::oscPhaseShift: p.oscillatorPhaseDial = dial; return true;
             case Destination::unisonPhaseShift: p.unisonPhaseDial = dial; return true;
-            case Destination::osc1SubLevel: p.subOscGain = dsp::SubOscillatorStack::level(dial); return true;
+            case Destination::osc1SubLevel: p.subOscGain = dsp::SubOscillator::level(dial); return true;
             case Destination::delayTone: p.delay.tone = unit; return true;
             case Destination::none: return false;
         }

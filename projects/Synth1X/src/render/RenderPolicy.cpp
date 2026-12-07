@@ -1,6 +1,6 @@
 #include "RenderPolicy.h"
 #include "../RenderControls.h"
-#include "../dsp/SubOscillatorStack.h"
+#include "../dsp/SubOscillator.h"
 #include <algorithm>
 
 namespace synth1x::render
@@ -29,7 +29,7 @@ namespace synth1x::render
         target.nativePhaser=input.effectEnabled && type>=6 && type<=9;
         target.nativePhaserPairs=type==7 ? 2 : type==8 ? 4 : type==9 ? 6 : 1;
         target.osc1StackDial=std::clamp(input.stackDial,0,127);
-        target.subOscGain=dsp::SubOscillatorStack::level(input.subLevelDial);
+        target.subOscGain=dsp::SubOscillator::level(input.subLevelDial);
         target.modEnv.amountDial=input.modulationAmountDial;
         target.modEnv.attackDial=input.modulationAttackDial;
         target.modEnv.decayDial=input.modulationDecayDial;

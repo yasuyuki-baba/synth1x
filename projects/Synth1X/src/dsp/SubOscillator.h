@@ -1,11 +1,10 @@
 #pragma once
-#include "WaveTableRead.h"
 #include <algorithm>
 #include <cstdint>
 
 namespace synth1x::dsp
 {
-    struct SubOscillatorStack
+    struct SubOscillator
     {
         // Win64 0x2943b, followed by 0x3e540. Preserve the serialized knob.
         static float level(int dial) noexcept

@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include "dsp/OscillatorAudioRenderer.h"
 #include "dsp/AudioOversampler.h"
+#include "dsp/OscillatorTables.h"
+#include "dsp/StackTableData.h"
 #include <bit>
 #include <cmath>
 
@@ -24,6 +26,34 @@ synth1x::WaveTableBank generatedBank()
 }
 
 
+TEST(OscillatorRead, DirectTablesPreserveTheNativeCycleInEveryFrequencyBand)
+{
+    using namespace synth1x::dsp;
+    const std::vector<float> native(oscillatorSine.begin(),oscillatorSine.end());
+    constexpr auto density=StackTableData::length/StackTableData::nativeLength;
+    const auto bits = [](float value) { return std::bit_cast<uint32_t>(value); };
+    const auto saw=buildNativeSaw(native);
+    const auto triangle=buildNativeTriangle(native);
+    ASSERT_EQ(saw.data.size()*density,StackTableData::bandSamples);
+    for(size_t i=0;i<native.size();++i)
+    {
+        ASSERT_EQ(native[i],StackTableData::sine[i*density]);
+        ASSERT_EQ(bits(StackTableData::nativeSine[i]),bits(StackTableData::sine[i*density]));
+    }
+    for(const auto& band:saw.infos)
+        for(size_t i=0;i<band.length;++i)
+        {
+            const auto index=band.offset+i;
+            ASSERT_EQ(saw.data[index],StackTableData::saw[index*density]);
+            ASSERT_EQ(triangle.data[index],StackTableData::triangle[index*density]);
+            ASSERT_EQ(bits(StackTableData::nativeSaw[index]),bits(StackTableData::saw[index*density]));
+            ASSERT_EQ(bits(StackTableData::nativeTriangle[index]),bits(StackTableData::triangle[index*density]));
+            ASSERT_EQ(bits(StackTableData::nativeSquare[index]),bits(StackTableData::square[index*density]));
+            const auto opposite=band.offset+((i+band.length/2)&(band.length-1));
+            ASSERT_EQ(.5f*(saw.data[index]-saw.data[opposite]),StackTableData::square[index*density]);
+        }
+}
+
 TEST(OscillatorRead, EveryTableReadUsesAdjacentSamplesWithoutAdvancingPhase)
 {
     for(double rate:{44100.,96000.})
@@ -36,14 +66,14 @@ TEST(OscillatorRead, EveryTableReadUsesAdjacentSamplesWithoutAdvancingPhase)
             for(unsigned bin:{0u,31u,511u,1023u,2047u})
             {
                 oscillator.setPhaseFixed27(bin<<16);
-                const float first=oscillator.renderSample(shape,.5f,0,&bank);
+                const float first=oscillator.readSample(shape,.5f,0,&bank);
                 oscillator.setPhaseFixed27(((bin+1)&2047u)<<16);
-                const float second=oscillator.renderSample(shape,.5f,0,&bank);
+                const float second=oscillator.readSample(shape,.5f,0,&bank);
                 for(unsigned fraction:{0u,8192u,32768u,57344u})
                 {
                     const unsigned phase=(bin<<16)|fraction;oscillator.setPhaseFixed27(phase);
                     const float weight=static_cast<float>(fraction)/65536.f;
-                    EXPECT_EQ(oscillator.renderSample(shape,.5f,0,&bank),first+weight*(second-first));
+                    EXPECT_EQ(oscillator.readSample(shape,.5f,0,&bank),first+weight*(second-first));
                     EXPECT_EQ(oscillator.getPhaseFixed27(),phase);
                 }
             }
@@ -120,8 +150,8 @@ TEST(OscillatorRead, RingAlwaysUsesProductMixAndSuppressesFmPhaseOffsets)
         std::array<float,2> frame{};
         for(int i=0;i<256;++i)
         {
-            const float carrier=first.renderSample(3,.5f,0,&bank);
-            float modulator=second.renderSample(shape,.5f,0,&bank);
+            const float carrier=first.readSample(3,.5f,0,&bank);
+            float modulator=second.readSample(shape,.5f,0,&bank);
             if(shape==4 && !fmSelected)modulator*=.65f;
             if(shape==1 && fmSelected)modulator*=2.f;
             const float expected=(modulator*mix)*carrier+carrier*(1.f-mix);
@@ -674,6 +704,49 @@ TEST(OscillatorRead, CeilingAppliesAfterPitchModulation)
     }
 }
 
+TEST(OscillatorRead, TonalOscillatorsReadFineCyclesOnlyBetweenHostSamples)
+{
+    constexpr size_t length=2048*synth1x::WaveTableBank::fineDensity;
+    std::vector<float> fine(length);
+    for(size_t i=0;i<length;++i)fine[i]=1.f+static_cast<float>(i)/length;
+    synth1x::ShapeTables shape;
+    shape.infos={{0,2048,24000}};
+    shape.data.resize(2048,0.f);
+    shape.fineSamples=fine.data();
+    synth1x::WaveTableBank bank;
+    for(int wave:{0,1,2,3,5})bank.setShapeTables(wave,shape);
+    for(int wave:{0,1,2,3})for(float mix:{0.f,1.f})
+    {
+        synth1x::dsp::OscillatorSection oscillator;
+        oscillator.prepare({48000,64,2});
+        oscillator.params={wave,wave};
+        oscillator.resetPhase(0.f);
+        std::array<float,4> samples{};
+        oscillator.processFrame(samples.data(),4,{.firstFrequency=1500,.secondFrequency=1500,
+            .mix=mix,.bank=&bank,.pulseWidthBins=512.5f});
+        EXPECT_EQ(samples[0],0.f);
+        for(int step=1;step<4;++step)
+        {
+            const float expected=wave==1 ? -.5f*512.5f/2048.f : 1.f+step/128.f;
+            EXPECT_FLOAT_EQ(samples[step],expected);
+        }
+    }
+
+    // Isolate the sub with an absent main waveform and unit sub level.
+    for(int wave:{0,1,2,3})
+    {
+        synth1x::dsp::OscillatorSection oscillator;
+        oscillator.prepare({48000,64,2});
+        oscillator.params={-1,-1};
+        std::array<float,4> samples{};
+        oscillator.processFrame(samples.data(),4,{.firstFrequency=1500,.secondFrequency=1500,
+            .subGain=1.f,.subShape=wave,.subOctave=-1,.bank=&bank});
+        EXPECT_EQ(samples[0],0.f);
+        for(int step=1;step<4;++step)
+            EXPECT_FLOAT_EQ(samples[step],.5f*(1.f+step/256.f));
+    }
+}
+
 TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlChanges)
 {
     const auto bank=generatedBank();
@@ -791,7 +864,7 @@ TEST(OscillatorRead, FineFmTrajectorySuppressesAnAboveNyquistCarrierWithoutRetun
     }
 }
 
-TEST(OscillatorRead, AudioAndFmUseTheSameFloatTableRead)
+TEST(OscillatorRead, FloatTableInterpolationPreservesPhase)
 {
     synth1x::ShapeTables table;table.infos.push_back({0,2048,100000});table.data.assign(2048,0);
     table.data[0]=1.0;table.data[1]=std::nextafter(-1.0f,0.0f);
@@ -800,6 +873,5 @@ TEST(OscillatorRead, AudioAndFmUseTheSameFloatTableRead)
     oscillator.setPhaseFixed27(1u<<15);
     const auto sample=oscillator.readSample(3,.5,0,&bank);
     EXPECT_EQ(sample,0.0f);
-    EXPECT_EQ(oscillator.renderSample(3,.5,0,&bank),sample);
     EXPECT_EQ(oscillator.getPhaseFixed27(),1u<<15);
 }

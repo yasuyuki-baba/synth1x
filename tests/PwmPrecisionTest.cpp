@@ -134,7 +134,7 @@ TEST(PwmPrecision, CommonReadPreservesIntegralOffsetsAndWrapsWithoutAdvancingPha
         EXPECT_EQ(synth1x::dsp::PulseWidthRead::interpolate(bins,sample),expected);
         const float a=pulseAtOffset(low);
         const float b=pulseAtOffset(low+1);
-        EXPECT_EQ(oscillator.renderSample(1,.5f,0,&bank,bins),a+(b-a)*static_cast<float>(bins-low));
+        EXPECT_EQ(oscillator.readSample(1,.5f,0,&bank,bins),a+(b-a)*static_cast<float>(bins-low));
         EXPECT_EQ(oscillator.getPhaseFixed27(),phase);
     }
 }

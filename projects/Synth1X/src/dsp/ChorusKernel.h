@@ -76,6 +76,7 @@ namespace synth1x::dsp
             if(value && !enabled)ring.fill(0);
             enabled=value;
         }
+        void setFourPointInterpolation(bool value) noexcept {fourPoint=value;}
         bool setVoices(int voices) noexcept
         {
             if(voices!=1 && voices!=2 && voices!=4)return false;
@@ -123,31 +124,8 @@ namespace synth1x::dsp
                 ring[2*at]=send ? dry[2*i]*wet+send[2*i] : dry[2*i]*wet;
                 ring[2*at+1]=send ? dry[2*i+1]*wet+send[2*i+1] : dry[2*i+1]*wet;
             }
-            if(phaseCos>initialCosine){phaseSin=0;phaseCos=initialCosine;}
-            for(int i=0;i<frames;++i)
-            {
-                const float clockCoefficient=static_cast<float>(coefficient);
-                phaseSin-=clockCoefficient*phaseCos;
-                phaseCos+=phaseSin*clockCoefficient;
-                const float baseOffset=-(delayExtent-delayFrames);
-                const float leftOffset=baseOffset+phaseExtent*phaseSin;
-                const float rightOffset=type==1 ? leftOffset : baseOffset+phaseExtent*phaseCos;
-                const float left=continuousTap(leftOffset,0);
-                const float right=continuousTap(rightOffset,1);
-                if(type==4)
-                {
-                    const float mirrorLeft=continuousTap(2.0f*baseOffset-leftOffset,0);
-                    const float mirrorRight=continuousTap(2.0f*baseOffset-rightOffset,1);
-                    const float leftCross=left*.1f+mirrorLeft*.9f;
-                    float leftMix=left*.9f+mirrorLeft*.1f;leftMix+=right*.7f;
-                    leftMix=mirrorRight*.3f+leftMix;
-                    float rightMix=right*.3f+leftCross;rightMix+=mirrorRight*.7f;
-                    dry[2*i]=leftMix+dry[2*i];dry[2*i+1]=rightMix+dry[2*i+1];
-                }
-                else {dry[2*i]+=left;dry[2*i+1]+=right;}
-                ring[2*write]+=left*feedbackGain;ring[2*write+1]+=right*feedbackGain;
-                write=(write+1)&mask;read=(read+1)&mask;
-            }
+            if(fourPoint)renderTaps<true>(dry,frames);
+            else renderTaps<false>(dry,frames);
         }
         float getDelayFramesContinuous() const noexcept {return delayExtent;}
         float getPeriodContinuous() const noexcept {return periodExtent;}
@@ -165,6 +143,38 @@ namespace synth1x::dsp
         float getPhaseSin() const noexcept {return phaseSin;}
         float getPhaseCos() const noexcept {return phaseCos;}
     private:
+        template<bool useFourPoint>
+        void renderTaps(float* dry,int frames) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            if(phaseCos>initialCosine){phaseSin=0;phaseCos=initialCosine;}
+            for(int i=0;i<frames;++i)
+            {
+                const float clockCoefficient=static_cast<float>(coefficient);
+                phaseSin-=clockCoefficient*phaseCos;
+                phaseCos+=phaseSin*clockCoefficient;
+                const float baseOffset=-(delayExtent-delayFrames);
+                const float leftOffset=baseOffset+phaseExtent*phaseSin;
+                const float rightOffset=type==1 ? leftOffset : baseOffset+phaseExtent*phaseCos;
+                const float left=continuousTap<useFourPoint>(leftOffset,0);
+                const float right=continuousTap<useFourPoint>(rightOffset,1);
+                if(type==4)
+                {
+                    const float mirrorLeft=continuousTap<useFourPoint>(2.0f*baseOffset-leftOffset,0);
+                    const float mirrorRight=continuousTap<useFourPoint>(2.0f*baseOffset-rightOffset,1);
+                    const float leftCross=left*.1f+mirrorLeft*.9f;
+                    float leftMix=left*.9f+mirrorLeft*.1f;leftMix+=right*.7f;
+                    leftMix=mirrorRight*.3f+leftMix;
+                    float rightMix=right*.3f+leftCross;rightMix+=mirrorRight*.7f;
+                    dry[2*i]=leftMix+dry[2*i];dry[2*i+1]=rightMix+dry[2*i+1];
+                }
+                else {dry[2*i]+=left;dry[2*i+1]+=right;}
+                ring[2*write]+=left*feedbackGain;ring[2*write+1]+=right*feedbackGain;
+                write=(write+1)&mask;read=(read+1)&mask;
+            }
+        }
         template<class Mapping> static float interpolateFrames(float dial,Mapping mapping) noexcept
         {
             const int low=static_cast<int>(dial);const float first=mapping(low);
@@ -190,6 +200,7 @@ namespace synth1x::dsp
                 phaseExtent+=amplitude*weight;
             }
         }
+        template<bool useFourPoint>
         float continuousTap(float offset,int channel) const noexcept
         {
             // Keep the fractional offset independent of the integer ring cursor.
@@ -198,7 +209,21 @@ namespace synth1x::dsp
             const float fraction=offset-whole;
             const int index=(read+static_cast<int>(whole))&mask,next=(index+1)&mask;
             const float a=ring[2*index+channel],b=ring[2*next+channel];
-            return a+(b-a)*fraction;
+            const float linear=a+(b-a)*fraction;
+            if constexpr(useFourPoint)
+            {
+                if(fraction==0.0f)return linear;
+                // Keep additional taps within the available delay history.
+                const int age=delayFrames-static_cast<int>(whole);
+                if(age<2 || age>=mask)return linear;
+                const float previous=ring[2*((index-1)&mask)+channel];
+                const float following=ring[2*((next+1)&mask)+channel];
+                const float leftCurvature=previous-2.0f*a+b;
+                const float rightCurvature=a-2.0f*b+following;
+                return linear + fraction*(fraction-1.0f)/6.0f
+                    *((2.0f-fraction)*leftCurvature+(1.0f+fraction)*rightCurvature);
+            }
+            return linear;
         }
         void updateScale() noexcept
         {
@@ -213,7 +238,7 @@ namespace synth1x::dsp
         float depthDial{},feedbackDial{64},depthExtent{},timeDial{},rateDial{};
         float delayExtent{},periodExtent{},phaseExtent{};
         int tailFrames{1},silentFrames{99999999};
-        bool enabled{true};
+        bool enabled{true},fourPoint{};
         float coefficient{},amplitudeScale{1},feedbackGain{},wet{};
         // The recursive modulation clock and its block reset compare native
         // phase words. They are not audio samples or delay-line storage.

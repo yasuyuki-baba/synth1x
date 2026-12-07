@@ -1,5 +1,7 @@
 #pragma once
 #include "CompatibleControlCurve.h"
+#include "WaveTableRead.h"
+#include "PulseWidthRead.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,6 +10,21 @@ namespace synth1x::dsp
 {
     struct OscillatorStack
     {
+        // Stack truncates native coordinates and rounds fine coordinates to the nearest bin.
+        // A native pulse width is at least ten bins; zero selects a direct table read.
+        template<unsigned extraBits=0>
+        static float read(const float* table,uint32_t phase,PulseWidthRead::Coordinate width={}) noexcept
+        {
+            uint32_t index;
+            if constexpr(extraBits==0)index=WaveTableRead::index(phase);
+            else index=WaveTableRead::nearestIndex<extraBits>(phase);
+            const float origin=table[index];
+            if(width.low==0)return origin;
+            return width.fromSaw<false>(origin,[&](uint32_t offset) {
+                return table[(index+(offset<<extraBits))&WaveTableRead::indexMask<extraBits>];
+            });
+        }
+
         static float depth(float dial) noexcept
         {return compatibleControlCurve(std::clamp(dial,0.0f,127.0f),[](int value){return depthKnot(value);});}
         static std::array<float,8> frequencies(float base,float dial) noexcept

@@ -40,7 +40,7 @@ TEST(OscillatorBehavior, GeneratedSineHasRequestedPitchAcrossRates)
         float previous=0;
         for(int i=0;i<static_cast<int>(rate/2);++i)
         {
-            const float value=oscillator.renderSample(3,.5f,0,&bank);
+            const float value=oscillator.readSample(3,.5f,0,&bank);
             ASSERT_TRUE(std::isfinite(value));
             if(previous<0 && value>=0) crossings.push_back(i-value/(value-previous));
             previous=value; oscillator.advancePhase();
@@ -60,12 +60,12 @@ TEST(OscillatorBehavior, OctaveFrequencyDoublesPitchAndResetRestoresPhase)
     EXPECT_NEAR(float(high.getPhaseIncFixed27())/low.getPhaseIncFixed27(),2,1e-5f);
     std::vector<float> first;
     for(int i=0;i<257;++i)
-    { first.push_back(low.renderSample(3,.5f,0,&bank)); low.advancePhase(); }
+    { first.push_back(low.readSample(3,.5f,0,&bank)); low.advancePhase(); }
     ASSERT_NE(low.getPhaseFixed27(),0u);
     low.reset();
     EXPECT_EQ(low.getPhaseFixed27(),0u);
     for(float expected:first)
-    { EXPECT_EQ(low.renderSample(3,.5f,0,&bank),expected); low.advancePhase(); }
+    { EXPECT_EQ(low.readSample(3,.5f,0,&bank),expected); low.advancePhase(); }
 }
 
 TEST(OscillatorBehavior, UnchangedPitchUsesTheNewSampleRateWithoutResettingPhase)
