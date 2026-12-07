@@ -49,13 +49,14 @@ public:
         Sample result=Sample(h[32])*history[center];
         int index=head-1;
         if(index<0)index+=65;
-        // Visit odd taps in coefficient order, wrapping within one ring.
-        for(int i=1;i<65;i+=2)
-        {
+        // Split the odd taps at the ring boundary, retaining coefficient order.
+        const int firstEnd=std::min(65,(index & ~1)+3);
+        int i=1;
+        for(;i<firstEnd;i+=2,index-=2)
             result+=Sample(h[i])*history[index];
-            index-=2;
-            if(index<0)index+=65;
-        }
+        index+=65;
+        for(;i<65;i+=2,index-=2)
+            result+=Sample(h[i])*history[index];
         return result;
     }
     std::array<Sample,2> processAdjacentOutputs(const Sample* input) noexcept
@@ -78,16 +79,18 @@ public:
         // supplies the first output now and the second output on the next tap.
         auto later=history[wrap(head+64)];
         int index=wrap(head+62);
-        for(int i=1;i<63;i+=2)
-        {
-            const auto earlier=history[index];
-            const Sample weight=h[i];
+        const int firstEnd=std::min(63,(index & ~1)+3);
+        int i=1;
+        const auto accumulate=[&](int tap,int position) {
+            const auto earlier=history[position];
+            const Sample weight=h[tap];
             first+=weight*earlier;
             second+=weight*later;
             later=earlier;
-            index-=2;
-            if(index<0)index+=65;
-        }
+        };
+        for(;i<firstEnd;i+=2,index-=2)accumulate(i,index);
+        index+=65;
+        for(;i<63;i+=2,index-=2)accumulate(i,index);
         const Sample last=h[63];
         first+=last*oldest;
         second+=last*later;
@@ -298,17 +301,24 @@ private:
     std::array<Sample,16> upsample(Sample input,std::array<UpsamplingStage<Sample>,4>& stages) noexcept
     {
         std::array<Sample,16> values{};
-        values[0]=input;
-        for(int count=1,stage=0;count<factor;count*=2,++stage)
+        if(factor==2)
         {
-            std::array<Sample,16> next;
-            for(int i=0;i<count;++i)
+            const auto pair=stages[0].process(input);
+            values[0]=pair[0];
+            values[1]=pair[1];
+            return values;
+        }
+        values[0]=input;
+        // Start with the input on the final sample grid. Each stage fills
+        // the gaps in order, so it cannot overwrite the next input.
+        for(int stride=factor,stage=0;stride>1;stride/=2,++stage)
+        {
+            for(int i=0;i<factor;i+=stride)
             {
                 const auto pair=stages[stage].process(values[i]);
-                next[2*i]=pair[0];
-                next[2*i+1]=pair[1];
+                values[i]=pair[0];
+                values[i+stride/2]=pair[1];
             }
-            std::copy_n(next.begin(),2*count,values.begin());
         }
         return values;
     }
