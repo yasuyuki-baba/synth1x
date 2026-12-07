@@ -63,29 +63,6 @@ flowchart TD
     voices --> output
 ```
 
-## Oversampling
-
-Synth1X offers 2×, 4×, 8× and 16× oversampling in addition to its 1× mode.
-Hard sync can generate harmonics above half the output sample rate. These
-can fold back into the audible range as unwanted tones, a form of digital
-distortion called aliasing. Oversampling runs the synth at a higher internal
-sample rate and filters out high frequencies before converting back to the
-output rate, reducing that foldback.
-
-The difference can be easier to hear on high notes with hard sync or
-strong FM, which can generate substantial high-frequency energy. Mellow
-low notes or patches with a low filter cutoff may sound similar across
-settings.
-
-Higher oversampling settings increase CPU load because the synth processes
-more samples. Try playing the same phrase at 1× and 4×, then choose the
-lowest setting that gives you the sound you want.
-
-![Spectra of the same C6 hard-sync note at 1×, 4× and 16×. Harmonic peaks remain visible at every setting, and the peaks between them fall as oversampling increases.](docs/images/oversampling-spectrum.png)
-
-In this example, the ratio of energy between harmonics to energy at the
-harmonics fell by **26 dB at 4×** and **38 dB at 16×** compared with 1×. [Test conditions](docs/validation/reference-comparisons.md#oversampling-example)
-
 ## Download and install
 
 Download the package for your OS from the
@@ -137,6 +114,29 @@ with the largest RMS difference in the left channel. All three traces in each
 column share the same amplitude scale. The bottom row shows the difference
 between Synth1X and Synth1. The NRMSE labels use the full stereo renders.
 [Results and test conditions](docs/validation/reference-comparisons.md#rydeen-bank-comparison)
+
+## Oversampling
+
+Synth1X offers 2×, 4×, 8× and 16× oversampling in addition to its 1× mode.
+Hard sync can generate harmonics above half the output sample rate. These
+can fold back into the audible range as unwanted tones, a form of digital
+distortion called aliasing. Oversampling runs the synth at a higher internal
+sample rate and filters out high frequencies before converting back to the
+output rate, reducing that foldback.
+
+The difference can be easier to hear on high notes with hard sync or
+strong FM, which can generate substantial high-frequency energy. Mellow
+low notes or patches with a low filter cutoff may sound similar across
+settings.
+
+Higher oversampling settings increase CPU load because the synth processes
+more samples. Try playing the same phrase at 1× and 4×, then choose the
+lowest setting that gives you the sound you want.
+
+![Spectra of the same C6 hard-sync note at 1×, 4× and 16×. Harmonic peaks remain visible at every setting, and the peaks between them fall as oversampling increases.](docs/images/oversampling-spectrum.png)
+
+In this example, the ratio of energy between harmonics to energy at the
+harmonics fell by **26 dB at 4×** and **38 dB at 16×** compared with 1×. [Test conditions](docs/validation/reference-comparisons.md#oversampling-example)
 
 ## Development
 
