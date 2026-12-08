@@ -14,7 +14,10 @@ def main():
         preset = state.with_suffix(extension)
         subprocess.run([exporter, patch, state], check=True)
         subprocess.run([sys.executable, wrapper, state, preset], check=True)
-        subprocess.run([host, plugin_format, plugin, patch, preset], check=True)
+        reference = state.with_suffix(".pcm")
+        # AU registers the built component in-process, once per identifier.
+        subprocess.run([host, plugin_format, plugin, patch, reference], check=True)
+        subprocess.run([host, plugin_format, plugin, preset, reference], check=True)
 
 
 if __name__ == "__main__":
