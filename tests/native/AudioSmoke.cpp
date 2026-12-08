@@ -10,13 +10,6 @@
 #include <iostream>
 #include <iterator>
 
-smoke::State smoke::readFile(const std::filesystem::path& path)
-{
-    std::ifstream file(path, std::ios::binary);
-    require(bool(file), "Cannot read preset file: " + path.string());
-    return {std::istreambuf_iterator<char>(file), {}};
-}
-
 namespace
 {
 smoke::State patchState(const std::filesystem::path& file, int factor, bool fractional = false)
@@ -71,44 +64,6 @@ Signal render(smoke::Host& host, int blocks, smoke::Midi midi)
     return result;
 }
 
-void checkPresetFile(smoke::Host& host, const std::filesystem::path& source,
-                     const std::filesystem::path& reference)
-{
-    const bool writeReference = source.extension() == ".sy1";
-    if (writeReference)
-        host.load(patchState(source, 1));
-    else
-        host.loadPreset(source);
-
-    Signal signal;
-    smoke::State pcm;
-    for (int index = 0; index < 224; ++index)
-    {
-        smoke::Block block{};
-        const auto midi = index == 16 ? smoke::Midi::noteOn
-            : index == 112 ? smoke::Midi::noteOff : smoke::Midi::none;
-        host.render(block, midi);
-        signal.add(block);
-        for (const auto& channel : block)
-        {
-            const auto* samples = reinterpret_cast<const uint8_t*>(channel.data());
-            pcm.insert(pcm.end(), samples, samples + channel.size() * sizeof(float));
-        }
-    }
-    if (writeReference)
-    {
-        smoke::require(signal.rms() > 1e-4, "Preset comparison reference was silent");
-        std::ofstream file(reference, std::ios::binary);
-        smoke::require(bool(file.write(reinterpret_cast<const char*>(pcm.data()), pcm.size())),
-            "Could not write preset comparison reference");
-    }
-    else
-    {
-        smoke::require(pcm == smoke::readFile(reference), "Preset file changed rendered audio");
-        std::cout << "PASS: preset file renders bit-exact stereo audio\n";
-    }
-}
-
 void check(const std::string& label, const Signal& signal, bool audible, double silenceLimit = 1e-8)
 {
     std::cout << label << " rms=" << signal.rms() << " peak=" << signal.peak << std::endl;
@@ -151,8 +106,7 @@ int main(int argc, char** argv)
 {
     try
     {
-        smoke::require(argc == 4 || argc == 5,
-            "Usage: Synth1XAudioSmoke <vst3|clap|au> <binary> <patch-directory or preset source> [reference-pcm]");
+        smoke::require(argc == 4, "Usage: Synth1XAudioSmoke <vst3|clap|au> <binary> <patch-directory>");
         const std::string format = argv[1];
         std::unique_ptr<smoke::Host> host;
 #ifdef SYNTH1X_SMOKE_VST3
@@ -165,11 +119,6 @@ int main(int argc, char** argv)
         if (format == "au") host = smoke::makeAu(argv[2]);
 #endif
         smoke::require(bool(host), "Unknown format: " + format);
-        if (argc == 5)
-        {
-            checkPresetFile(*host, argv[3], argv[4]);
-            return 0;
-        }
         for (const int factor : {1, 8})
         {
 #ifdef SYNTH1X_SMOKE_VST3

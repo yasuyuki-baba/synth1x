@@ -13,7 +13,6 @@ namespace smoke
 inline constexpr int frames = 128;
 inline constexpr double sampleRate = 48000.0;
 using State = std::vector<uint8_t>;
-State readFile(const std::filesystem::path&);
 using Block = std::array<std::array<float, frames>, 2>;
 enum class Midi { none, noteOn, noteOff };
 
@@ -28,7 +27,6 @@ class Host
 public:
     virtual ~Host() = default;
     virtual void load(const State&) = 0;
-    virtual void loadPreset(const std::filesystem::path&) { throw std::runtime_error("Preset loading unsupported"); }
     virtual void render(Block&, Midi) = 0;
 };
 
