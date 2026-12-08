@@ -46,8 +46,13 @@ struct Provider
             const clap_preset_discovery_location_t location{
                 CLAP_PRESET_DISCOVERY_IS_USER_CONTENT | CLAP_PRESET_DISCOVERY_IS_FAVORITE,
                 "Synth1X Favorites", CLAP_PRESET_DISCOVERY_LOCATION_FILE, self.directory.c_str()};
-            return self.indexer->declare_filetype(self.indexer, &type)
-                && self.indexer->declare_location(self.indexer, &location);
+            if (!self.indexer->declare_filetype(self.indexer, &type))
+                return false;
+            std::error_code error;
+            // A clean profile has no published Favorites directory to crawl.
+            if (!fs::is_directory(pathFromUtf8(self.directory.c_str()), error))
+                return true;
+            return self.indexer->declare_location(self.indexer, &location);
         },
         [](auto* provider) { delete static_cast<Provider*>(provider->provider_data); },
         [](auto*, uint32_t kind, const char* location, const auto* receiver) {
