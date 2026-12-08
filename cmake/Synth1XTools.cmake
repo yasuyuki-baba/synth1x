@@ -7,6 +7,9 @@ target_include_directories(CompareWaves PRIVATE projects/Synth1X/src)
 set(synth1x_tool_targets Synth1XProbe CompareWaves)
 
 if(SYNTH1X_BUILD_TOOLS)
+    add_executable(Synth1XPresetPrototype tools/synth1x_preset_prototype.cpp)
+    target_link_libraries(Synth1XPresetPrototype PRIVATE Synth1XCore)
+    list(APPEND synth1x_tool_targets Synth1XPresetPrototype)
     # Deliberately excluded from normal builds and never linked into native products.
     synth1x_add_core(Synth1XDiagnosticCore EXCLUDE_FROM_ALL)
     target_compile_definitions(Synth1XDiagnosticCore PUBLIC SYNTH1X_OFFLINE_DIAGNOSTICS=1)

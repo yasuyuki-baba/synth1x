@@ -1,7 +1,27 @@
 #include "Synth1X.h"
 #include "host/PresetSession.h"
 #include "host/PresetFiles.h"
+#if defined(CLAP_API)
+#include "Synth1XClapPresets.h"
+// Delegate the plugin factory and descriptor lifecycle to the pinned SDK.
+#pragma push_macro("CLAP_EXPORT")
+#undef CLAP_EXPORT
+#define CLAP_EXPORT
+#define clap_entry synth1x_sdk_clap_entry
+#endif
 #include "IPlug_include_in_plug_src.h"
+#if defined(CLAP_API)
+#undef clap_entry
+#pragma pop_macro("CLAP_EXPORT")
+extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {
+    CLAP_VERSION, synth1x_sdk_clap_entry.init, synth1x_sdk_clap_entry.deinit,
+    [](const char* id) -> const void* {
+        if (auto* factory = synth1xClapPresetFactory(id))
+            return factory;
+        return synth1x_sdk_clap_entry.get_factory(id);
+    }
+};
+#endif
 #include "ParameterSetup.h"
 #if IPLUG_EDITOR
 #include "editor/EditorPaletteWindow.h"
