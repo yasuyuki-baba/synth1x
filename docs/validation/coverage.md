@@ -35,6 +35,7 @@ use the [validation contract](../contracts/validation.md) and the
 | Area | Checks | Scope |
 | --- | --- | --- |
 | Portable build and tooling | [CTest registrations](../../cmake/PortableTests.cmake) | Naming, header dependencies on supported compilers, gain and WAV diagnostics, probe isolation, version metadata and package preparation. |
+| VST3 and CLAP format validation | [pluginval and clap-validator in native CI](../ci.md#build-checks) | Scanning, plugin lifecycle and format-level processing checks against native build outputs on Linux, Windows and macOS. |
 | Native VST3 host API | [PatchNotificationTest](../../tests/sdk/vst3/PatchNotificationTest.cpp) | Windows/Linux headless checks of parameter publication, host echo, MIDI offsets, Program Change and A/B recall. |
 | Built-plugin audio | [Native smoke tests](../../tests/native/README.md) | Loads actual VST3/CLAP modules and macOS AUv2 through host APIs. Checks sound, silence and state restore without a DAW or audio device. |
 | AU editor lifetime | [AuEditorSmoke](../../tests/native/AuEditorSmoke.mm) | Opens the built AU Cocoa view repeatedly, including requests before the old view is explicitly detached. Requires a macOS graphical session; does not certify DAW behavior. |

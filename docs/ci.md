@@ -38,6 +38,15 @@ CTest output records RMS/peak; failure diagnostics include its logs. This is
 coarse native audio coverage, separate from DAW acceptance and the VST3
 headless patch-publication regression.
 
+Each native job also runs [pluginval](https://github.com/Tracktion/pluginval)
+on the built VST3 at strictness level 5 with GUI tests disabled, and
+[clap-validator](https://github.com/free-audio/clap-validator) on the built
+CLAP. The runner verifies the pinned tool archives by SHA-256 and saves
+validator reports in `build/plugin-validation` for failure diagnostics.
+Validation failures fail the native job. clap-validator skips checks whose
+required capabilities are absent, including preset discovery, configurable
+audio ports, audio input and input note ports supporting native CLAP note events.
+
 The iPlug2 gitlink and lock entry must match. `prepare_native_sdks.py` also fetches
 locked VST3/CLAP/helper commits and required VST3 submodules without relying on
 upstream download-script branch defaults. It records source identities in
@@ -66,6 +75,7 @@ cmake --preset windows-ci -B build "-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;APP"
 # On macOS instead:
 cmake --preset macos-ci -B build "-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP"
 cmake --build build --config Release --parallel 4
+python tools/validate_native_plugins.py --build build --platform windows
 python tools/package_native.py --build build --platform windows --manifest build/dependencies.json --output dist
 # Use --platform macos on macOS.
 # On Linux, use --preset linux with VST3;CLAP;APP and --platform linux.
@@ -105,10 +115,9 @@ Repeated publication updates the same tag's assets; repository visibility is
 unchanged. Distribution follows the [publication requirements](publication/README.md).
 Candidates are unsigned and macOS builds are not notarized.
 
-A native compile/package result does not establish plugin scanning, GUI interaction,
-DAW session compatibility, device behavior or hard real-time guarantees. Those
-remain outside the automated-test inventory; use the separate
-[manual platform guide](validation/manual-platform.md) when that work is requested.
+The format validators scan and instantiate the built plugins in their own
+hosts. For DAW scanning, GUI interaction, session compatibility and device
+behavior, use the [manual platform guide](validation/manual-platform.md).
 
 The Windows/Linux native jobs also run the headless VST3 patch-publication check
 from `tests/sdk/vst3`. It exercises the actual wrapper and controller readback,

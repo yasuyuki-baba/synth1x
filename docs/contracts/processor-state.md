@@ -5,6 +5,9 @@
 `ProcessorBridge` is the SDK-independent host boundary. Parameter IDs, ordering,
 ranges and default values are stable contracts. Continuous GUI controls retain
 fractional host values; selectors and switches use discrete source values.
+The CLAP wrapper declares the host-visible values of the bundled Init patch as
+parameter defaults. These defaults are set when the instance is created and
+remain stable across later edits and state recalls.
 Version 3 processor states render continuous controls without the Synth1 integer
 patch conversion. Versions 1 and 2 retain the legacy integer mapping. Validate saved values
 by stable parameter ID rather than XML child order or numeric text spelling.

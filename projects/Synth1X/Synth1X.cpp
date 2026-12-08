@@ -21,7 +21,16 @@ Synth1X::Synth1X(const InstanceInfo& info)
         synth1x::host::initializeHostParameter(*GetParam(index),index,processor.parameter(index));
     }
     GetParam(qualityParameter)->InitEnum("Oversampling",0,{"1x","2x","4x","8x","16x"},IParam::kFlagCannotAutomate,"Quality");
-    syncParametersFromProcessor();browser.capture(processor);comparison.reset(processor,browser);
+    syncParametersFromProcessor();
+#if defined(CLAP_API)
+    // Publish the host-visible values of the bundled Init patch as CLAP defaults.
+    for (int index = 0; index < synth1x::host::ProcessorBridge::parameterCount; ++index)
+    {
+        auto* parameter = GetParam(index);
+        parameter->SetDefault(parameter->Value());
+    }
+#endif
+    browser.capture(processor);comparison.reset(processor,browser);
 #if defined(APP_API)
     const auto session=synth1x::host::PresetFiles::loadStandaloneState();
     if(!session.empty()){IByteChunk chunk;chunk.PutBytes(session.data(),session.size());UnserializeState(chunk,0);}
