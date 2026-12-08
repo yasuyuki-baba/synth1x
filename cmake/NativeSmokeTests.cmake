@@ -34,7 +34,21 @@ endif()
 foreach(format vst3 clap au)
     if(TARGET Synth1X-${format})
         if(format STREQUAL "vst3")
-            target_sources(Synth1XAudioSmoke PRIVATE tests/native/Vst3Host.cpp)
+            set(vst3_sdk "${IPLUG2_DIR}/Dependencies/IPlug/VST3_SDK")
+            target_sources(Synth1XAudioSmoke PRIVATE tests/native/Vst3Host.cpp
+                "${vst3_sdk}/public.sdk/source/vst/vstpresetfile.cpp"
+                "${vst3_sdk}/base/source/fbuffer.cpp"
+                "${vst3_sdk}/base/source/fstring.cpp"
+                "${vst3_sdk}/base/source/baseiids.cpp"
+                "${vst3_sdk}/base/source/fdebug.cpp"
+                "${vst3_sdk}/base/source/fobject.cpp"
+                "${vst3_sdk}/base/source/updatehandler.cpp"
+                "${vst3_sdk}/base/thread/source/flock.cpp"
+                "${vst3_sdk}/pluginterfaces/base/funknown.cpp"
+                "${vst3_sdk}/pluginterfaces/base/coreiids.cpp")
+            if(WIN32)
+                target_link_libraries(Synth1XAudioSmoke PRIVATE ole32)
+            endif()
         elseif(format STREQUAL "clap")
             target_sources(Synth1XAudioSmoke PRIVATE tests/native/ClapHost.cpp)
         else()
@@ -47,6 +61,14 @@ foreach(format vst3 clap au)
         add_test(NAME NativeAudioSmoke-${format} COMMAND Synth1XAudioSmoke
             ${format} "$<TARGET_FILE:Synth1X-${format}>" "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/patches")
         set_tests_properties(NativeAudioSmoke-${format} PROPERTIES LABELS "native;smoke" TIMEOUT 60)
+        if(NOT format STREQUAL "clap")
+            add_dependencies(Synth1XAudioSmoke Synth1XPresetPrototype)
+            add_test(NAME NativePresetSmoke-${format} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/preset_smoke.py"
+                "$<TARGET_FILE:Synth1XPresetPrototype>" "$<TARGET_FILE:Synth1XAudioSmoke>"
+                ${format} "$<TARGET_FILE:Synth1X-${format}>" "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/patches/0-tone.sy1")
+            set_tests_properties(NativePresetSmoke-${format} PROPERTIES LABELS "native;smoke" TIMEOUT 60)
+        endif()
     endif()
 endforeach()
 if(NOT synth1x_has_smoke_format)
