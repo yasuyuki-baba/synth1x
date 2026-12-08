@@ -94,10 +94,6 @@ if(TARGET Synth1X-au)
     target_sources(Synth1X-au PRIVATE editor/EditorAuViewFactory.mm)
 endif()
 
-if(TARGET Synth1X-clap)
-    target_sources(Synth1X-clap PRIVATE Synth1XClapPresets.cpp)
-endif()
-
 if(TARGET Synth1X-vst3)
     target_sources(Synth1X-vst3 PRIVATE Synth1XVst3.cpp)
     target_compile_definitions(Synth1X-vst3 PRIVATE VST3_NUM_MIDI_IN_CHANS=16 VST3_NUM_CC_CHANS=16)

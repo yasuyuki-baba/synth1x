@@ -8,7 +8,6 @@
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "host/ParameterInfo.h"
-#include "public.sdk/source/vst/vstpresetfile.h"
 #include <algorithm>
 #include <cstring>
 
@@ -36,10 +35,10 @@ using namespace Steinberg::Vst;
 class MemoryStream final : public IBStream
 {
 public:
-    explicit MemoryStream(const State& state, bool appendBypass = false) : bytes(state)
+    explicit MemoryStream(const State& state) : bytes(state)
     {
         // The public iPlug2 VST3 component state appends an int32 bypass word.
-        if (appendBypass) bytes.insert(bytes.end(), sizeof(int32), 0);
+        bytes.insert(bytes.end(), sizeof(int32), 0);
     }
     SMOKE_UNKNOWN(IBStream)
     tresult PLUGIN_API read(void* buffer, int32 count, int32* readBytes) override
@@ -169,7 +168,6 @@ public:
                 // iPlug2 processor class UID with the BABA manufacturer and Sy1X product codes.
                 constexpr TUID expected = INLINE_UID(0xF2AEE70D, 0x00DE4F4E, 0x42414241, 0x53793158);
                 require(FUnknownPrivate::iidEqual(info.cid, expected), "Unexpected Synth1X VST3 class ID");
-                classId = FUID::fromTUID(info.cid);
                 require(factory->createInstance(info.cid, INLINE_UID_OF(IComponent),
                     reinterpret_cast<void**>(&component)) == kResultOk, "VST3 createInstance failed");
                 break;
@@ -196,21 +194,8 @@ public:
     void load(const State& state) override
     {
         stop();
-        MemoryStream stream(state, true);
+        MemoryStream stream(state);
         require(component->setState(&stream) == kResultOk, "VST3 setState failed");
-        start();
-    }
-    void loadPreset(const std::filesystem::path& path) override
-    {
-        stop();
-        MemoryStream stream(readFile(path));
-        require(PresetFile::loadPreset(&stream, classId, component),
-            "VST3 SDK could not load preset file");
-        start();
-    }
-private:
-    void start()
-    {
         ProcessSetup setup{};
         setup.processMode = kOffline;
         setup.symbolicSampleSize = kSample32;
@@ -242,7 +227,6 @@ private:
                 "Incomplete VST3 parameter readback");
         }
     }
-public:
     void render(Block& output, Midi midi) override
     {
         Events events(midi);
@@ -276,7 +260,6 @@ private:
         processing = active = false;
     }
     Module module;
-    FUID classId;
     bool (*exit)() = nullptr;
     IPluginFactory* factory = nullptr;
     IComponent* component = nullptr;
