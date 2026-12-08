@@ -156,6 +156,14 @@ Ctrl/Command/Alt shortcuts remain available. Text entry releases and suspends PC
 notes. Hiding the keyboard, losing editor focus or closing the editor releases
 PC notes and the mouse key retained by the standard control.
 
+On Linux, the standalone app and X11 plug-in editor receive native key events
+over the editor's own X11 connection. iPlug2 requests detectable auto-repeat
+for that connection and filters legacy release/press repeat pairs before
+key translation. VST3 host-forwarded key callbacks can also reach the shared
+keyboard handler. That API can report repeated presses as key-down events but
+provides no metadata to identify a forwarded release/press pair as repeat.
+Hosts may consume keyboard shortcuts before the plug-in receives them.
+
 The on-screen keyboard uses iPlug2's `IVKeyboardControl` for drawing, hit testing,
 dragging and velocity. Mouse and PC notes enter the framework's
 `SendMidiMsgFromUI()` queue and reach the same `ProcessMidiMsg()` path as host
@@ -201,7 +209,7 @@ The native adapter is split by responsibility: `Synth1XEditor.cpp` coordinates
 layout, page visibility and editor lifetime; `editor/EditorControls` owns drawing
 and control input; `editor/Synth1XLibraryEditor.cpp` owns catalog/menu/dialog actions
 and host notification after a successful sound transaction. The native keyboard
-focus helper checks the editor view on Windows/macOS; `ComputerKeyboard` owns the
+focus helper checks the editor view on Windows, macOS and Linux. `ComputerKeyboard` owns the
 SDK-independent PC key map and release behavior. The standard iPlug2 keyboard
 owns mouse interaction; ProcessorBridge receives only MIDI messages. Shared
 native tags and appearance helpers keep layout and library updates consistent. Catalog, selection
