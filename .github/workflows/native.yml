@@ -87,6 +87,8 @@ jobs:
               exit 1
             fi
           done
+      - name: Validate built VST3 and CLAP plugins
+        run: python tools/validate_native_plugins.py --build build --platform ${{ matrix.platform }}
       - name: Package native products
         run: >-
           python tools/package_native.py --build build
@@ -108,6 +110,7 @@ jobs:
             build/CMakeFiles/CMakeConfigureLog.yaml
             build/CMakeCache.txt
             build/dependencies.json
+            build/plugin-validation/
             build/Testing/Temporary/
           if-no-files-found: ignore
           retention-days: 14
