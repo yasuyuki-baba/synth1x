@@ -10,6 +10,13 @@
 #include <iostream>
 #include <iterator>
 
+smoke::State smoke::readFile(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    require(bool(file), "Cannot read preset file: " + path.string());
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
 namespace
 {
 smoke::State patchState(const std::filesystem::path& file, int factor, bool fractional = false)
@@ -64,6 +71,38 @@ Signal render(smoke::Host& host, int blocks, smoke::Midi midi)
     return result;
 }
 
+void checkPresetFile(const auto& makeHost, const std::filesystem::path& patch,
+                     const std::filesystem::path& preset)
+{
+    const auto play = [](smoke::Host& host) {
+        std::vector<smoke::Block> output(224);
+        for (size_t index = 0; index < output.size(); ++index)
+        {
+            const auto midi = index == 16 ? smoke::Midi::noteOn
+                : index == 112 ? smoke::Midi::noteOff : smoke::Midi::none;
+            host.render(output[index], midi);
+        }
+        return output;
+    };
+    auto host = makeHost();
+    host->load(patchState(patch, 1));
+    const auto expected = play(*host);
+    host.reset();
+    host = makeHost();
+    host->loadPreset(preset);
+    const auto actual = play(*host);
+    Signal signal;
+    for (size_t block = 0; block < expected.size(); ++block)
+    {
+        signal.add(expected[block]);
+        for (size_t channel = 0; channel < expected[block].size(); ++channel)
+            smoke::require(std::memcmp(expected[block][channel].data(), actual[block][channel].data(),
+                smoke::frames * sizeof(float)) == 0, "Preset file changed rendered audio");
+    }
+    smoke::require(signal.rms() > 1e-4, "Preset comparison reference was silent");
+    std::cout << "PASS: preset file renders bit-exact stereo audio\n";
+}
+
 void check(const std::string& label, const Signal& signal, bool audible, double silenceLimit = 1e-8)
 {
     std::cout << label << " rms=" << signal.rms() << " peak=" << signal.peak << std::endl;
@@ -106,19 +145,27 @@ int main(int argc, char** argv)
 {
     try
     {
-        smoke::require(argc == 4, "Usage: Synth1XAudioSmoke <vst3|clap|au> <binary> <patch-directory>");
+        smoke::require(argc == 4 || argc == 5,
+            "Usage: Synth1XAudioSmoke <vst3|clap|au> <binary> <patch-directory or source patch> [preset-file]");
         const std::string format = argv[1];
-        std::unique_ptr<smoke::Host> host;
+        const auto makeHost = [&]() -> std::unique_ptr<smoke::Host> {
 #ifdef SYNTH1X_SMOKE_VST3
-        if (format == "vst3") host = smoke::makeVst3(argv[2]);
+            if (format == "vst3") return smoke::makeVst3(argv[2]);
 #endif
 #ifdef SYNTH1X_SMOKE_CLAP
-        if (format == "clap") host = smoke::makeClap(argv[2]);
+            if (format == "clap") return smoke::makeClap(argv[2]);
 #endif
 #ifdef SYNTH1X_SMOKE_AU
-        if (format == "au") host = smoke::makeAu(argv[2]);
+            if (format == "au") return smoke::makeAu(argv[2]);
 #endif
-        smoke::require(bool(host), "Unknown format: " + format);
+            throw std::runtime_error("Unknown format: " + format);
+        };
+        if (argc == 5)
+        {
+            checkPresetFile(makeHost, argv[3], argv[4]);
+            return 0;
+        }
+        auto host = makeHost();
         for (const int factor : {1, 8})
         {
 #ifdef SYNTH1X_SMOKE_VST3

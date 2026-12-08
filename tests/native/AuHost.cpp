@@ -78,8 +78,7 @@ public:
     }
     void load(const State& state) override
     {
-        if (initialized) checked(AudioUnitUninitialize(unit), "AU uninitialize");
-        initialized = false;
+        stop();
         CFPropertyListRef current = nullptr;
         UInt32 size = sizeof(current);
         checked(AudioUnitGetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
@@ -92,15 +91,44 @@ public:
         CFDictionarySetValue(dictionary, key, data);
         CFRelease(key);
         CFRelease(data);
-        CFPropertyListRef property = dictionary;
-        const auto result = AudioUnitSetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
-            &property, sizeof(property));
+        const auto result = setPreset(dictionary);
         CFRelease(dictionary);
         checked(result, "AU set ClassInfo");
+        start();
+    }
+    void loadPreset(const std::filesystem::path& path) override
+    {
+        stop();
+        const auto bytes = readFile(path);
+        const auto data = CFDataCreate(nullptr, bytes.data(), bytes.size());
+        require(data != nullptr, "Could not read AU preset data");
+        const auto preset = CFPropertyListCreateWithData(nullptr, data, kCFPropertyListImmutable, nullptr, nullptr);
+        CFRelease(data);
+        require(preset != nullptr, "Could not parse AU preset property list");
+        const bool valid = CFGetTypeID(preset) == CFDictionaryGetTypeID();
+        const auto result = valid ? setPreset(preset) : kAudioUnitErr_InvalidPropertyValue;
+        CFRelease(preset);
+        checked(result, "AU load preset ClassInfo");
+        start();
+    }
+private:
+    void stop()
+    {
+        if (initialized) checked(AudioUnitUninitialize(unit), "AU uninitialize");
+        initialized = false;
+    }
+    OSStatus setPreset(CFPropertyListRef property)
+    {
+        return AudioUnitSetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
+            &property, sizeof(property));
+    }
+    void start()
+    {
         checked(AudioUnitInitialize(unit), "AudioUnitInitialize");
         initialized = true;
         position = 0;
     }
+public:
     void render(Block& output, Midi midi) override
     {
         if (midi != Midi::none)

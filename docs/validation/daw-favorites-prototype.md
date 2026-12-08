@@ -29,3 +29,12 @@ Compare discovery, display name and preset recall in representative DAWs before
 choosing where the Library publish action should install files. Record whether
 each host requires a rescan or restart. Compare the recalled audio with the
 original patch at the same sample rate, quality and MIDI events.
+
+The native smoke suite exports the authored tone patch and compares its stereo
+output before and after loading each preset file. VST3 uses the SDK's
+`PresetFile` reader. AU passes the parsed property list to the built Audio
+Unit's ClassInfo property on macOS.
+
+```sh
+ctest --test-dir build -C Release -R '^NativePresetSmoke-' --output-on-failure
+```
