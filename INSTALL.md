@@ -3,19 +3,19 @@
 Download the file for your operating system from the **Assets** section of
 the [latest Synth1X release](https://github.com/yasuyuki-baba/synth1x/releases/latest).
 
-| Platform | Download |
-| --- | --- |
-| Windows x64 | `Synth1X-windows.zip` |
-| macOS Apple Silicon | `Synth1X-macos.tar.gz` |
-| Linux x86_64 | `Synth1X-linux.tar.gz` |
+| Platform | Installer | Manual installation |
+| --- | --- | --- |
+| Windows x64 | `Synth1X-windows-setup.exe` | `Synth1X-windows.zip` |
+| macOS Apple Silicon | `Synth1X-macos.dmg` | `Synth1X-macos.tar.gz` |
+| Linux x86_64 | | `Synth1X-linux.tar.gz` |
 
-The extracted package contains a `Synth1X` folder with the plugin products,
+The extracted manual installation archive contains a `Synth1X` folder with the plugin products,
 standalone application, `dependencies.json`, `LICENSE` and `notices/`.
 Products are directly inside `Synth1X/`, not in an `out/` subfolder.
 `dependencies.json` identifies the source and SDK revisions for that build.
 
-Close your DAW and Synth1X before installing or updating. Copy each complete
-product, keeping its original name and contents. When updating, replace the old
+Close your DAW and Synth1X before installing or updating. For a manual installation,
+copy each complete product, keeping its original name and contents. When updating, replace the old
 bundle rather than merging folders. Install only formats your DAW supports.
 Keep the package's license and notice files with your downloaded distribution.
 
@@ -53,7 +53,13 @@ outside this binary baseline; see the [build guide](https://github.com/yasuyuki-
 ## macOS
 
 macOS packages require Apple Silicon (arm64) and macOS 13 or later.
-Intel Macs are not supported. In Finder, choose **Go > Go to Folder…** and
+Open the DMG and run `Synth1X.pkg`. Use **Customize** to choose Standalone,
+VST3, CLAP and AUv2. The installer puts the app in `/Applications` and the
+plug-ins in the corresponding folders under `/Library/Audio/Plug-Ins/`.
+If you previously installed the plug-ins manually in your home folder,
+remove those copies to avoid duplicate entries in your DAW.
+
+For manual installation, in Finder choose **Go > Go to Folder…** and
 enter a destination below. `~` means your home folder. Create missing folders;
 these user-level locations do not require administrator permission.
 
@@ -77,8 +83,10 @@ For the standalone application, try opening it, then use **System Settings >
 Privacy & Security > Open Anyway** if macOS offers that option. Follow the
 system's prompts to open this application.
 
-If a plugin is blocked by download quarantine and you trust the package's source,
-open Terminal and run only the command for each product you installed:
+If a plug-in is blocked by download quarantine and you trust the package's source,
+open Terminal and run only the command for each product you installed. The
+paths below are for manual installations. For a PKG installation, use
+`/Library/Audio/Plug-Ins/` without the `$HOME` prefix.
 
 ```sh
 xattr -dr com.apple.quarantine "$HOME/Library/Audio/Plug-Ins/VST3/Synth1X.vst3"
@@ -93,8 +101,14 @@ may still reject the build; do not disable system-wide protections to install it
 
 ## Windows
 
-Windows packages target x64. Extract the complete ZIP before
-launching or installing products. In File Explorer, copy these products:
+Windows packages target x64. Run the Setup EXE and select the Standalone,
+VST3 and CLAP components you want. The installer uses the shared plug-in
+locations listed below and defaults to `C:\Program Files\Synth1X` for the
+standalone app. Windows **Installed apps** can uninstall these files while
+preserving your presets and settings.
+
+For manual installation, extract the complete ZIP. In File Explorer, copy
+these products:
 
 | Product in `Synth1X/` | Destination folder |
 | --- | --- |

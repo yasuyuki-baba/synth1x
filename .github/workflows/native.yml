@@ -89,11 +89,29 @@ jobs:
           done
       - name: Validate built VST3 and CLAP plugins
         run: python tools/validate_native_plugins.py --build build --platform ${{ matrix.platform }}
+      - name: Install pinned Inno Setup
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $compiler = Join-Path $env:RUNNER_TEMP 'inno-setup-6.7.4'
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
+          Invoke-WebRequest -Uri $url -OutFile $download
+          if ((Get-FileHash -Algorithm SHA256 $download).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup download checksum mismatch'
+          }
+          $setup = Start-Process -FilePath $download -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="{0}"' -f $compiler))
+          if ($setup.ExitCode -ne 0 -or !(Test-Path (Join-Path $compiler 'ISCC.exe'))) {
+            throw "Inno Setup installation failed with exit code $($setup.ExitCode)"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $compiler -Encoding utf8
       - name: Package native products
         run: >-
           python tools/package_native.py --build build
           --platform ${{ matrix.platform }}
           --manifest build/dependencies.json --output dist
+          ${{ matrix.platform != 'linux' && '--installer' || '' }}
       - name: Preserve native packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
