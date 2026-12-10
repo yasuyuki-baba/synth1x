@@ -84,7 +84,8 @@ def build_macos_installer(payload, destination, version, package_version):
                         '--install-location', location, package], check=True)
         ElementTree.SubElement(outline, 'line', {'choice': suffix})
         choice = ElementTree.SubElement(distribution, 'choice', {
-            'id': suffix, 'title': title, 'start_selected': 'true'})
+            'id': suffix, 'title': title,
+            'start_selected': 'false' if suffix == 'app' else 'true'})
         ElementTree.SubElement(choice, 'pkg-ref', {'id': identifier})
         ElementTree.SubElement(distribution, 'pkg-ref', {
             'id': identifier, 'version': package_version}).text = package.name

@@ -17,11 +17,11 @@ LicenseFile={#PayloadDir}\LICENSE
 WizardStyle=modern
 
 [Types]
-Name: "full"; Description: "All components"
+Name: "full"; Description: "Plug-ins"
 Name: "custom"; Description: "Custom installation"; Flags: iscustom
 
 [Components]
-Name: "standalone"; Description: "Standalone application"; Types: full custom
+Name: "standalone"; Description: "Standalone application"; Types: custom
 Name: "vst3"; Description: "VST3 plug-in"; Types: full custom
 Name: "clap"; Description: "CLAP plug-in"; Types: full custom
 

@@ -53,8 +53,9 @@ outside this binary baseline; see the [build guide](https://github.com/yasuyuki-
 ## macOS
 
 macOS packages require Apple Silicon (arm64) and macOS 13 or later.
-Open the DMG and run `Synth1X.pkg`. Use **Customize** to choose Standalone,
-VST3, CLAP and AUv2. The installer puts the app in `/Applications` and the
+Open the DMG and run `Synth1X.pkg`. VST3, CLAP and AUv2 are selected by
+default. Use **Customize** to add the standalone app or change the plug-in
+selection. The installer puts the app in `/Applications` and the
 plug-ins in the corresponding folders under `/Library/Audio/Plug-Ins/`.
 If you previously installed the plug-ins manually in your home folder,
 remove those copies to avoid duplicate entries in your DAW.
@@ -101,8 +102,9 @@ may still reject the build; do not disable system-wide protections to install it
 
 ## Windows
 
-Windows packages target x64. Run the Setup EXE and select the Standalone,
-VST3 and CLAP components you want. The installer uses the shared plug-in
+Windows packages target x64. Run the Setup EXE. On a first installation, VST3
+and CLAP are selected by default. Select the standalone app if you want it.
+The installer uses the shared plug-in
 locations listed below and defaults to `C:\Program Files\Synth1X` for the
 standalone app. Windows **Installed apps** can uninstall these files while
 preserving your presets and settings.
