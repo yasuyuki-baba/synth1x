@@ -37,7 +37,7 @@ def build_installer(root, build, platform, payload, output):
         subprocess.run([iscc, f'/DProductVersion={version[1]}',
                         f'/DFileVersion={file_version[1].replace(",", ".")}',
                         f'/DPayloadDir={payload}', f'/DPackageDir={output}',
-                        root / 'installer/Synth1X.iss'], check=True)
+                        root / 'Synth1X/installer/Synth1X.iss'], check=True)
     else:
         build_macos_installer(payload, destination, version[1],
                               file_version[1].rsplit(',', 1)[0].replace(',', '.'))

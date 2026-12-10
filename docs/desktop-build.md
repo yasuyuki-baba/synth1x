@@ -1,7 +1,9 @@
 # Desktop instrument and build boundary
 
-All product code lives in `projects/Synth1X`, using the iPlug2OOS layout. The portable
-core in `projects/Synth1X/src` must remain independent of iPlug2 headers. Production,
+The root `Synth1X/` directory is the product project, following iPlug2OOS's
+`TemplateProject/` layout. Product code, native resources, installer
+definitions and packaging scripts live there. The portable core in
+`Synth1X/src` must remain independent of iPlug2 headers. Production,
 tools and the portable build graph do not depend on JUCE or an original Synth1 DLL.
 ZIP/RAR/7z/XML support uses bundled miniz/libarchive/liblzma/tinyxml2 implementations.
 The static RAR/7z reader needs no external decompressor or network download; see
@@ -54,7 +56,7 @@ C++11 requirement; C archive support is independent of C++ settings.
 
 ## SDK checkout and additional dependencies
 
-`iPlug2/` is a Git submodule pinned to the revision in
+`modules/iPlug2/` is a Git submodule pinned to the revision in
 [dependencies.lock.json](../dependencies.lock.json). Windows, macOS and Linux all
 use [yasuyuki-baba/iPlug2](https://github.com/yasuyuki-baba/iPlug2/tree/integration2),
 branch `integration2`. Its current tree is based on upstream `master` with the
@@ -64,9 +66,13 @@ and [Linux CLAP X11 floating editors](https://github.com/iPlug2/iPlug2/pull/1490
 Builds use the recorded commit. Initialize it from the product repository root:
 
 ```sh
-git submodule sync -- iPlug2
-git submodule update --init iPlug2
+git submodule sync -- modules/iPlug2
+git submodule update --init modules/iPlug2
 ```
+
+After updating an older checkout that used the root `iPlug2/` path, initialize
+the new path and use a fresh CMake build directory. An existing CMake cache may
+point to the old checkout.
 
 Portable `core` builds need neither this checkout nor its additional SDKs. CMake
 never initializes, fetches or advances the submodule. The default `IPLUG2_DIR`
@@ -94,8 +100,8 @@ APP and AUv2 do not require VST3/CLAP SDKs just to build those formats.
 Synth1X leaves the SDK WebView extra disabled; its dependency downloads and unused
 object library are excluded from native configuration/builds.
 CI uses the vendored NanoVG backend: GL2 on Windows and Metal on macOS. Other
-backends may need extra libraries; see `iPlug2/Dependencies/README.md` and
-`iPlug2/Dependencies/IGraphics/README.md`. The platform/build pipeline and candidate
+backends may need extra libraries; see `modules/iPlug2/Dependencies/README.md` and
+`modules/iPlug2/Dependencies/IGraphics/README.md`. The platform/build pipeline and candidate
 archive formats are described in [continuous integration](ci.md).
 
 ## Native presets
@@ -124,7 +130,7 @@ presets select Release and disable portable tests. Portable validation uses
 
 ## Experimental Linux build
 
-Linux uses the same `iPlug2/` submodule, `iplug2` lock entry and `native_sdks`
+Linux uses the same `modules/iPlug2/` submodule, `iplug2` lock entry and `native_sdks`
 revisions as Windows and macOS. Initialize the pinned submodule and prepare its
 format SDKs using the common instructions above.
 
@@ -142,8 +148,8 @@ sudo apt-get install ninja-build pkg-config \
 From the product root:
 
 ```sh
-git submodule sync -- iPlug2
-git submodule update --init iPlug2
+git submodule sync -- modules/iPlug2
+git submodule update --init modules/iPlug2
 python3 tools/prepare_native_sdks.py --output build/linux-dependencies.json
 cmake --preset linux
 cmake --build --preset linux --parallel 4

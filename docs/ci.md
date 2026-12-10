@@ -67,7 +67,7 @@ The header audit requires a compile database or Ninja; CI also runs it explicitl
 on Linux. Install Ninja before configuring, and use an x64 Visual Studio developer
 shell on Windows so MSVC and the Windows SDK are available. Use a fresh build
 directory when switching generators.
-For native products, first initialize `iPlug2` and run the dependency helper as in
+For native products, first initialize `modules/iPlug2` and run the dependency helper as in
 [the desktop guide](desktop-build.md). On the corresponding native platform:
 
 ```sh
@@ -76,7 +76,7 @@ cmake --preset windows-ci -B build "-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;APP"
 cmake --preset macos-ci -B build "-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP"
 cmake --build build --config Release --parallel 4
 python tools/validate_native_plugins.py --build build --platform windows
-python tools/package_native.py --build build --platform windows --manifest build/dependencies.json --output dist --installer
+python Synth1X/scripts/package_native.py --build build --platform windows --manifest build/dependencies.json --output dist --installer
 # Use --platform macos on macOS.
 # On Linux, use --preset linux with VST3;CLAP;APP and --platform linux.
 ```

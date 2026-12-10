@@ -108,7 +108,7 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $compiler -Encoding utf8
       - name: Package native products
         run: >-
-          python tools/package_native.py --build build
+          python Synth1X/scripts/package_native.py --build build
           --platform ${{ matrix.platform }}
           --manifest build/dependencies.json --output dist
           ${{ matrix.platform != 'linux' && '--installer' || '' }}

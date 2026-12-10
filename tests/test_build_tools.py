@@ -13,7 +13,7 @@ from unittest.mock import patch
 import zipfile
 
 SPEC = importlib.util.spec_from_file_location(
-    'package_native', Path(__file__).resolve().parents[1] / 'tools/package_native.py')
+    'package_native', Path(__file__).resolve().parents[1] / 'Synth1X/scripts/package_native.py')
 packager = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(packager)
 SDK_SPEC = importlib.util.spec_from_file_location(
@@ -104,12 +104,12 @@ class CandidatePackages(unittest.TestCase):
             'third_party/miniz/LICENSE', 'third_party/tinyxml2/LICENSE',
             'third_party/libarchive/COPYING', 'third_party/libarchive/NOTICES',
             'third_party/xz/COPYING', 'third_party/xz/COPYING.0BSD',
-            'projects/Synth1X/resources/IPLUG2-LICENSE.txt',
-            'projects/Synth1X/resources/fonts/LICENSE.txt',
-            'iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt',
-            'iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE',
-            'iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE',
-            'iPlug2/WDL/license.txt',
+            'Synth1X/resources/IPLUG2-LICENSE.txt',
+            'Synth1X/resources/fonts/LICENSE.txt',
+            'modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt',
+            'modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE',
+            'modules/iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE',
+            'modules/iPlug2/WDL/license.txt',
         ]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
