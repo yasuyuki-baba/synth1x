@@ -76,7 +76,7 @@ cmake --preset windows-ci -B build "-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;APP"
 cmake --preset macos-ci -B build "-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP"
 cmake --build build --config Release --parallel 4
 python tools/validate_native_plugins.py --build build --platform windows
-python tools/package_native.py --build build --platform windows --manifest build/dependencies.json --output dist
+python tools/package_native.py --build build --platform windows --manifest build/dependencies.json --output dist --installer
 # Use --platform macos on macOS.
 # On Linux, use --preset linux with VST3;CLAP;APP and --platform linux.
 ```
@@ -89,6 +89,11 @@ retain executable permissions and symlinks. Linux archives also retain any
 adjacent binary-specific `.resources` directories. Archives include the dependency manifest,
 project license, dependency notices and [installation instructions](../INSTALL.md),
 including unsigned-build steps. Failure diagnostics are uploaded separately.
+Windows also builds an Inno Setup EXE, and macOS builds a DMG with a component
+PKG. Both use the same staged binaries and notices as the manual archives.
+Run `package_native.py` with `--installer` on Windows or macOS to build both
+outputs. Windows requires Inno Setup 6, installed in its default location or
+with `ISCC.exe` on `PATH`. macOS uses the system packaging tools.
 Before packaging, macOS checks every product with `lipo` and requires exactly
 arm64 code. Artifacts expire after 14 days and are identified by the workflow run/commit.
 
@@ -99,7 +104,8 @@ release version. See [build versions](desktop-build.md#build-versions).
 `release.yml` runs on `v*` tags or manual dispatch and reuses the complete build
 pipeline. After a successful tag build, `publish-release.yml` downloads its Linux, Windows
 and macOS artifacts and publishes the native packages plus `SHA256SUMS` to the
-matching GitHub Release. Only the publisher has `contents: write`; build jobs keep
+matching GitHub Release. Windows and macOS installers are published alongside the manual
+archives when the tag build provides them. Only the publisher has `contents: write`; build jobs keep
 read-only access. The publisher checks the upstream repository, workflow path,
 push event, completed success status and tag-to-commit identity before downloading
 packages. All three native archives must be present before publication.

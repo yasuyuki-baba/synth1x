@@ -16,7 +16,15 @@ PRODUCTS = {
 }
 
 
-def package(root, build, platform, manifest, output):
+def package(root, build, platform, manifest, output, *, installer=False):
+    installer_path = None
+    if installer:
+        from native_installers import INSTALLER_NAMES, build_installer
+        if platform not in INSTALLER_NAMES:
+            raise ValueError(f'Installers are unavailable for {platform}')
+        installer_path = output / INSTALLER_NAMES[platform]
+        if installer_path.exists():
+            raise ValueError('Refusing to replace an existing native installer')
     products = [build / 'out' / name for name in PRODUCTS[platform]]
     for path in products:
         binary = path
@@ -89,14 +97,20 @@ def package(root, build, platform, manifest, output):
             'Source: https://github.com/yasuyuki-baba/synth1x/tree/'
             + metadata['product_commit'] + '\n'
             'See LICENSE and notices for the applicable source/component terms.\n')
+        if installer:
+            candidate = build_installer(root, build, platform, staging, Path(temporary))
+        staged_archive = Path(temporary) / archive.name
         if platform != 'windows':
-            with tarfile.open(archive, 'w:gz', dereference=False) as result:
+            with tarfile.open(staged_archive, 'w:gz', dereference=False) as result:
                 result.add(staging, arcname='Synth1X')
         else:
-            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as result:
+            with zipfile.ZipFile(staged_archive, 'w', zipfile.ZIP_DEFLATED) as result:
                 for path in sorted(staging.rglob('*')):
                     if path.is_file():
                         result.write(path, path.relative_to(staging.parent))
+        shutil.move(staged_archive, archive)
+        if installer_path is not None:
+            shutil.move(candidate, installer_path)
     return archive
 
 
@@ -106,9 +120,11 @@ def main():
     parser.add_argument('--platform', choices=PRODUCTS, required=True)
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--installer', action='store_true',
+                        help='also build a Windows installer or macOS disk image')
     args = parser.parse_args()
     print(package(ROOT, args.build.resolve(), args.platform,
-                  args.manifest.resolve(), args.output.resolve()))
+                  args.manifest.resolve(), args.output.resolve(), installer=args.installer))
 
 
 if __name__ == '__main__':
