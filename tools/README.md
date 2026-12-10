@@ -12,7 +12,7 @@ compatibility checkout. Native APP capture is an optional Wine GUI workflow.
 | Compare WAVs for diagnostics | [CompareWaves](compare_waves.cpp) |
 | Audit DSP, voice, editor and state header compilation/dependency boundaries | audit_dsp_headers.py; GNU-style GNU/Clang Ninja/Makefile builds also provide CTest `HeaderBoundaryAudit` and target `Synth1XHeaderAudit` |
 | Check portable C++ file/type names and setting suffixes | `python3 tools/lint_naming.py` or CMake target `Synth1XNamingLint` |
-| Prepare native SDKs and package builds | `prepare_native_sdks.py` and `package_native.py`. See [CI commands and package formats](../docs/ci.md#local-equivalents). |
+| Prepare native SDKs and package builds | `prepare_native_sdks.py` and `Synth1X/scripts/package_native.py`. See [CI commands and package formats](../docs/ci.md#local-equivalents). |
 
 Use the [reference comparison procedure](../docs/validation/reference-comparisons.md) for a
 self-authored input example, exact MIDI timeline format, loading-probe file layout
@@ -120,7 +120,7 @@ their order. Historical eleven-column captures contain that old flag at index5.
 
 Run `python3 tools/generate_oscillator_constants.py` to regenerate the tracked
 waveform, MIDI/pitch, scaled-exponential and control/phase-word headers under
-`projects/Synth1X/src/dsp`. The generator evaluates the source-defined calibration
+`Synth1X/src/dsp`. The generator evaluates the source-defined calibration
 formulas offline; the renderer uses Float32 words and integer phase/frame metadata.
 No runtime double renderer or precision-mode selection is involved. Review formula
 changes independently from generated data, and validate audio/timing compatibility

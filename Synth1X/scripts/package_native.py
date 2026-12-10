@@ -8,7 +8,7 @@ import tarfile
 import tempfile
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PRODUCTS = {
     'linux': ['Synth1X.vst3', 'Synth1X.clap', 'Synth1X'],
     'windows': ['Synth1X.vst3', 'Synth1X.clap', 'Synth1X.exe'],
@@ -70,18 +70,18 @@ def package(root, build, platform, manifest, output, *, installer=False):
             ('third_party/xz/COPYING', 'notices/xz-COPYING'),
             ('third_party/xz/COPYING.0BSD', 'notices/xz-COPYING.0BSD'),
             ('third_party/tinyxml2/LICENSE', 'notices/tinyxml2-LICENSE'),
-            ('projects/Synth1X/resources/IPLUG2-LICENSE.txt', 'notices/iPlug2-LICENSE.txt'),
-            ('projects/Synth1X/resources/fonts/LICENSE.txt', 'notices/fonts-LICENSE.txt'),
-            ('iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt', 'notices/VST3-LICENSE.txt'),
-            ('iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE', 'notices/CLAP-LICENSE'),
-            ('iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE', 'notices/CLAP-helpers-LICENSE'),
+            ('Synth1X/resources/IPLUG2-LICENSE.txt', 'notices/iPlug2-LICENSE.txt'),
+            ('Synth1X/resources/fonts/LICENSE.txt', 'notices/fonts-LICENSE.txt'),
+            ('modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt', 'notices/VST3-LICENSE.txt'),
+            ('modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE', 'notices/CLAP-LICENSE'),
+            ('modules/iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE', 'notices/CLAP-helpers-LICENSE'),
         ]:
             target = staging / destination
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / source, target)
         # Preserve bundled dependency notices, including WDL/NanoVG and SDK
         # subcomponent licenses, without treating them as project-owned code.
-        sdk = root / 'iPlug2'
+        sdk = root / 'modules/iPlug2'
         for source in sdk.rglob('*'):
             if (source.is_file() and '.git' not in source.relative_to(sdk).parts
                     and source.name.lower().startswith(('license', 'copying'))):

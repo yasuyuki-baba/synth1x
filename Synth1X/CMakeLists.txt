@@ -6,7 +6,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 set(IPLUG2_DIR "" CACHE PATH "Path to the pinned iPlug2 SDK checkout")
 if(NOT EXISTS "${IPLUG2_DIR}/iPlug2.cmake")
-    message(FATAL_ERROR "Initialize the SDK with: git submodule update --init iPlug2, or set IPLUG2_DIR to an external checkout; see docs/desktop-build.md")
+    message(FATAL_ERROR "Initialize the SDK with: git submodule update --init modules/iPlug2, or set IPLUG2_DIR to an external checkout; see docs/desktop-build.md")
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND

@@ -49,8 +49,8 @@ audio device. On Linux with a C++20 compiler, run from the repository root:
 
 ```sh
 mkdir -p build/parameter-sdk
-c++ -std=c++20 -DNDEBUG -I iPlug2/IPlug -I iPlug2/WDL -I projects/Synth1X \
-  tests/sdk/ParameterSetupTest.cpp iPlug2/IPlug/IPlugParameter.cpp -pthread \
+c++ -std=c++20 -DNDEBUG -I modules/iPlug2/IPlug -I modules/iPlug2/WDL -I Synth1X \
+  tests/sdk/ParameterSetupTest.cpp modules/iPlug2/IPlug/IPlugParameter.cpp -pthread \
   -o build/parameter-sdk/ParameterSetupTest
 build/parameter-sdk/ParameterSetupTest
 ```

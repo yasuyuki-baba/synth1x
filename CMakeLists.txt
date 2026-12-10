@@ -4,7 +4,7 @@ set(SYNTH1X_RELEASE_TAG "" CACHE STRING "Release tag for source archive/manual r
 synth1x_configure_version("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated/version")
 project(Synth1X VERSION ${SYNTH1X_NUMERIC_VERSION} LANGUAGES C CXX)
 # Out-of-source layout based on iPlug2/iPlug2OOS (see dependencies.lock.json).
-set(IPLUG2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/iPlug2" CACHE PATH "Path to the iPlug2 framework checkout")
+set(IPLUG2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/modules/iPlug2" CACHE PATH "Path to the iPlug2 framework checkout")
 # Experimental Linux native builds are selected through the linux presets.
 if(WIN32 OR APPLE)
     set(synth1x_plugin_default ON)
@@ -23,7 +23,7 @@ if(SYNTH1X_BUILD_TOOLS OR SYNTH1X_BUILD_TESTS)
     include(cmake/Synth1XTools.cmake)
 endif()
 if(SYNTH1X_BUILD_IPLUG2)
-    add_subdirectory(projects/Synth1X)
+    add_subdirectory(Synth1X)
 endif()
 if(SYNTH1X_BUILD_TESTS OR SYNTH1X_BUILD_NATIVE_SMOKE)
     include(CTest)

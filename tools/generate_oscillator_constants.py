@@ -5,7 +5,7 @@ import math
 import struct
 
 
-OUTPUT = Path(__file__).resolve().parents[1] / 'projects/Synth1X/src/dsp'
+OUTPUT = Path(__file__).resolve().parents[1] / 'Synth1X/src/dsp'
 
 
 def f32(value):

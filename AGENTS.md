@@ -17,7 +17,7 @@
 
 ## Product and architecture
 
-- Keep product code in `projects/Synth1X`, the portable core independent of SDK
+- Keep product code in `Synth1X`, the portable core independent of SDK
   headers, and JUCE out of the build graph. Pin the iPlug2 submodule and lock
   entry together. Support external `IPLUG2_DIR` overrides, target-scoped compiler
   requirements and SDK-free builds. Keep offline tools independently selectable.

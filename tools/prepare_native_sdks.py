@@ -22,7 +22,7 @@ def prepare(root, sdk, output):
         raise ValueError('iPlug2 checkout does not match dependencies.lock.json')
     resolved = {'product_commit': git(root, 'rev-parse', 'HEAD'), 'iplug2': revision,
                 'product_dirty': bool(git(root, 'diff', '--name-only', 'HEAD',
-                                          '--', '.', ':(exclude)iPlug2'))}
+                                          '--', '.', ':(exclude)modules/iPlug2'))}
     for name, entry in lock['native_sdks'].items():
         if not re.fullmatch(r'[0-9a-f]{40}', entry['revision']):
             raise ValueError(f'{name}: expected a complete pinned commit')
@@ -83,7 +83,7 @@ def prepare(root, sdk, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--iplug2', type=Path, default=ROOT / 'iPlug2')
+    parser.add_argument('--iplug2', type=Path, default=ROOT / 'modules/iPlug2')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     prepare(ROOT, args.iplug2.resolve(), args.output.resolve())
