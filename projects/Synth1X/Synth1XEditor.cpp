@@ -37,8 +37,14 @@ void Synth1X::OnParentWindowResize(int width,int height)
     auto* graphics=GetUI();
     if(!graphics || resizingParentWindow)return;
     reconcileEditorScale=false;
+#if defined(WASM_UI_API)
+    if(width<=0 || height<=0)return;
+    const auto scale=std::optional<float>{std::min(width/static_cast<float>(PLUG_WIDTH),
+        height/(keyboardVisible ? 936.f : static_cast<float>(PLUG_HEIGHT)))};
+#else
     const auto scale=synth1x::editor::editorResizeScale(width,height,
         graphics->GetPlatformWindowScale(),keyboardVisible,graphics->GetDrawScale());
+#endif
     if(!scale)return;
     resizingParentWindow=true;
     // The parent already changed size. Suppress the SDK's relative parent
@@ -123,7 +129,11 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->EnableTooltips(true);
     graphics->AttachControl(new BackgroundControl(graphics->GetBounds()));
     graphics->AttachControl(new HeaderControl());
+#if defined(WASM_UI_API)
+    graphics->SetScaleConstraints(.1f,synth1x::editor::editorMaximumScale);
+#else
     graphics->SetScaleConstraints(synth1x::editor::editorMinimumScale,synth1x::editor::editorMaximumScale);
+#endif
     graphics->AttachCornerResizer(EUIResizerMode::Scale, false);
     graphics->AttachTextEntryControl();
     const IText text {Typography::input,appearance.text,"Synth1XUI"};
@@ -161,8 +171,10 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         }),displayScaleTag);
     refreshEditorScale();
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
+#if !defined(WASM_UI_API)
     graphics->AttachControl(new ActionButtonControl(IRECT(756,82,820,112),[this](IControl* caller) { showImportMenu(caller); },"Add...",style));
     graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style));
+#endif
     graphics->AttachControl(new PresetDisplayControl(rect(synth1x::editor::editorPresetDisplayBounds),[this](IControl* caller) {
         showPresetMenu(caller);
     },"",style.WithColor(kBG,appearance.display).WithColor(kFG,appearance.display)
@@ -256,12 +268,14 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new PaletteTextControl(IRECT(20,802,530,826),"",text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),statusTag);
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorVersionBounds),"v" PLUG_VERSION_STR,
         text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted));
+#if !defined(WASM_UI_API)
     const auto paletteStyle=DEFAULT_STYLE.WithColor(kBG,IColor(255,35,34,38)).WithColor(kFG,IColor(255,24,25,28))
         .WithColor(kFR,IColor(255,82,73,74)).WithColor(kPR,IColor(255,237,139,136))
         .WithDrawShadows(false).WithLabelText(IText(12,IColor(255,240,235,226),"Synth1XUI"));
     graphics->AttachControl(new ActionButtonControl(IRECT(548,802,676,830),[this](IControl*) {
         showPaletteEditor();
     },"Palette...",paletteStyle),paletteTag);
+#endif
     auto* quality=new FooterChoiceControl(rect(synth1x::editor::editorOversamplingBounds),"Oversampling",90,
         (std::to_string(processor.oversamplingFactor())+"x").c_str(),
         [this](IControl* caller){showOversamplingMenu(caller);});
@@ -274,6 +288,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new IVToggleControl(rect(synth1x::editor::editorKeyboardToggleBounds),[this](IControl* control) {
         setKeyboardVisible(control->GetValue()>.5);
     },"",style,"Keyboard","Keyboard"),keyboardToggleTag);
+#if !defined(WASM_UI_API)
     graphics->SetKeyHandlerFunc([this,graphics](const IKeyPress& key,bool up) {
         if(graphics->GetControlInTextEntry() || !editorKeyboardHasFocus(graphics->GetWindow())) {
             releaseComputerNotes();return false;
@@ -285,6 +300,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         });
         return handled;
     });
+#endif
     // A supplementary browser keeps sound-design controls on the main surface.
     graphics->AttachControl(new SearchControl(IRECT(20,136,320,172),libraryFilter.query.c_str(),text.WithAlign(EAlign::Near),[this](const char* query) {
         changeFilter(query);
@@ -332,7 +348,12 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         [this](const std::string& tag) { toggleTagFilter(tag); },
         [this](double offset) {
             resultOffset=offset;refreshBrowser();
-        },[this](const char* path) { importBank(path); }),libraryListTag);
+        },
+#if defined(WASM_UI_API)
+        {}),libraryListTag);
+#else
+        [this](std::vector<std::string> paths) { confirmDroppedBanks(std::move(paths)); }),libraryListTag);
+#endif
     graphics->AttachControl(new PaletteTextControl(IRECT(20,754,112,782),"Manual tags",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),selectedNameTag);
     graphics->AttachControl(new SearchControl(IRECT(116,754,1128,782),"",text.WithSize(Typography::button).WithAlign(EAlign::Near),[this](const char* tags) {
         std::string error;
@@ -434,15 +455,18 @@ void Synth1X::showOversamplingMenu(IControl* caller)
         qualityMenu->AddItem((std::to_string(factor)+"x").c_str())->SetChecked(factor==processor.oversamplingFactor());
     qualityMenu->SetFunction([this](IPopupMenu* menu) {
         const int index=menu->GetChosenItemIdx();if(index<0 || index>4)return;
-        BeginInformHostOfParamChange(qualityParameter);
+        BeginInformHostOfParamChangeFromUI(qualityParameter);
         SendParameterValueFromUI(qualityParameter,GetParam(qualityParameter)->ToNormalized(index));
-        EndInformHostOfParamChange(qualityParameter);
+        EndInformHostOfParamChangeFromUI(qualityParameter);
         refreshOversampling();
     });
     caller->GetUI()->CreatePopupMenu(*caller,*qualityMenu,caller->GetRECT());
 }
 void Synth1X::OnIdle()
 {
+#if defined(WASM_UI_API)
+    iplug::Plugin::OnIdle();
+#endif
     updatePaletteEditor();
     if (pendingInitialEditorScale > 0.f && GetUI())
     {
@@ -484,15 +508,21 @@ void Synth1X::OnUIOpen()
     releaseKeyboardNotes();
     dialogLifetime=std::make_shared<int>(0);
     iplug::Plugin::OnUIOpen();
+#if defined(WASM_UI_API)
+    setKeyboardVisible(true);
+#else
     setKeyboardVisible(keyboardVisible);
+#endif
     // The host may attach the editor after OnUIOpen. Fit once when its bounds
     // become available; subsequent host resizes arrive through the delegate.
     reconcileEditorScale=true;
+#if !defined(WASM_UI_API)
     if(!libraryJob.valid()) {
         auto root=synth1x::host::PatchCatalog::userDirectory();
         if(!root.empty() && root!=catalog.root()){catalog=synth1x::host::PatchCatalog(root);catalogLoaded=false;libraryFilter={};selectedPatchId.clear();resultOffset=0;}
     }
     reloadCatalog();
+#endif
 }
 void Synth1X::OnUIClose()
 {
@@ -517,7 +547,20 @@ void Synth1X::setKeyboardVisible(bool visible)
         if(auto* toggle=graphics->GetControlWithTag(keyboardToggleTag)) {
             toggle->SetValue(visible ? 1. : 0.);toggle->SetDirty(false);
         }
+#if defined(WASM_UI_API)
+        // The host element does not resize when the canvas grows, so its
+        // ResizeObserver will not refit the editor after a keyboard toggle.
+        const int width=EM_ASM_INT({
+            return Module.canvas?.getRootNode().host?.clientWidth ?? 0;
+        });
+        const int height=EM_ASM_INT({
+            return Module.canvas?.getRootNode().host?.clientHeight ?? 0;
+        });
+        if(width>0 && height>0)OnParentWindowResize(width,height);
+        else requestEditorScale(graphics->GetDrawScale());
+#else
         requestEditorScale(graphics->GetDrawScale());
+#endif
         graphics->SetAllControlsDirty();
     }
 }
@@ -545,6 +588,8 @@ void Synth1X::updateKeyboardInput()
 {
     auto* graphics=GetUI();
     if(!graphics || !keyboardVisible)return;
-    if(!editorKeyboardHasFocus(graphics->GetWindow()))releaseKeyboardNotes();
-    else if(graphics->GetControlInTextEntry())releaseComputerNotes();
+#if !defined(WASM_UI_API)
+    if(!editorKeyboardHasFocus(graphics->GetWindow())){releaseKeyboardNotes();return;}
+#endif
+    if(graphics->GetControlInTextEntry())releaseComputerNotes();
 }

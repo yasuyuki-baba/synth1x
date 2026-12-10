@@ -4,7 +4,7 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #import <AppKit/AppKit.h>
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <cstdint>
@@ -44,7 +44,7 @@ bool requestStandaloneWindowSize(void* view,int width,int height)
     if(!window)return false;
     [window setContentSize:NSMakeSize(width,height)];
     return true;
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
     auto* display=XOpenDisplay(nullptr);
     if(!display)return false;
     const auto editor=static_cast<Window>(reinterpret_cast<std::uintptr_t>(view));
@@ -93,7 +93,7 @@ std::optional<EditorWindowBounds> editorWindowBounds(void* view,bool standalone)
         bounds.maximumWidth=static_cast<int>(content.size.width);
         bounds.maximumHeight=static_cast<int>(content.size.height);
     }
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
     struct Connection {
         Display* display=XOpenDisplay(nullptr);
         ~Connection(){if(display)XCloseDisplay(display);}
