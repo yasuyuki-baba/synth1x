@@ -66,7 +66,7 @@ include(cmake/Synth1XArchives.cmake)
 set(synth1x_core_sources
     Synth1X/core/SynthEngine.cpp Synth1X/core/VoiceDispatcher.cpp
     Synth1X/core/SynthVoice.cpp Synth1X/core/SynthVoicePairedFilter.cpp
-    Synth1X/core/VoiceCorePool.cpp Synth1X/core/SynthDiagnostics.cpp Synth1X/core/dsp/OutputPipeline.cpp Synth1X/core/dsp/SharedModulationRuntime.cpp
+    Synth1X/core/VoiceCorePool.cpp Synth1X/core/dsp/OutputPipeline.cpp Synth1X/core/dsp/SharedModulationRuntime.cpp
     Synth1X/core/render/RenderPolicy.cpp Synth1X/core/patch/PatchLoader.cpp Synth1X/core/patch/PatchMapper.cpp Synth1X/core/patch/Synth1PatchMapper.cpp
     Synth1X/core/patch/PatchFormat.cpp
     Synth1X/core/host/ProcessorBridge.cpp Synth1X/core/host/ProcessorState.cpp Synth1X/core/host/PatchLibrary.cpp
