@@ -18,7 +18,8 @@ set(core_generated_dir ${CMAKE_CURRENT_BINARY_DIR}/generated/core)
 add_custom_command(OUTPUT ${core_generated_dir}/CoreResources.cpp ${core_generated_dir}/CoreResources.h
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_core_resources.py
         ${CMAKE_CURRENT_SOURCE_DIR} ${core_generated_dir}
-    DEPENDS tools/embed_core_resources.py resources/init.sy1 resources/parameter_names.json
+    DEPENDS tools/embed_core_resources.py
+        Synth1X/resources/init.sy1 Synth1X/resources/parameter_names.json
     VERBATIM)
 # The table generator runs on the build host, including during cross builds.
 set(stack_generator_dir ${CMAKE_CURRENT_SOURCE_DIR}/tools/stack_tables)

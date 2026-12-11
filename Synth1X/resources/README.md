@@ -1,5 +1,8 @@
 # Product resources
 
+This directory holds native format metadata, fonts, and the data embedded in
+the portable core.
+
 | File | Purpose |
 | --- | --- |
 | init.sy1 | Initialization patch, embedded in the portable core |
@@ -11,8 +14,7 @@ The separate masterVolume host parameter has its label in ProcessorBridge.
 
 The embedding tool and CMake dependencies consume these files directly. Keep
 initial patch bytes and label ordering stable unless the product contract
-explicitly changes. Native format metadata and bundled fonts live under
-Synth1X/resources.
+explicitly changes.
 
 No bank is distributed or embedded. The library starts empty; users add banks
 and patches through the same import path. Init remains the independent startup
