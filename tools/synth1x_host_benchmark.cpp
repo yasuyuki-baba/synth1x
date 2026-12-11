@@ -1,9 +1,6 @@
 // Offline callback timing; deadline overruns are observations, not hardware xruns.
 #include "host_scenarios.h"
 #include "RenderControls.h"
-#if defined(SYNTH1X_HOST_PROFILING)
-#include "HostCallbackProfile.h"
-#endif
 #include <cstring>
 #include <ctime>
 #include <algorithm>
@@ -81,12 +78,6 @@ int main(int argc,char** argv) try
     if(quick && selected)throw std::runtime_error("Choose either --quick or --case");
     if(quick){rates={48000};sizes={64,256};counts={1,8,32,48};}
     if(std::filesystem::exists(argv[1]))throw std::runtime_error("Output must not exist");
-   #if defined(SYNTH1X_HOST_PROFILING)
-    const std::string samplePath=std::string(argv[1])+".samples.csv";
-    if(std::filesystem::exists(samplePath))throw std::runtime_error("Sample output must not exist");
-    std::ofstream samples(samplePath);if(!samples)throw std::runtime_error("Cannot open sample output");
-    samples<<std::setprecision(10)<<"round,profile,rate,block,notes,unison,operation,index,wall_us,cpu_us,parameters_us,synthesis_us,effects_us\n";
-   #endif
     std::ofstream out(argv[1]);if(!out)throw std::runtime_error("Cannot open output");out<<std::setprecision(10);
     out<<"round,profile,operation,sample_rate,block_size,requested_notes,unison,active_cores,iterations,mean_us,p50_us,p95_us,p99_us,max_us,deadline_us,over_budget,peak,steady_cpu_mean_us,steady_cpu_p95_us,audio_hash\n";
     for(currentRound=0;currentRound<rounds;++currentRound)
@@ -94,15 +85,6 @@ int main(int argc,char** argv) try
     for(int rate:rates)for(int block:sizes)for(int count:counts)for(int unison:unisons)
     {
         const char* profile=profileName.c_str();audioHash=0;
-       #if defined(SYNTH1X_HOST_PROFILING)
-        const auto sample=[&](const char* operation,int index,double wall,double cpu) {
-            const auto& r=synth1x::hostprofile::current;
-            samples<<currentRound<<','<<profile<<','<<rate<<','<<block<<','<<count<<','<<unison<<','<<operation<<','<<index<<','
-                   <<wall<<','<<cpu<<','<<r.parameters<<','<<r.synthesis<<','<<r.effects<<'\n';
-        };
-        struct Sample {double wall,cpu;synth1x::hostprofile::Record stages;};
-        std::vector<Sample> captured;captured.reserve(static_cast<size_t>(blocks));
-       #endif
         auto p=processor();auto text=patch(unison);
         if(std::string(profile)=="chorus-delay")
         {
@@ -131,9 +113,6 @@ int main(int argc,char** argv) try
         {
             const double cpuStart=cpuMicros();
             times.push_back(timed([&]{process(*p,audio,midi);}));cpu.push_back(cpuMicros()-cpuStart);
-           #if defined(SYNTH1X_HOST_PROFILING)
-            captured.push_back({times.back(),cpu.back(),synth1x::hostprofile::current});
-           #endif
             for(int ch=0;ch<2;++ch)for(int i=0;i<block;++i)
             {
                 uint32_t word;const float value=audio.getSample(ch,i);std::memcpy(&word,&value,4);
@@ -146,12 +125,6 @@ int main(int argc,char** argv) try
         }
         if(peak<1e-6f)throw std::runtime_error("Silent steady output");
         row(out,profile,"steady_callback",rate,block,count,unison,cores,std::move(times),deadline,peak,std::move(cpu));
-       #if defined(SYNTH1X_HOST_PROFILING)
-        for(int n=0;n<blocks;++n)
-        {
-            const auto& c=captured[static_cast<size_t>(n)];synth1x::hostprofile::current=c.stages;sample("steady",n,c.wall,c.cpu);
-        }
-       #endif
         audioHash=0;
         std::vector<uint8_t> state;double saveTime=timed([&]{state=p->saveState();});
         row(out,profile,"save_state",rate,block,count,unison,cores,{saveTime},0,0);
@@ -163,15 +136,9 @@ int main(int argc,char** argv) try
         {
             loads.push_back(timed([&]{load(*p,alternate);}));
             callbacks.push_back(timed([&]{process(*p,audio,midi);}));
-           #if defined(SYNTH1X_HOST_PROFILING)
-            sample("after_load",n,callbacks.back(),0);
-           #endif
             if(!finite(audio))throw std::runtime_error("Nonfinite load output");
             restores.push_back(timed([&]{restore(*p,state);}));
             callbacks.push_back(timed([&]{process(*p,audio,midi);}));
-           #if defined(SYNTH1X_HOST_PROFILING)
-            sample("after_restore",n,callbacks.back(),0);
-           #endif
             if(!finite(audio))throw std::runtime_error("Nonfinite restored output");
         }
         row(out,profile,"load_patch",rate,block,count,unison,cores,std::move(loads),0,0);

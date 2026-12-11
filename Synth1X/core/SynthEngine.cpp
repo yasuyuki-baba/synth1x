@@ -1,8 +1,5 @@
 #include "offline/RenderDiagnostics.h"
 #include "render/ReceiverParameterMapping.h"
-#if defined(SYNTH1X_HOST_PROFILING)
-#include "HostCallbackProfile.h"
-#endif
 #include "dsp/StackTableData.h"
 #include "dsp/OscillatorTuning.h"
 #include "SynthEngine.h"
@@ -227,9 +224,6 @@ namespace synth1x
             return !nonzero;
         };
         auto processOutput=[&](const VoiceDispatcher::OutputRegion& region) {
-       #if defined(SYNTH1X_HOST_PROFILING)
-        hostprofile::Scope phase(hostprofile::current.effects);
-       #endif
         const int outputStart=region.startSample,outputFrames=region.numSamples;
         const bool inputSilent=audioFactor>1 ? convertAudio(outputStart,outputFrames) : region.inputSilent;
         const auto settings=render::outputSettings(params);
@@ -274,13 +268,8 @@ namespace synth1x
                     if(auto* voice=dynamic_cast<SynthVoice*>(synth.getVoice(i)))voice->setAudioChunkStart(audioChunkStart);
             }
             sharedModulation.beginChunk(startSample+offset);
-            {
-               #if defined(SYNTH1X_HOST_PROFILING)
-                hostprofile::Scope phase(hostprofile::current.synthesis);
-               #endif
-                synth.renderRegion (buffer, midiMessages, startSample + offset, size,
-                    &processOutput,+outputSink);
-            }
+            synth.renderRegion (buffer, midiMessages, startSample + offset, size,
+                &processOutput,+outputSink);
             globalSampleCount += static_cast<uint64_t> (size);
             params.globalSampleCount = globalSampleCount;
             offset += size;
