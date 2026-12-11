@@ -3,7 +3,7 @@
 add_executable(Synth1XProbe tools/synth1x_probe.cpp)
 target_link_libraries(Synth1XProbe PRIVATE Synth1XCore)
 add_executable(CompareWaves tools/compare_waves.cpp)
-target_include_directories(CompareWaves PRIVATE Synth1X/src)
+target_include_directories(CompareWaves PRIVATE Synth1X/core)
 set(synth1x_tool_targets Synth1XProbe CompareWaves)
 
 if(SYNTH1X_BUILD_TOOLS)

@@ -1,7 +1,7 @@
 #pragma once
 #include "IPlugParameter.h"
-#include "src/editor/ParameterPresentation.h"
-#include "src/host/ParameterInfo.h"
+#include "core/editor/ParameterPresentation.h"
+#include "core/host/ParameterInfo.h"
 #include <cmath>
 
 namespace synth1x::host

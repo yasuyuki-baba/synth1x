@@ -3,7 +3,7 @@
 The root `Synth1X/` directory is the product project, following iPlug2OOS's
 `TemplateProject/` layout. Product code, native resources, installer
 definitions and packaging scripts live there. The portable core in
-`Synth1X/src` must remain independent of iPlug2 headers. Production,
+`Synth1X/core` must remain independent of iPlug2 headers. Production,
 tools and the portable build graph do not depend on JUCE or an original Synth1 DLL.
 ZIP/RAR/7z/XML support uses bundled miniz/libarchive/liblzma/tinyxml2 implementations.
 The static RAR/7z reader needs no external decompressor or network download; see

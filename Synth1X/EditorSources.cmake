@@ -1,5 +1,5 @@
 set(synth1x_editor_sources
-    Synth1XEditor.cpp
+    editor/Synth1XEditor.cpp
     editor/EditorKeyboardFocus.cpp
     editor/EditorWindowBounds.cpp
     editor/EditorBackgroundImage.cpp

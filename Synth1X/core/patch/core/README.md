@@ -19,7 +19,7 @@ For a standalone build of the same core target, without dependency fetching or
 plugin/framework configuration, run from the repository root:
 
 ```sh
-cmake -S Synth1X/src/patch/core -B build/patch-core-standalone -G Ninja
+cmake -S Synth1X/core/patch/core -B build/patch-core-standalone -G Ninja
 cmake --build build/patch-core-standalone --parallel 2
 ```
 
