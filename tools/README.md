@@ -120,7 +120,7 @@ their order. Historical eleven-column captures contain that old flag at index5.
 
 Run `python3 tools/generate_oscillator_constants.py` to regenerate the tracked
 waveform, MIDI/pitch, scaled-exponential and control/phase-word headers under
-`Synth1X/src/dsp`. The generator evaluates the source-defined calibration
+`Synth1X/core/dsp`. The generator evaluates the source-defined calibration
 formulas offline; the renderer uses Float32 words and integer phase/frame metadata.
 No runtime double renderer or precision-mode selection is involved. Review formula
 changes independently from generated data, and validate audio/timing compatibility

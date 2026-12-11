@@ -16,7 +16,7 @@
 #include <map>
 #include <stdexcept>
 #include <chrono>
-#include "../src/patch/PatchFormat.h"
+#include "patch/PatchFormat.h"
 
 using namespace iplug;
 using namespace iplug::igraphics;

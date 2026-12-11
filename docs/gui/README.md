@@ -199,13 +199,13 @@ reads or invalid source loads preserve valid state. State recall retains source
 text and its patch display name and does not require the source ZIP. UI notifications must not sweep imported
 values through native setters and thereby change loading history.
 
-The SDK-independent presentation headers live in `Synth1X/src/editor`
-under `synth1x::editor`; `src/host` owns the processor/state and catalog boundaries.
+The SDK-independent presentation headers live in `Synth1X/core/editor`
+under `synth1x::editor`; `Synth1X/core/host` owns the processor/state and catalog boundaries.
 The header audit compiles each presentation header independently and rejects
 dependencies on host/engine objects or iPlug2. `ParameterPresentation` is shared
 with native host parameter registration without depending on ProcessorBridge.
 
-The native adapter is split by responsibility: `Synth1XEditor.cpp` coordinates
+In `Synth1X/editor`, `Synth1XEditor.cpp` coordinates
 layout, page visibility and editor lifetime; `editor/EditorControls` owns drawing
 and control input; `editor/Synth1XLibraryEditor.cpp` owns catalog/menu/dialog actions
 and host notification after a successful sound transaction. The native keyboard

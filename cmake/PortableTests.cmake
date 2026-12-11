@@ -56,7 +56,7 @@ add_executable(Synth1XPatchTests
     tests/EqualizerBehaviorTest.cpp
 )
 target_link_libraries(Synth1XPatchTests PRIVATE Synth1XCore Synth1XZip Synth1XXml Synth1XResources GTest::gtest_main)
-target_include_directories(Synth1XPatchTests PRIVATE Synth1X/src tests)
+target_include_directories(Synth1XPatchTests PRIVATE Synth1X/core tests)
 add_test(NAME PatchCompatibilityTests COMMAND Synth1XPatchTests)
 set_tests_properties(PatchCompatibilityTests PROPERTIES LABELS "portable;cpp")
 
