@@ -3,7 +3,7 @@
 #include "WaveFile.h"
 #include "audio/Midi.h"
 #include <patch/PatchLoader.h>
-#include <SynthDiagnostics.h>
+#include "SynthDiagnostics.h"
 #include <RenderControls.h>
 #include <Synth1PatchFamilyRawAdaptationInternal.h>
 #include <Synth1PatchParser.h>
