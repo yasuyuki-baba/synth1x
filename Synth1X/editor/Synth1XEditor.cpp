@@ -332,7 +332,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         [this](const std::string& tag) { toggleTagFilter(tag); },
         [this](double offset) {
             resultOffset=offset;refreshBrowser();
-        },[this](const char* path) { importBank(path); }),libraryListTag);
+        },[this](std::vector<std::string> paths) { importBanks(std::move(paths)); }),libraryListTag);
     graphics->AttachControl(new PaletteTextControl(IRECT(20,754,112,782),"Manual tags",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),selectedNameTag);
     graphics->AttachControl(new SearchControl(IRECT(116,754,1128,782),"",text.WithSize(Typography::button).WithAlign(EAlign::Near),[this](const char* tags) {
         std::string error;

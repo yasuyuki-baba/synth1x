@@ -115,7 +115,7 @@ public:
         std::function<void(const std::string&,bool)> favorite,
         std::function<void(IControl*,const std::string&,float,float)> assignProgram,
         std::function<void(const std::string&)> bank,std::function<void(const std::string&)> tag,
-        std::function<void(double)> scroll,std::function<void(const char*)> import);
+        std::function<void(double)> scroll,std::function<void(std::vector<std::string>)> import);
     void setResults(std::vector<std::size_t> results,double start);
     void setEmptyMessage(const std::string& title,const std::string& detail);
     void Draw(IGraphics& graphics) override;
@@ -147,7 +147,7 @@ private:
     std::function<void(IControl*,const std::string&,float,float)> assignProgram;
     std::function<void(const std::string&)> filterBank,filterTag;
     std::function<void(double)> scroll;
-    std::function<void(const char*)> import;
+    std::function<void(std::vector<std::string>)> import;
 };
 
 // Compact removal buttons; the native popup exposes conditions that do not fit.

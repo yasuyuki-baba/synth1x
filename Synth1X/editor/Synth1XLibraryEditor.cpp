@@ -261,7 +261,11 @@ void Synth1X::showScrollableLibraryMenu(IControl* caller,const IRECT& bounds)
     const auto popupText=popup ? popup->GetText() : DEFAULT_TEXT;
     graphics->RemovePopupMenuControl();
     graphics->CreatePopupMenu(*caller,*presetMenu,bounds);
-    if(restorePopup)graphics->AttachPopupMenuControl(popupText);
+    if(restorePopup)
+    {
+        graphics->AttachPopupMenuControl(popupText);
+        refreshPopupPalette(*graphics, currentPalette());
+    }
 }
 
 void Synth1X::toggleTagFilter(const std::string& tag)
@@ -582,7 +586,7 @@ void Synth1X::reloadCatalog(bool queueIfBusy)
     browserStatus.clear();
     refreshBrowser();
 }
-void Synth1X::importBank(const std::string &path)
+void Synth1X::importBanks(std::vector<std::string> paths)
 {
     if (libraryJob.valid())
     {
@@ -596,12 +600,12 @@ void Synth1X::importBank(const std::string &path)
     auto generation = browserGeneration.load();
     libraryJob = std::async(
         std::launch::async,
-        [root, path, prompt, generation]
+        [root, paths=std::move(paths), prompt, generation]
         {
             LibraryJob job{synth1x::host::PatchCatalog(root)};
             job.generation = generation;
-            job.catalog.registerFiles(
-                path,
+            job.catalog.registerBatch(
+                paths,
                 [prompt](const auto &destination)
                 {
                     std::unique_lock lock(prompt->mutex);
@@ -713,7 +717,7 @@ void Synth1X::promptForFolder()
                                  {
                                      if (lifetime.expired() || !chosen.GetLength())
                                          return;
-                                     importBank(chosen.Get());
+                                     importBanks({chosen.Get()});
                                  });
 }
 void Synth1X::promptForBank()
@@ -728,7 +732,7 @@ void Synth1X::promptForBank()
                             {
                                 if (lifetime.expired() || !chosen.GetLength())
                                     return;
-                                importBank(chosen.Get());
+                                importBanks({chosen.Get()});
                             });
 }
 void Synth1X::savePreset(bool saveAs)

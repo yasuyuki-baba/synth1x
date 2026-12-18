@@ -720,3 +720,24 @@ TEST(PatchCatalog, InlineBankAndTagFiltersCombineWithSearchAndFavorites)
     ASSERT_TRUE(synth1x::editor::editorToggleLibraryTag(filter.selectedTags,"velvet"));
     EXPECT_EQ(catalog.search(filter).size(),2u);
 }
+
+TEST(PatchCatalog, BatchRegistrationCollectsAllFilesAndSharesConflictDecisions)
+{
+    CatalogFiles files;
+    PatchCatalog catalog(files.dir/"Library");
+    const auto a=files.bank("A.zip",{{"1.sy1",warm}}).string();
+    const auto b=files.bank("B.zip",{{"1.sy1",bass}}).string();
+    PresetImportResult result;
+    int prompts=0;
+    const auto skip=[&](const auto&){ ++prompts; return ConflictChoice{FileConflict::skip,true}; };
+    ASSERT_FALSE(catalog.registerBatch({a,"invalid.txt",b},skip,result));
+    ASSERT_TRUE(result.catalogReady);
+    EXPECT_EQ(result.imported,2u);
+    EXPECT_EQ(result.ids.size(),2u);
+    EXPECT_EQ(result.errors.size(),1u);
+    EXPECT_EQ(prompts,0);
+    ASSERT_TRUE(catalog.registerBatch({a,b},skip,result));
+    EXPECT_EQ(prompts,1);
+    EXPECT_EQ(result.skipped,2u);
+    EXPECT_TRUE(result.ids.empty());
+}

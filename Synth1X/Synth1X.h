@@ -94,7 +94,7 @@ private:
     void promptForBank();
     void promptForFolder();
     void showImportMenu(iplug::igraphics::IControl* caller);
-    void importBank(const std::string& path);
+    void importBanks(std::vector<std::string> paths);
     void reloadCatalog(bool queueIfBusy = false);
     void showImportConflict();
     void pollLibraryJob();

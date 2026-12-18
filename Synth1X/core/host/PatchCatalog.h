@@ -44,6 +44,7 @@ public:
     static std::vector<std::string> splitTags(const std::string& text);
     static std::string tagText(const std::vector<std::string>& tags);
     bool reload(std::string& error);
+    bool registerBatch(const std::vector<std::string>&, const ResolveConflict&, PresetImportResult&);
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);
