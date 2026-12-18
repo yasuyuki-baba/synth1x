@@ -1,4 +1,5 @@
 #include "ProcessorState.h"
+#include "SessionLimits.h"
 #include "dsp/OversamplingSettings.h"
 #include "patch/PatchLoader.h"
 #include "patch/PatchFormat.h"
@@ -56,9 +57,9 @@ std::optional<ProcessorState> decodeProcessorState(const void* data,int size,
     const std::array<ParameterInfo,processorParameterCount>& info)
 {
     ProcessorState state;
-    if(!data || size<9 || size>4*1024*1024)return std::nullopt;
+    if(!data || size<9 || static_cast<size_t>(size)>maximumProcessorBytes)return std::nullopt;
     const auto* bytes=static_cast<const uint8_t*>(data);const auto length=read32(bytes+4);
-    if(read32(bytes)!=0x21324356 || length>static_cast<uint32_t>(size-8))return std::nullopt;
+    if(read32(bytes)!=0x21324356 || length==0 || length>static_cast<uint32_t>(size-8) || std::memchr(bytes+8,0,length))return std::nullopt;
     tinyxml2::XMLDocument xml(true,tinyxml2::PRESERVE_WHITESPACE);
     if(xml.Parse(reinterpret_cast<const char*>(bytes+8),length)!=tinyxml2::XML_SUCCESS)return std::nullopt;
     auto* root=xml.RootElement();if(!root || std::strcmp(root->Name(),"PARAMS"))return std::nullopt;
@@ -101,6 +102,7 @@ std::optional<ProcessorState> decodeProcessorState(const void* data,int size,
     if(root->Attribute("missingEnvelopeFields"))
     {const auto text=property("missingEnvelopeFields");if(text.empty() || text.size()>2 || text.find_first_not_of("0123456789")!=std::string::npos)return std::nullopt;missing=static_cast<unsigned>(std::stoul(text));if(missing>63)return std::nullopt;}
     const int version=static_cast<int>(std::lround(next[126]));const auto preset=property("presetText");
+    if(preset.size()>PatchLibrary::maximumPatchBytes)return std::nullopt;
     if(!direct && isContinuousPatch(preset))return std::nullopt;
     if(direct)
     {
@@ -128,6 +130,7 @@ std::optional<ProcessorState> decodeProcessorState(const void* data,int size,
         catch(const std::exception&){return std::nullopt;}
     }
     auto restoredName=property("patchName");
+    if(restoredName.size()>PatchLibrary::maximumPatchBytes)return std::nullopt;
     if(restoredName.empty())
     {
         restoredName=preset.empty() ? "Init" : "Untitled";

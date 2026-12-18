@@ -77,22 +77,16 @@ namespace synth1x
         }
     }
 
-    void Synth1PatchMapper::mapParameterValues (const std::array<std::atomic<float>*,126>& values,
+    void Synth1PatchMapper::mapParameterValues (const std::array<float,128>& raw,
                                             RenderControls& target)
     {
-        std::array<float, 128> raw {};
         bool changed = mappedRandomHistoryValid != loadHistory.nativeRandomLfoHistoryValid || ! hasMapped || mappedTarget != &target
             || mappedMissingEnvelopeFields != missingEnvelopeFields
             || mappedNativeSourceLoading != nativeSourceLoading
             || (nativeSourceLoading && (mappedNativePresence != nativeSourcePresence
                 || mappedNativeInitial != nativeInitialControls || mappedNativeEdits != nativeRuntimeEdits));
-        for (int i = 0; i < 126; ++i)
-        {
-            if (auto* p = values[static_cast<size_t>(i)])
-                raw[i] = p->load() / 127.0f;
-            changed = changed || raw[i] != mappedSourceValues[i];
-        }
-        if (changed) mapFromRawBuffer (raw.data(), target);
+        if (changed || !std::equal(raw.begin(),raw.begin()+126,mappedSourceValues.begin()))
+            mapFromRawBuffer(raw.data(),target);
     }
 
     void Synth1PatchMapper::mapFromRawBuffer (const float* raw, RenderControls& target)

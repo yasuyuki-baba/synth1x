@@ -36,7 +36,11 @@ void Synth1X::refreshBrowser()
     const auto appearance=nativeAppearance(editorPalette);
     auto *graphics = GetUI();
     if (!graphics)
+    {
+        // A pending save or import can finish after the editor closes.
+        publishBrowser();
         return;
+    }
 #ifdef _WIN32
     std::replace(libraryFilter.bankId.begin(), libraryFilter.bankId.end(), '\\', '/');
 #endif
@@ -45,8 +49,9 @@ void Synth1X::refreshBrowser()
         std::none_of(catalog.patches().begin(), catalog.patches().end(),
                      [&](const auto &patch) { return patch.bankId == libraryFilter.bankId; }))
         libraryFilter.bankId.clear();
-    const auto matches = catalog.search(libraryFilter);
+    auto matches = catalog.search(libraryFilter);
     if(catalogLoaded)resultOffset=synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,resultOffset);
+    publishBrowser();
     const auto setText = [&](int tag, const std::string &value)
     {
         if (auto *c = graphics->GetControlWithTag(tag))
@@ -83,7 +88,7 @@ void Synth1X::refreshBrowser()
     if(auto* c=graphics->GetControlWithTag(presetTag))
         c->As<PresetDisplayControl>()->setDisplay(display);
     if(auto* control=graphics->GetControlWithTag(comparisonTag)) {
-        control->SetValue(comparison.activeSlot());control->SetDirty(false);
+        control->SetValue(displayedSlot);control->SetDirty(false);
         control->SetDisabled(libraryJob.valid());
         control->SetTooltip("Switch A/B. Each side keeps its sound and edits; Library loads affect the selected side.");
     }
@@ -138,7 +143,7 @@ void Synth1X::refreshBrowser()
         control->SetTooltip(libraryJob.valid() ? status.emptyDetail.c_str() : "Matching sounds. Ctrl/Cmd+F: Search. Up/Down: Browse. Enter: Load. Click a filter to remove only that condition.");
     if (auto *c = graphics->GetControlWithTag(libraryListTag)) {
         c->As<CatalogListControl>()->setEmptyMessage(status.emptyTitle,status.emptyDetail);
-        c->As<CatalogListControl>()->setResults(matches, resultOffset);
+        c->As<CatalogListControl>()->setResults(std::move(matches), resultOffset);
     }
     setText(selectedNameTag,"Manual tags");
     setText(tagsEditTag, canEdit ? synth1x::host::PatchCatalog::tagText(selected->tags) : "");
@@ -261,7 +266,11 @@ void Synth1X::showScrollableLibraryMenu(IControl* caller,const IRECT& bounds)
     const auto popupText=popup ? popup->GetText() : DEFAULT_TEXT;
     graphics->RemovePopupMenuControl();
     graphics->CreatePopupMenu(*caller,*presetMenu,bounds);
-    if(restorePopup)graphics->AttachPopupMenuControl(popupText);
+    if(restorePopup)
+    {
+        graphics->AttachPopupMenuControl(popupText);
+        refreshPopupPalette(*graphics, currentPalette());
+    }
 }
 
 void Synth1X::toggleTagFilter(const std::string& tag)
@@ -582,7 +591,7 @@ void Synth1X::reloadCatalog(bool queueIfBusy)
     browserStatus.clear();
     refreshBrowser();
 }
-void Synth1X::importBank(const std::string &path)
+void Synth1X::importBanks(std::vector<std::string> paths)
 {
     if (libraryJob.valid())
     {
@@ -596,12 +605,12 @@ void Synth1X::importBank(const std::string &path)
     auto generation = browserGeneration.load();
     libraryJob = std::async(
         std::launch::async,
-        [root, path, prompt, generation]
+        [root, paths=std::move(paths), prompt, generation]
         {
             LibraryJob job{synth1x::host::PatchCatalog(root)};
             job.generation = generation;
-            job.catalog.registerFiles(
-                path,
+            job.catalog.registerBatch(
+                paths,
                 [prompt](const auto &destination)
                 {
                     std::unique_lock lock(prompt->mutex);
@@ -713,7 +722,7 @@ void Synth1X::promptForFolder()
                                  {
                                      if (lifetime.expired() || !chosen.GetLength())
                                          return;
-                                     importBank(chosen.Get());
+                                     importBanks({chosen.Get()});
                                  });
 }
 void Synth1X::promptForBank()
@@ -728,7 +737,7 @@ void Synth1X::promptForBank()
                             {
                                 if (lifetime.expired() || !chosen.GetLength())
                                     return;
-                                importBank(chosen.Get());
+                                importBanks({chosen.Get()});
                             });
 }
 void Synth1X::savePreset(bool saveAs)
@@ -766,14 +775,27 @@ void Synth1X::savePreset(bool saveAs)
             if(generation!=browserGeneration.load()) {
                 browserStatus="Comparison changed. Choose Save again.";refreshBrowser();return;
             }
-            writePreset(std::filesystem::path(std::u8string(chosen.Get(), chosen.Get() + chosen.GetLength())),
-                        false);
+            // The pinned GTK file chooser does not enable overwrite confirmation.
+#ifdef OS_LINUX
+            constexpr bool confirm = true;
+#else
+            constexpr bool confirm = false;
+#endif
+            writePreset(std::filesystem::path(std::u8string(chosen.Get(), chosen.Get() + chosen.GetLength())), confirm);
         });
 }
 void Synth1X::writePreset(const std::filesystem::path &destination, bool confirm, const std::string &title)
 {
     const auto generation=browserGeneration.load();
-    auto save = [this, destination, title,generation]
+    std::error_code error;
+    const bool replace = std::filesystem::exists(destination,error);
+    if(error)
+    {
+        browserStatus=error.message();
+        refreshBrowser();
+        return;
+    }
+    auto save = [this, destination, title, generation, replace]
     {
         if (libraryJob.valid())
             return;
@@ -782,7 +804,16 @@ void Synth1X::writePreset(const std::filesystem::path &destination, bool confirm
         }
         try
         {
-            auto patch = synth1x::parseContinuousPatch(processor.savePatch());
+            std::string source;
+            synth1x::host::PresetBrowserState snapshot;
+            {
+                std::lock_guard lock(sessionMutex);
+                if(stateRestored.load() || generation!=browserGeneration.load())
+                    throw std::runtime_error("Session changed. Choose Save again.");
+                source=processor.savePatch();
+                snapshot.capture(processor);
+            }
+            auto patch = synth1x::parseContinuousPatch(source);
             auto stem = destination.stem().u8string();
             const std::string name = title.empty() ? std::string(stem.begin(), stem.end()) : title;
             patch.name = name;
@@ -790,16 +821,14 @@ void Synth1X::writePreset(const std::filesystem::path &destination, bool confirm
             const auto root = catalog.root();
             const auto relative = std::filesystem::weakly_canonical(destination)
                                       .lexically_relative(std::filesystem::weakly_canonical(catalog.root()));
-            auto snapshot = browser;
-            snapshot.capture(processor);
             libraryJob = std::async(std::launch::async,
-                                    [root, relative, text, name, snapshot, generation]
+                                    [root, relative, text, name, snapshot, generation, replace]
                                     {
                                         LibraryJob job{synth1x::host::PatchCatalog(root)};
                                         job.generation = generation;
                                         job.savedName = name;
                                         job.savedBaseline = snapshot.baseline;
-                                        job.catalog.saveFile(relative, text, true, job.savedId, job.error);
+                                        job.catalog.saveFile(relative, text, replace, job.savedId, job.error);
                                         return job;
                                     });
             libraryOperation=synth1x::editor::LibraryOperation::saveSound;
@@ -812,7 +841,7 @@ void Synth1X::writePreset(const std::filesystem::path &destination, bool confirm
             refreshBrowser();
         }
     };
-    if (confirm && std::filesystem::exists(destination))
+    if (confirm && replace)
     {
         const std::weak_ptr<int> lifetime = dialogLifetime;
         GetUI()->ShowMessageBox("Replace the existing preset file?", "Save preset", kMB_YESNO,

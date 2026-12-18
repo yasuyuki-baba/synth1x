@@ -11,7 +11,7 @@
 | Test oracles, provenance and compatibility scope | [Validation](contracts/validation.md) |
 | Source-version strategy boundary | [Source conversion](architecture/source-conversion.md) |
 | Component inputs and state ownership | [Render boundaries](architecture/render-boundaries.md) |
-| Voice audio component inputs and state | [Voice audio components](architecture/voice-audio-components.md) |
+| Voice allocation and reuse | [Voice lifecycle](architecture/voice-lifecycle.md) |
 | Output order and lifecycle retention | [Output pipeline](architecture/output-pipeline.md) |
 | Offline callback timing | [Host benchmark](../tools/README.md#offline-host-benchmark) |
 | Automated verification scope | [Verification map](validation/coverage.md) |

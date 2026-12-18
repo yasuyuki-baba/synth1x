@@ -31,6 +31,7 @@ Synth1X::Synth1X(const InstanceInfo& info)
     }
 #endif
     browser.capture(processor);comparison.reset(processor,browser);
+    sessionBrowser=browser;
 #if defined(APP_API)
     const auto session=synth1x::host::PresetFiles::loadStandaloneState();
     if(!session.empty()){IByteChunk chunk;chunk.PutBytes(session.data(),session.size());UnserializeState(chunk,0);}
@@ -141,6 +142,8 @@ bool Synth1X::loadCatalogPatch(const synth1x::host::CatalogPatch& item)
         return false;
     }
     std::string error;
+    std::unique_lock lock(sessionMutex);
+    if (stateRestored.load()) return false;
     if (!processor.loadProgram(item.patch.text, item.program, error, item.patch.name)) {
         browserStatus = error;
         return false;
@@ -149,8 +152,9 @@ bool Synth1X::loadCatalogPatch(const synth1x::host::CatalogPatch& item)
     keyboardPatchId = item.id;
     currentPatch = item.patch.name;
     browserStatus.clear();
-    stateRestored.store(false);
     browser.capture(processor);
+    sessionBrowser=captureBrowser();
+    lock.unlock();
     notifyHostOfPatch();
     return true;
 }
@@ -198,13 +202,29 @@ synth1x::host::PresetBrowserState Synth1X::captureBrowser() const
     state.importedIds=libraryFilter.registeredIds;state.selectedId=selectedPatchId;state.patchName=currentPatch;
     state.scroll=static_cast<int>(resultOffset);state.page=page;return state;
 }
-void Synth1X::restoreBrowser()
+void Synth1X::publishBrowser()
 {
+    auto view=captureBrowser();
+    std::lock_guard lock(sessionMutex);
+    if(!stateRestored.load())sessionBrowser=std::move(view);
+}
+
+bool Synth1X::consumeRestoredBrowser()
+{
+    if(!stateRestored.load())return false;
+    {
+        std::lock_guard lock(sessionMutex);
+        browser=sessionBrowser;
+        displayedSlot=comparison.activeSlot();
+        stateRestored.store(false);
+    }
+    keyboardPatchId.clear();
     libraryFilter.query=browser.query;libraryFilter.bankId=browser.bankId;libraryFilter.tag.clear();libraryFilter.selectedTags=browser.selectedTags;
     if(libraryFilter.selectedTags.empty() && !browser.tag.empty())libraryFilter.selectedTags.push_back(browser.tag);
     libraryFilter.favoritesOnly=browser.favoritesOnly;libraryFilter.registeredOnly=browser.restricted;
     libraryFilter.registeredIds=browser.importedIds;selectedPatchId=browser.selectedId;currentPatch=browser.patchName;
     resultOffset=browser.scroll;page=browser.page;
+    return true;
 }
 Synth1X::~Synth1X()
 {
@@ -213,19 +233,29 @@ Synth1X::~Synth1X()
 #endif
     if(importPrompt){{std::lock_guard lock(importPrompt->mutex);importPrompt->alive=false;}importPrompt->changed.notify_all();}
 #if defined(APP_API)
-    try {std::string error;synth1x::host::PresetFiles::saveStandaloneState(synth1x::host::savePresetSession(processor,captureBrowser(),&comparison),error);}catch(const std::exception&){}
+    try {std::string error;synth1x::host::PresetFiles::saveStandaloneState(synth1x::host::savePresetSession(processor,sessionBrowser,&comparison),error);}catch(const std::exception&){}
 #endif
 }
 bool Synth1X::SerializeState(IByteChunk& chunk) const
 {
-    const auto bytes=synth1x::host::savePresetSession(processor,captureBrowser(),&comparison);chunk.PutBytes(bytes.data(),bytes.size());return true;
+    std::unique_lock lock(sessionMutex);
+    const auto bytes=synth1x::host::savePresetSession(processor,sessionBrowser,&comparison);
+    lock.unlock();
+    chunk.PutBytes(bytes.data(),bytes.size());
+    return true;
 }
 int Synth1X::UnserializeState(const IByteChunk& chunk,int start)
 {
     if(start<0 || start>chunk.Size())return -1;
-    const int n=synth1x::host::restorePresetSession(chunk.GetData()+start,chunk.Size()-start,processor,browser,&comparison);
+    std::unique_lock lock(sessionMutex);
+    const int n=synth1x::host::restorePresetSession(chunk.GetData()+start,chunk.Size()-start,processor,sessionBrowser,&comparison);
     if(n<0)return -1;
-    browserGeneration.fetch_add(1);restoreBrowser();syncParametersFromProcessor();syncQualityLatency();stateRestored.store(true);return start+n;
+    browserGeneration.fetch_add(1);
+    syncParametersFromProcessor();
+    stateRestored.store(true);
+    lock.unlock();
+    syncQualityLatency();
+    return start+n;
 }
 
 void Synth1X::notifyHostOfPatch()
@@ -250,7 +280,8 @@ bool Synth1X::copyComparison(int source)
 bool Synth1X::changeComparison(int slot, ComparisonAction action)
 {
     const bool selecting = action == ComparisonAction::select;
-    if (libraryJob.valid() || (selecting && slot == comparison.activeSlot()))
+    std::unique_lock lock(sessionMutex);
+    if (stateRestored.load() || libraryJob.valid() || (selecting && slot == comparison.activeSlot()))
         return false;
 
     browser.selectedId = selectedPatchId;
@@ -265,6 +296,9 @@ bool Synth1X::changeComparison(int slot, ComparisonAction action)
     keyboardPatchId.clear();
     browserStatus.clear();
     browserGeneration.fetch_add(1);
+    displayedSlot=comparison.activeSlot();
+    sessionBrowser=captureBrowser();
+    lock.unlock();
     notifyHostOfPatch();
     return true;
 }

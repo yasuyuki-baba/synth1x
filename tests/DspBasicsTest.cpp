@@ -1,3 +1,7 @@
+#include "dsp/RandomLfo.h"
+#include "dsp/BiasedOverdriveKernel.h"
+#include "dsp/OverdriveKernel.h"
+#include "dsp/LfoClock.h"
 #include "support/MidiMessages.h"
 #include <gtest/gtest.h>
 #include "dsp/Oscillator.h"
@@ -455,4 +459,59 @@ TEST(AmplitudeBehavior, AttackDurationEditsRetainProgressAndFractionalLevel)
     EXPECT_EQ(envelope.getCounter(),60);
     EXPECT_DOUBLE_EQ(envelope.getLevel(),2048.0f*60/200);
     EXPECT_NE(envelope.getLevel(),std::trunc(envelope.getLevel()));
+}
+
+TEST(DspBoundaries, BiasedOverdriveStaysFiniteAtLowWetRates)
+{
+    for(int rate : {10000,16000,20000,20517,20518,22050})
+    {
+        synth1x::dsp::BiasedOverdriveKernel drive;
+        drive.prepare(rate,false);
+        for(int i=0;i<rate*2;++i)
+            ASSERT_TRUE(std::isfinite(drive.process(.25f*std::sin(i*.13f),0))) << rate << " Hz, frame " << i;
+    }
+}
+
+TEST(DspBoundaries, RandomRampClockRetainsAtLeastOneInterval)
+{
+    synth1x::dsp::LfoClock clock;
+    clock.setSampleRate(1);
+    clock.setRate(127);
+    clock.advance(64);
+    ASSERT_GE(clock.period,2);
+    EXPECT_LT(clock.phaseIndex(),2048);
+}
+
+TEST(DspBoundaries, SlowSyncKeepsRandomRampArithmeticInRange)
+{
+    synth1x::dsp::LfoClock clock;
+    clock.setSampleRate(384000);
+    clock.setSynchronizedRate(0,0.00001f);
+    clock.advance(512);
+    ASSERT_GT(clock.period,100000000);
+    const synth1x::dsp::RandomLfo ramp{0,127};
+    const auto [value,span]=ramp.query(4,0,127,clock.period/2,clock.period,1);
+    EXPECT_EQ(value,63.f);
+    EXPECT_GT(span,1);
+}
+
+TEST(DspBoundaries, OverdrivePostFiltersStayFiniteAtLowRates)
+{
+    for(int rate : {10000,16000,22050,24000,32000})
+        for(int type : {0,1,2})
+            for(float tone : {110.f,127.f})
+            {
+                SCOPED_TRACE(::testing::Message()<<rate<<" Hz, type "<<type<<", tone "<<tone);
+                synth1x::dsp::OverdriveKernel drive;
+                drive.prepare(rate);
+                drive.setDials(64,tone,100);
+                for(int i=0;i<4096;i+=64)
+                {
+                    float left[64],right[64];
+                    for(int j=0;j<64;++j)left[j]=right[j]=.25f*std::sin((i+j)*.13f);
+                    drive.process(type,left,right,64,false);
+                    for(int j=0;j<64;++j)
+                        ASSERT_TRUE(std::isfinite(left[j]) && std::isfinite(right[j]));
+                }
+            }
 }

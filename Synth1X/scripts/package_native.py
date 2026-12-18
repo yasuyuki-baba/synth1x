@@ -63,7 +63,8 @@ def package(root, build, platform, manifest, output, *, installer=False):
         shutil.copy2(root / 'MIGRATION.md', staging / 'MIGRATION.md')
         migration_script = 'migrate-synth2.ps1' if platform == 'windows' else 'migrate-synth2.sh'
         shutil.copy2(root / 'tools' / migration_script, staging / migration_script)
-        for source, destination in [
+        # Keep this list aligned with the linked SDKs, not the checkout's samples and extras.
+        notices = [
             ('third_party/miniz/LICENSE', 'notices/miniz-LICENSE'),
             ('third_party/libarchive/COPYING', 'notices/libarchive-COPYING'),
             ('third_party/libarchive/NOTICES', 'notices/libarchive-NOTICES'),
@@ -71,23 +72,21 @@ def package(root, build, platform, manifest, output, *, installer=False):
             ('third_party/xz/COPYING.0BSD', 'notices/xz-COPYING.0BSD'),
             ('third_party/tinyxml2/LICENSE', 'notices/tinyxml2-LICENSE'),
             ('Synth1X/resources/IPLUG2-LICENSE.txt', 'notices/iPlug2-LICENSE.txt'),
+            ('Synth1X/resources/RTMIDI-LICENSE.txt', 'notices/RtMidi-LICENSE.txt'),
             ('Synth1X/resources/fonts/LICENSE.txt', 'notices/fonts-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt', 'notices/VST3-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE', 'notices/CLAP-LICENSE'),
             ('modules/iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE', 'notices/CLAP-helpers-LICENSE'),
-        ]:
-            target = staging / destination
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / source, target)
-        # Preserve bundled dependency notices, including WDL/NanoVG and SDK
-        # subcomponent licenses, without treating them as project-owned code.
-        sdk = root / 'modules/iPlug2'
-        for source in sdk.rglob('*'):
-            if (source.is_file() and '.git' not in source.relative_to(sdk).parts
-                    and source.name.lower().startswith(('license', 'copying'))):
-                target = staging / 'notices/iPlug2' / source.relative_to(sdk)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
+            ('modules/iPlug2/Dependencies/IPlug/RTAudio/LICENSE', 'notices/RtAudio-LICENSE'),
+            ('modules/iPlug2/Dependencies/IGraphics/NanoVG/LICENSE.txt', 'notices/NanoVG-LICENSE.txt'),
+            ('modules/iPlug2/Dependencies/IGraphics/NanoSVG/LICENSE.txt', 'notices/NanoSVG-LICENSE.txt'),
+        ]
+        if platform == 'macos':
+            notices.append(('modules/iPlug2/Dependencies/IGraphics/MetalNanoVG/LICENSE',
+                            'notices/MetalNanoVG-LICENSE'))
+        (staging / 'notices').mkdir()
+        for source, destination in notices:
+            shutil.copy2(root / source, staging / destination)
         (staging / 'README.txt').write_text(
             'Synth1X native package\n\n'
             'These unsigned binaries have not been certified for DAW or device use.\n'
@@ -96,7 +95,10 @@ def package(root, build, platform, manifest, output, *, installer=False):
             'Build identity and SDK revisions are in dependencies.json.\n'
             'Source: https://github.com/yasuyuki-baba/synth1x/tree/'
             + metadata['product_commit'] + '\n'
-            'See LICENSE and notices for the applicable source/component terms.\n')
+            'See LICENSE and notices for the applicable source/component terms.\n'
+            'Synth1X uses iPlug2 and the WDL library from Cockos Incorporated.\n'
+            'Liberation Sans and Liberation Mono use the SIL Open Font License 1.1.\n'
+            'See notices/fonts-LICENSE.txt for the font copyrights and license.\n')
         if installer:
             candidate = build_installer(root, build, platform, staging, Path(temporary))
         staged_archive = Path(temporary) / archive.name

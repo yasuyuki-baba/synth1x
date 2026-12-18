@@ -199,27 +199,12 @@ reads or invalid source loads preserve valid state. State recall retains source
 text and its patch display name and does not require the source ZIP. UI notifications must not sweep imported
 values through native setters and thereby change loading history.
 
-The SDK-independent presentation headers live in `Synth1X/core/editor`
-under `synth1x::editor`; `Synth1X/core/host` owns the processor/state and catalog boundaries.
-The header audit compiles each presentation header independently and rejects
-dependencies on host/engine objects or iPlug2. `ParameterPresentation` is shared
-with native host parameter registration without depending on ProcessorBridge.
+The plugin owns the catalog, selection and dialog lifetime. Controls borrow
+them. Keep presentation code independent of the SDK and send keyboard input
+to the processor as MIDI.
 
-In `Synth1X/editor`, `Synth1XEditor.cpp` coordinates
-layout, page visibility and editor lifetime; `editor/EditorControls` owns drawing
-and control input; `editor/Synth1XLibraryEditor.cpp` owns catalog/menu/dialog actions
-and host notification after a successful sound transaction. The native keyboard
-focus helper checks the editor view on Windows, macOS and Linux. `ComputerKeyboard` owns the
-SDK-independent PC key map and release behavior. The standard iPlug2 keyboard
-owns mouse interaction; ProcessorBridge receives only MIDI messages. Shared
-native tags and appearance helpers keep layout and library updates consistent. Catalog, selection
-and dialog lifetime remain owned by the plugin wrapper. Controls borrow them. Both native
-build paths consume the same editor source list.
-
-The portable suite checks control placement and bounds in
-[EditorLayoutTest.cpp](../../tests/EditorLayoutTest.cpp). Check label fit, disabled
-controls and scaling in the running editor. For screenshots, follow the
-[native Windows APP capture procedure](../validation/manual-platform.md#native-windows-app-capture).
+Check label fit, disabled controls and scaling in the running editor using
+the [manual platform guide](../validation/manual-platform.md#host-acceptance).
 
 Momentary editor actions use the shared native ActionButtonControl, which starts
 the SDK completion animation before invoking application code. Click feedback

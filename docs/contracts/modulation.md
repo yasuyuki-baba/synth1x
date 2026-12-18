@@ -106,9 +106,7 @@ admission does not select an alternative tuning or bend transfer.
 [ModulationBehaviorTest.cpp](../../tests/ModulationBehaviorTest.cpp) checks
 waveform bounds, depth/phase, tempo response, key synchronization, disabled shared
 clock advancement and read-only consumer access.
-The tests do not prove all combinations
-of edits, prepares, MIDI traffic or sample rates. [Shared modulation](../architecture/shared-modulation.md)
-defines the component ownership and ordering boundary.
+Coverage is limited to the tested edit sequences, MIDI traffic and sample rates.
 
 [HistoryQueueBehaviorTest.cpp](../../tests/HistoryQueueBehaviorTest.cpp) checks
 queue saturation, wraparound/reuse, concurrent producers and bridge recovery of

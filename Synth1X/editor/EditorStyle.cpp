@@ -47,6 +47,12 @@ void refreshPalette(IGraphics& graphics,const EditorPalette& palette)
             keyboard->SetText(keyboard->GetText().WithFGColor(appearance.text));
         }
     }
+    refreshPopupPalette(graphics,palette);
+    // Translucent layers must be composited from the opaque canvas on every edit.
+    graphics.SetAllControlsDirty();
+}
+void refreshPopupPalette(IGraphics& graphics,const EditorPalette& palette)
+{
     const auto appearance=nativeAppearance(palette);
     if(auto* popup=graphics.GetPopupMenuControl()) {
         popup->SetText(popup->GetText().WithFGColor(appearance.text));
@@ -54,7 +60,5 @@ void refreshPalette(IGraphics& graphics,const EditorPalette& palette)
         popup->SetItemColor(appearance.text);popup->SetDisabledItemColor(appearance.muted);
         popup->SetItemMouseoverColor(appearance.selectedRow);popup->SetSeparatorColor(appearance.border);
     }
-    // Translucent layers must be composited from the opaque canvas on every edit.
-    graphics.SetAllControlsDirty();
 }
 }

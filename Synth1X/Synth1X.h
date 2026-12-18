@@ -94,7 +94,7 @@ private:
     void promptForBank();
     void promptForFolder();
     void showImportMenu(iplug::igraphics::IControl* caller);
-    void importBank(const std::string& path);
+    void importBanks(std::vector<std::string> paths);
     void reloadCatalog(bool queueIfBusy = false);
     void showImportConflict();
     void pollLibraryJob();
@@ -127,7 +127,13 @@ private:
     void showSaveMenu(iplug::igraphics::IControl*);
     void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {});
     synth1x::host::PresetBrowserState captureBrowser() const;
-    void restoreBrowser();
+    bool consumeRestoredBrowser();
+    void publishBrowser();
+    // Only non-realtime session I/O, patch changes and editor publication use this lock.
+    // Host callbacks never access the live editor strings or lists.
+    mutable std::mutex sessionMutex;
+    synth1x::host::PresetBrowserState sessionBrowser;
+    int displayedSlot = 0;
     synth1x::host::PresetBrowserState browser;
     bool lastModified = false;
     std::atomic<uint64_t> browserGeneration {0};

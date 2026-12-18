@@ -51,7 +51,7 @@ namespace synth1x::dsp
             slew(1);
             step = targetHz > 10.0f ? 32 : 64;
             // The sample-rate setter recalculates even when no slew is pending.
-            rescale(static_cast<int>(static_cast<float>(sampleRate)/currentHz));
+            rescale();
         }
 
         void resetPhase() noexcept { counter = 0; }
@@ -78,10 +78,15 @@ namespace synth1x::dsp
         float rateDial = 0;
 
     private:
-        void rescale(int nextPeriod) noexcept
+        void rescale() noexcept
         {
+            // Random ramps interpolate over period - 1 intervals.
+            // Bound the quotient before integer conversion at extremely slow sync tempos.
+            constexpr float maximum = 1073741824.f;
+            const float frames = currentHz > 0 ? static_cast<float>(sampleRate) / currentHz : maximum;
+            const int nextPeriod = static_cast<int>(std::clamp(frames, 2.f, maximum));
             const float scaled = static_cast<float>(nextPeriod) * static_cast<float>(counter);
-            counter = static_cast<int>(scaled / static_cast<float>(period));
+            counter = std::min(nextPeriod - 1, static_cast<int>(scaled / static_cast<float>(period)));
             period = nextPeriod;
         }
 
@@ -92,7 +97,7 @@ namespace synth1x::dsp
             const float delta = static_cast<float>(samples) / denominator;
             if(currentHz < targetHz) currentHz = std::min(currentHz + delta,targetHz);
             else currentHz = std::max(currentHz - delta,targetHz);
-            rescale(static_cast<int>(static_cast<float>(sampleRate) / currentHz));
+            rescale();
         }
     };
 }

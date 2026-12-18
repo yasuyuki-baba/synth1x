@@ -1,7 +1,7 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
+#include <memory>
 #include <cmath>
 #include <cstdint>
 #include "FractionalDial.h"
@@ -46,7 +46,7 @@ namespace synth1x::dsp
         }
         void reset() noexcept
         {
-            ring.fill(0);read=0;write=delayFrames&mask;phaseSin=0;phaseCos=initialCosine;silentFrames=tailFrames+1;
+            std::fill_n(ring.get(),2*capacity,0.f);read=0;write=delayFrames&mask;phaseSin=0;phaseCos=initialCosine;silentFrames=tailFrames+1;
         }
         void setTimeDial(float dial) noexcept
         {
@@ -73,7 +73,7 @@ namespace synth1x::dsp
         void setLevelDial(float dial) noexcept {wet=std::clamp(dial,0.0f,127.0f)*(1.0f/127.0f);}
         void setEnabled(bool value) noexcept
         {
-            if(value && !enabled)ring.fill(0);
+            if(value && !enabled)std::fill_n(ring.get(),2*capacity,0.f);
             enabled=value;
         }
         void setFourPointInterpolation(bool value) noexcept {fourPoint=value;}
@@ -231,9 +231,11 @@ namespace synth1x::dsp
             amplitudeScale=period>=2.0f*extent*pi ? 1.0f : static_cast<float>(period/(2.0f*extent*pi));
         }
         static constexpr float initialCosine=.9999f;
-        static constexpr int mask=8191;
+        // At 384 kHz the longest modulated tap reaches 2 * 30 ms (23040 frames).
+        static constexpr int capacity=32768;
+        static constexpr int mask=capacity-1;
         static constexpr float pi=3.14159265358979323846f;
-        std::array<float,16384> ring {};
+        std::unique_ptr<float[]> ring=std::make_unique<float[]>(2*capacity);
         int sampleRate{44100},type{1},delayFrames{},depthFrames{},period{},read{},write{};
         float depthDial{},feedbackDial{64},depthExtent{},timeDial{},rateDial{};
         float delayExtent{},periodExtent{},phaseExtent{};

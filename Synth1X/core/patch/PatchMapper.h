@@ -4,7 +4,6 @@
 #include "../render/RenderHistory.h"
 #include <algorithm>
 #include <memory>
-#include <atomic>
 #include <cmath>
 
 namespace synth1x
@@ -28,16 +27,6 @@ namespace synth1x
         // Original source presence is separate from the host automation values.
         void setMissingEnvelopeFields (unsigned fields) noexcept { missingEnvelopeFields = fields; }
 
-
-        // The processor supplies pointers to its source parameter atomics.
-        // The mapper reads their values without retaining the pointers.
-        virtual void mapParameterValues (const std::array<std::atomic<float>*,126>& values,
-                                         RenderControls& target)
-        {
-            std::array<float,128> raw{};
-            for(size_t i=0;i<values.size();++i)if(values[i]!=nullptr)raw[i]=values[i]->load()/127.0f;
-            mapFromRawBuffer(raw.data(),target);
-        }
 
         /**
             Maps a buffer of source parameter values normalized by 127 to RenderControls.

@@ -89,8 +89,8 @@ namespace synth1x::dsp
                 const int range=high-low+1;
                 if(period>range)
                 {
-                    value=high-range*counter/period;
-                    next=((high-value+1)*period-low+high)/range;
+                    value=high-static_cast<int>(int64_t{range}*counter/period);
+                    next=static_cast<int>(((high-value+1)*int64_t{period}-low+high)/range);
                 }
                 else
                 {

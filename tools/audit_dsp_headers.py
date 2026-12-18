@@ -130,7 +130,7 @@ def audit(build, compiler):
                     raise RuntimeError(f'{header} depends on forbidden boundary: {forbidden}')
         standard = Path(temporary) / 'standard.cpp'
         standard.write_text(standard_text)
-        subprocess.run([compiler, '-std=c++17', '-I' + str(ROOT / 'Synth1X/core'),
+        subprocess.run([compiler, '-std=c++20', '-I' + str(ROOT / 'Synth1X/core'),
                         '-fsyntax-only', str(standard)], check=True)
     return {
         'component_headers': ['Synth1X/core/dsp/' + name for name in COMPONENT_HEADERS],

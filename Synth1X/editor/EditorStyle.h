@@ -40,4 +40,5 @@ inline NativeAppearance nativeAppearance(const EditorPalette& palette,int group=
 }
 NativeAppearance controlAppearance(const IControl& control,const char* group=nullptr);
 void refreshPalette(IGraphics& graphics,const EditorPalette& palette);
+void refreshPopupPalette(IGraphics& graphics,const EditorPalette& palette);
 }

@@ -111,6 +111,7 @@ void Synth1X::refreshEditorScale()
 void Synth1X::layoutEditor(IGraphics* graphics)
 {
     if (graphics->NControls()) return;
+    consumeRestoredBrowser();
     loadPalettePreferences();
     const auto appearance=nativeAppearance(editorPalette);
     const auto regular=synth1x::editor::editorRegularFont();
@@ -330,9 +331,21 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         [this](IControl* caller,const std::string& id,float x,float y) { showProgramAssignment(caller,id,x,y); },
         [this](const std::string& bank) { selectBank(bank); },
         [this](const std::string& tag) { toggleTagFilter(tag); },
-        [this](double offset) {
-            resultOffset=offset;refreshBrowser();
-        },[this](const char* path) { importBank(path); }),libraryListTag);
+        [this](double offset,std::size_t matches) {
+            // Scrolling changes only the viewport. Keep the existing search and bank list.
+            resultOffset=offset;
+            {
+                std::lock_guard lock(sessionMutex);
+                if(!stateRestored.load())sessionBrowser.scroll=static_cast<int>(offset);
+            }
+            const auto status=synth1x::editor::editorLibraryStatus({libraryJob.valid(),catalogLoaded,
+                libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches,visibleRows,offset});
+            if(auto* ui=GetUI())
+                if(auto* label=ui->GetControlWithTag(libraryMatchesTag)) {
+                    label->As<ITextControl>()->SetStr(status.matches.c_str());
+                    label->SetDirty(false);
+                }
+        },[this](std::vector<std::string> paths) { importBanks(std::move(paths)); }),libraryListTag);
     graphics->AttachControl(new PaletteTextControl(IRECT(20,754,112,782),"Manual tags",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),selectedNameTag);
     graphics->AttachControl(new SearchControl(IRECT(116,754,1128,782),"",text.WithSize(Typography::button).WithAlign(EAlign::Near),[this](const char* tags) {
         std::string error;
@@ -354,6 +367,10 @@ void Synth1X::showPage(int next)
     const auto& pages=synth1x::editor::editorPages();
     if (next<0 || next>=static_cast<int>(synth1x::editor::editorViews.size())) return;
     page=next;
+    {
+        std::lock_guard lock(sessionMutex);
+        if(!stateRestored.load())sessionBrowser.page=page;
+    }
     if (auto* graphics=GetUI())
     {
         if(auto* tabs=graphics->GetControlWithTag(tabsTag)){tabs->SetValue(static_cast<double>(page)/(synth1x::editor::editorViews.size()-1));tabs->SetDirty(false);}
@@ -443,6 +460,11 @@ void Synth1X::showOversamplingMenu(IControl* caller)
 }
 void Synth1X::OnIdle()
 {
+    if(consumeRestoredBrowser())
+    {
+        showPage(page);
+        refreshBrowser();
+    }
     updatePaletteEditor();
     if (pendingInitialEditorScale > 0.f && GetUI())
     {
@@ -468,11 +490,6 @@ void Synth1X::OnIdle()
     if (auto* graphics=GetUI())
         refreshEffectLabels(*graphics);
     const bool modified = browser.modified(processor);
-    if (stateRestored.exchange(false))
-    {
-        showPage(page);
-        refreshBrowser();
-    }
     if (modified != lastModified)
     {
         lastModified = modified;

@@ -300,11 +300,24 @@ bool PatchCatalog::reload(std::string& error) {
 }
 
 bool PatchCatalog::registerFiles(const std::string& path,const ResolveConflict& resolve,PresetImportResult& result) {
+    return registerBatch({path},resolve,result);
+}
+
+bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const ResolveConflict& resolve,PresetImportResult& result) {
     try {
         requireRoot(directory);
         result = {};
         PresetFiles files(directory);
-        const auto registered = files.copySources(fs::path(std::u8string(path.begin(), path.end())), resolve, result);
+        std::unordered_set<fs::path> registered;
+        ConflictChoice choice;
+        const ResolveConflict resolveBatch = [&](const auto& destination) {
+            if (!choice.applyToAll) choice = resolve(destination);
+            return choice;
+        };
+        for (const auto& path : paths) {
+            const fs::path source(std::u8string(path.begin(),path.end()));
+            registered.merge(files.copySources(source,resolveBatch,result));
+        }
         std::string error;
         result.catalogReady = reload(error);
         if (!result.catalogReady) {

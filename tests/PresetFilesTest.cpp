@@ -103,7 +103,7 @@ TEST(PresetFiles, FolderHierarchyAndApplyToAllPreserveOriginals)
     testfiles::Directory source, destination;
     auto folder = source.path / "Sounds";
     write(folder / "nested" / "a.sy1");
-    write(folder / "b.sy1");
+    write(folder / u8"音色.sy1");
     PresetFiles library(destination.path);
     EXPECT_EQ(library.import(folder, keep).imported, 2u);
     int prompts = 0;
@@ -117,6 +117,7 @@ TEST(PresetFiles, FolderHierarchyAndApplyToAllPreserveOriginals)
     EXPECT_EQ(result.imported, 2u);
     EXPECT_TRUE(fs::exists(destination.path / "Sounds/nested/a (2).sy1"));
     EXPECT_TRUE(fs::exists(folder / "nested/a.sy1"));
+    EXPECT_TRUE(fs::exists(destination.path / "Sounds" / u8"音色 (2).sy1"));
 }
 TEST(PresetFiles, SavesConfinePathsAndDoNotTruncateOnFailure)
 {

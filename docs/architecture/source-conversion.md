@@ -28,65 +28,18 @@ outside the accepted range and invalid fields before mutating processor state. S
 limits, public host ranges and DSP limits are independent; preserving a source
 integer does not require expanding host automation ranges.
 
-The parser/model lives in `Synth1X/core/patch/core`. Conversion strategies
-are standard-library code with no SDK or runtime voice/clock ownership.
-See [patch loading](../contracts/patch-loading.md) for required behavior and tests.
+## Choosing a conversion path
 
-## Patch-core API boundaries
+For native legacy inputs, resolve the complete default overlay once. Decoding
+already resolved controls a second time through the family converter changes
+omitted fields. Typed legacy imports and older non-native states instead use
+family-specific remaps and implicit defaults. Preserve their predicate order.
+The historical corrections depend on source fields and have limited evidence
+outside those combinations.
 
-- The parser preserves serialized entries and the optional source version.
-- `resolveNativePatchControls` overlays source values onto native defaults and
-  applies source-version conversion. It returns 99 effective controls separately
-  from source version and explicit field presence, for source 100, 104–113 and
-  named unversioned files.
-- `importNativeSynth1Patch` resolves and decodes that complete context.
-  `decodeNativePatchControls` decodes an already resolved context without repeating
-  source-family conversion.
-- `importSynth1Patch` applies family-specific remaps and implicit defaults before
-  typed decoding. It also serves accepted versions outside the native resolver's
-  range. Its optional-field policy differs from the complete native default
-  overlay; the two import paths are not interchangeable.
-- `Synth1Patch::source` retains original version and explicit parameter presence
-  independently of resolved or implicit values. Programmatically constructed
-  models have no source metadata.
-- `exportSynth1Patch` writes canonical modern-format typed values, not a lossless
-  reconstruction of the original file.
+Version 200 bypasses legacy conversion. See [patch loading](../contracts/patch-loading.md)
+for the distinction between saving a Synth1X patch and exporting a Synth1 patch.
 
-`Synth1PatchLegacyImport.cpp` owns the family-normalizing API and its workspace
-overload. Historical value-combination overrides belong to that model conversion,
-not the complete native resolver or resolved-control decoder. They are not a
-general specification of DLL loading; retain their existing behavior until
-independent conversion evidence supports replacing them. Ordinary native file
-loads use the complete resolver; direct semantic import and legacy non-native
-states retain their distinct optional-field contract.
-
-The loading/host adapters own transactional acceptance, source text, runtime edits
-and saved-state metadata. The patch core does not own voices, clocks, random
-streams or host automation ranges. See [processor/state](../contracts/processor-state.md)
-for saved-state ownership.
-
-## Runtime workspace
-
-ProcessorBridge owns the prepared mapper. Parsing, file access and state
-serialization stay outside audio callbacks. Runtime dial mapping reuses a
-mapper-owned source/import workspace. Initialize
-legacy immutable import maps before audio processing; resetting a source-version
-strategy must invalidate its cache/controller context without allocating a new
-mapper in the callback. See the [verification map](../validation/coverage.md).
-
-Ordinary and workspace import/decode overloads share conversion semantics.
-Prepare `Synth1PatchImportWorkspace` outside audio callbacks so repeated
-runtime-dial adaptation can reuse storage.
-
-## Legacy typed-import family rules
-
-The legacy adapter keeps immutable raw maps in `Synth1PatchFamilyTables.cpp`,
-serialized-value predicates in `Synth1PatchFamilyProfiles.cpp`, implicit-field
-derivation in `Synth1PatchFamilyImplicitEntries.cpp`, and ordered remaps, preserve
-rules and entry application in `Synth1PatchFamilyRawAdaptation.cpp`.
-Their shared declarations are internal in `Synth1PatchFamilyRules.h`.
-Profile names identify distinguishing source fields; each complete predicate
-still determines eligibility. They do not identify a bank, title or patch number.
-These historical corrections are limited to typed legacy import, with their
-existing narrow evidence bounds; they are not general native conversion formulas.
-Do not expand a predicate, reorder remappers or infer new table values as cleanup.
+Prepare the import workspace and immutable maps before audio processing.
+Changing conversion strategy invalidates the mapper cache and controller
+context. Reuse the workspace on the audio thread.

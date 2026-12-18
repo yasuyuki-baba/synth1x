@@ -1,4 +1,5 @@
 #include "PresetFiles.h"
+#include "SessionLimits.h"
 #include "ProcessorBridge.h"
 #include "PatchLibrary.h"
 #include "LibraryFiles.h"
@@ -394,9 +395,12 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                         {
                             auto original = destination;
                             for (unsigned n = 2; fs::exists(destination); ++n)
-                                destination = original.parent_path() /
-                                              (libraryPathUtf8(original.stem()) + " (" + std::to_string(n) + ")" +
-                                               libraryPathUtf8(original.extension()));
+                            {
+                                auto sibling = original.stem();
+                                sibling += " (" + std::to_string(n) + ")";
+                                sibling += original.extension();
+                                destination = original.parent_path() / sibling;
+                            }
                         }
                         else
                             replace = true;
@@ -460,8 +464,8 @@ std::vector<uint8_t> PresetFiles::loadStandaloneState()
 {
     try
     {
-        auto text = readLibraryFile(settingsDirectory() / "standalone.state",80*1024*1024);
-        if (text.size() > 80 * 1024 * 1024)
+        auto text = readLibraryFile(settingsDirectory() / "standalone.state",maximumSessionBytes);
+        if (text.size() > maximumSessionBytes)
             return {};
         return {text.begin(), text.end()};
     }

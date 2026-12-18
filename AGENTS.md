@@ -32,9 +32,7 @@
   The [render boundaries](docs/architecture/render-boundaries.md) define the
   controls DSP components can consume. Preserve ownership across
   [voice lifetime](docs/architecture/voice-lifecycle.md),
-  [tuning and dispatch](docs/architecture/voice-orchestration.md),
-  [voice DSP](docs/architecture/voice-audio-components.md),
-  [shared modulation](docs/architecture/shared-modulation.md) and
+  [shared modulation](docs/contracts/modulation.md) and
   [output processing](docs/architecture/output-pipeline.md).
 - Keep portable presentation independent of host and engine headers. For editor
   changes follow the [GUI contract](docs/gui/README.md),
