@@ -71,6 +71,7 @@ def package(root, build, platform, manifest, output, *, installer=False):
             ('third_party/xz/COPYING.0BSD', 'notices/xz-COPYING.0BSD'),
             ('third_party/tinyxml2/LICENSE', 'notices/tinyxml2-LICENSE'),
             ('Synth1X/resources/IPLUG2-LICENSE.txt', 'notices/iPlug2-LICENSE.txt'),
+            ('Synth1X/resources/RTMIDI-LICENSE.txt', 'notices/RtMidi-LICENSE.txt'),
             ('Synth1X/resources/fonts/LICENSE.txt', 'notices/fonts-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt', 'notices/VST3-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE', 'notices/CLAP-LICENSE'),

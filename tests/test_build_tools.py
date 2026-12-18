@@ -104,7 +104,7 @@ class CandidatePackages(unittest.TestCase):
             'third_party/miniz/LICENSE', 'third_party/tinyxml2/LICENSE',
             'third_party/libarchive/COPYING', 'third_party/libarchive/NOTICES',
             'third_party/xz/COPYING', 'third_party/xz/COPYING.0BSD',
-            'Synth1X/resources/IPLUG2-LICENSE.txt',
+            'Synth1X/resources/IPLUG2-LICENSE.txt', 'Synth1X/resources/RTMIDI-LICENSE.txt',
             'Synth1X/resources/fonts/LICENSE.txt',
             'modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt',
             'modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE',
@@ -138,6 +138,7 @@ class CandidatePackages(unittest.TestCase):
                          'Synth1X/notices/libarchive-COPYING', 'Synth1X/notices/libarchive-NOTICES',
                          'Synth1X/notices/xz-COPYING', 'Synth1X/notices/xz-COPYING.0BSD',
                          'Synth1X/notices/tinyxml2-LICENSE', 'Synth1X/notices/fonts-LICENSE.txt',
+                         'Synth1X/notices/RtMidi-LICENSE.txt',
                          'Synth1X/notices/iPlug2-LICENSE.txt', 'Synth1X/notices/VST3-LICENSE.txt',
                          'Synth1X/notices/CLAP-LICENSE', 'Synth1X/notices/CLAP-helpers-LICENSE']:
                 self.assertIn(name, names)
