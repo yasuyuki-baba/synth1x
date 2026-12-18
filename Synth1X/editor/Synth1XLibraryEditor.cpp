@@ -36,7 +36,11 @@ void Synth1X::refreshBrowser()
     const auto appearance=nativeAppearance(editorPalette);
     auto *graphics = GetUI();
     if (!graphics)
+    {
+        // A pending save or import can finish after the editor closes.
+        publishBrowser();
         return;
+    }
 #ifdef _WIN32
     std::replace(libraryFilter.bankId.begin(), libraryFilter.bankId.end(), '\\', '/');
 #endif
