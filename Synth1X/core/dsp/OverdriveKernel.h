@@ -180,7 +180,9 @@ namespace synth1x::dsp
         void configureFilters() noexcept
         {
             const float frequency=static_cast<float>(std::exp(std::log(40.0)*(tone*(1.0/127.0)))*400.0);
-            filters[0].configure(frequency,3.0f,sampleRate,false);filters[1].configure(100.0f,2.3f,sampleRate,true);
+            // Keep the resonant low-pass below Nyquist, including at 32 kHz.
+            filters[0].configure(std::min(frequency,0.49f*sampleRate),3.0f,sampleRate,false);
+            filters[1].configure(100.0f,2.3f,sampleRate,true);
         }
         int sampleRate=44100,silentFrames=0;float tone=64;
         float drive=1,normalization=1,normalizationOne=1,level=1;
