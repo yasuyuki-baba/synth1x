@@ -395,9 +395,12 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                         {
                             auto original = destination;
                             for (unsigned n = 2; fs::exists(destination); ++n)
-                                destination = original.parent_path() /
-                                              (libraryPathUtf8(original.stem()) + " (" + std::to_string(n) + ")" +
-                                               libraryPathUtf8(original.extension()));
+                            {
+                                auto sibling = original.stem();
+                                sibling += " (" + std::to_string(n) + ")";
+                                sibling += original.extension();
+                                destination = original.parent_path() / sibling;
+                            }
                         }
                         else
                             replace = true;

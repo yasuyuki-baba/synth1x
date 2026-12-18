@@ -1,5 +1,16 @@
 # Processor and state contract
 
+## Session boundaries
+
+Host state operations use a published browser snapshot. The editor consumes a
+restored snapshot on layout or idle. A session mutex protects the snapshot and
+A/B changes outside the audio and MIDI callbacks.
+
+Each source and display name is limited to 4 MiB before XML escaping. Allow
+up to six encoded bytes per input byte plus 64 KiB for processor metadata.
+Each slot has a separate 32 MiB browser budget. Standalone files use the
+same two-slot limits as host sessions.
+
 ## Required behavior
 
 `ProcessorBridge` is the SDK-independent host boundary. Parameter IDs, ordering,

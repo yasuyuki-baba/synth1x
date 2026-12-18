@@ -82,16 +82,18 @@ bool isArchivedPatch(const std::string& name, bool regular)
 class PatchBankBuilder
 {
 public:
-    bool accountPatch(std::uint64_t bytes, std::string& error)
+    bool accountPatch(std::uint64_t bytes, std::string& error, std::size_t nameBytes = 0)
     {
         if(bytes == 0 || bytes > PatchLibrary::maximumPatchBytes ||
            bytes > PatchLibrary::maximumBankBytes - patchBytes ||
+           nameBytes > PatchLibrary::maximumBankBytes - filenameBytes ||
            patchCount == PatchLibrary::maximumPatches)
         {
             error = "The bank contains an empty patch or exceeds the bank size limits.";
             return false;
         }
         patchBytes += static_cast<std::size_t>(bytes);
+        filenameBytes += nameBytes;
         ++patchCount;
         return true;
     }
@@ -118,7 +120,7 @@ public:
 
 private:
     std::vector<LibraryPatch> patches;
-    std::size_t patchCount = 0, patchBytes = 0;
+    std::size_t patchCount = 0, patchBytes = 0, filenameBytes = 0;
 };
 
 bool readZip(const void* bytes, std::size_t size, PatchBankBuilder& bank, std::string& error)
@@ -164,7 +166,7 @@ bool readZip(const void* bytes, std::size_t size, PatchBankBuilder& bank, std::s
         filename.resize(length - 1);
         const auto mode = (entry.m_external_attr >> 16) & 0170000;
         if(!isArchivedPatch(filename, !entry.m_is_directory && mode != 0120000)) continue;
-        if(!bank.accountPatch(entry.m_uncomp_size, error)) return false;
+        if(!bank.accountPatch(entry.m_uncomp_size, error, filename.size())) return false;
         entries.push_back({i, std::move(filename), static_cast<std::size_t>(entry.m_uncomp_size)});
     }
     for(const auto& entry : entries)
@@ -225,26 +227,24 @@ bool readArchive(const void* bytes, std::size_t size, PatchBankBuilder& bank, st
         total += static_cast<std::size_t>(length);
         const bool regular = archive_entry_filetype(entry) == AE_IFREG &&
                              !archive_entry_symlink(entry) && !archive_entry_hardlink(entry);
-        if(!isArchivedPatch(filename, regular))
-        {
-            if(archive_read_data_skip(reader.get()) != ARCHIVE_OK)
-                return fail("An entry in the archive bank could not be skipped.");
-            continue;
-        }
-        if(!bank.accountPatch(static_cast<std::uint64_t>(length), error)) return false;
-        std::string data(static_cast<std::size_t>(length), '\0');
+        const bool patch = isArchivedPatch(filename, regular);
+        const auto size = static_cast<std::size_t>(length);
+        if(patch && !bank.accountPatch(size, error, filename.size())) return false;
+        std::string data(patch ? size : 0, '\0');
+        char discard[8192];
         std::size_t offset = 0;
-        while(offset < data.size())
+        while(offset < size)
         {
-            const auto n = archive_read_data(reader.get(), data.data() + offset, data.size() - offset);
-            if(n <= 0) return fail("A patch in the archive bank could not be read completely.");
+            const auto n = archive_read_data(reader.get(), patch ? data.data() + offset : discard,
+                                             patch ? size - offset : std::min(size - offset, sizeof(discard)));
+            if(n <= 0) return fail("An entry in the archive bank could not be read completely.");
             offset += static_cast<std::size_t>(n);
         }
         // Read through EOF: the decoder verifies the entry's checksum here.
         char extra;
         if(archive_read_data(reader.get(), &extra, 1) != 0)
-            return fail("A patch in the archive bank failed size or checksum validation.");
-        bank.append(filename, std::move(data), true);
+            return fail("An entry in the archive bank failed size or checksum validation.");
+        if(patch) bank.append(filename, std::move(data), true);
     }
     if(status != ARCHIVE_EOF) return fail("The archive directory is invalid or incomplete.");
     return true;
