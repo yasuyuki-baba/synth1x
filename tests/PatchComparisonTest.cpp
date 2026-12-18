@@ -98,3 +98,30 @@ TEST(PatchComparison, InvalidInactivePayloadAndSelectionRejectTheWholeRecall)
         EXPECT_EQ(restorePresetSession(bad.data(),bad.size(),p,view),-1);EXPECT_EQ(p.saveState(),before);
     }
 }
+
+TEST(PatchComparison, DisabledMidiDestinationsRoundTripInBothSlotsAndLegacySessions)
+{
+    ProcessorBridge source, recalled;
+    PresetBrowserState view, browser;
+    PatchComparison comparison, restored;
+    ASSERT_TRUE(source.setMidiDestination(0,-1));
+    view.capture(source);
+    comparison.reset(source,view);
+    ASSERT_TRUE(source.setMidiDestination(1,-1));
+    view.capture(source);
+    for (bool dual : {false,true})
+    {
+        auto saved=savePresetSession(source,view,dual ? &comparison : nullptr);
+        ASSERT_EQ(restorePresetSession(saved.data(),saved.size(),recalled,browser,&restored),saved.size());
+        EXPECT_EQ(browser.baseline,view.baseline);
+        EXPECT_FALSE(browser.modified(recalled));
+        ASSERT_TRUE(restored.select(1,recalled,browser));
+        EXPECT_FALSE(browser.modified(recalled));
+        EXPECT_EQ(browser.baseline,dual ? comparison.other().identity.baseline : view.baseline);
+    }
+    view.baseline[87]=-0.5;
+    EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize(),browser));
+    view.capture(source);
+    view.baseline[86]=view.baseline[87];
+    EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize(),browser));
+}

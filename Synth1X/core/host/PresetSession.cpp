@@ -1,3 +1,4 @@
+#include "patch/Synth1SourceRange.h"
 #include "PresetSession.h"
 #include "PatchComparison.h"
 #include "ProcessorState.h"
@@ -102,9 +103,15 @@ bool PresetBrowserState::deserialize(const std::string &text, PresetBrowserState
         return false;
     std::istringstream values(b->GetText());
     values.imbue(std::locale::classic());
-    for (auto &v : next.baseline)
-        if (!(values >> v) || !std::isfinite(v) || v < 0 || v > 1)
+    for (int i = 0; i < ProcessorBridge::parameterCount; ++i)
+    {
+        auto &v = next.baseline[i];
+        if (!(values >> v) || !std::isfinite(v) || v > 1)
             return false;
+        // Existing sessions store None as the bridge's Float32 normalized -1.
+        if (v < 0 && !(isMidiDestination(i) && v == -1.0f / 127.0f))
+            return false;
+    }
     values >> std::ws;
     if (!values.eof())
         return false;

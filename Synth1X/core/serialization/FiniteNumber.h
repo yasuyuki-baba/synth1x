@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <locale.h>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,11 +35,12 @@ inline std::optional<float> parseFiniteNumber(std::string_view text)
     if(!locale.handle)return std::nullopt;
     const std::string input(text);char* end=nullptr;
 #if defined(_WIN32)
-    const float value=_strtod_l(input.c_str(),&end,locale.handle);
+    const double value=_strtod_l(input.c_str(),&end,locale.handle);
 #else
-    const float value=strtod_l(input.c_str(),&end,locale.handle);
+    const double value=strtod_l(input.c_str(),&end,locale.handle);
 #endif
     if(end==input.c_str() || end!=input.c_str()+input.size() || !std::isfinite(value))return std::nullopt;
-    return value;
+    if(std::abs(value)>std::numeric_limits<float>::max())return std::nullopt;
+    return static_cast<float>(value);
 }
 }
