@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - name: Configure instrumented portable tests
         run: >-
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DXZ_SANDBOX=no
           -DSYNTH1X_BUILD_IPLUG2=OFF -DSYNTH1X_BUILD_TESTS=ON -DSYNTH1X_BUILD_TOOLS=OFF
           "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -gline-tables-only -fsanitize=address,undefined -fno-omit-frame-pointer"
       - run: cmake --build build --target Synth1XPatchTests --parallel 4

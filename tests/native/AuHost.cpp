@@ -80,23 +80,9 @@ public:
     {
         if (initialized) checked(AudioUnitUninitialize(unit), "AU uninitialize");
         initialized = false;
-        CFPropertyListRef current = nullptr;
-        UInt32 size = sizeof(current);
-        checked(AudioUnitGetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
-            &current, &size), "AU get ClassInfo");
-        require(current && CFGetTypeID(current) == CFDictionaryGetTypeID(), "AU ClassInfo is not a dictionary");
-        auto dictionary = CFDictionaryCreateMutableCopy(nullptr, 0, static_cast<CFDictionaryRef>(current));
-        CFRelease(current);
-        auto data = CFDataCreate(nullptr, state.data(), state.size());
-        auto key = CFStringCreateWithCString(nullptr, kAUPresetDataKey, kCFStringEncodingUTF8);
-        CFDictionarySetValue(dictionary, key, data);
-        CFRelease(key);
-        CFRelease(data);
-        CFPropertyListRef property = dictionary;
-        const auto result = AudioUnitSetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
-            &property, sizeof(property));
-        CFRelease(dictionary);
-        checked(result, "AU set ClassInfo");
+        require(setClassInfo(State{0}) == kAudioUnitErr_InvalidPropertyValue,
+            "AU accepted a truncated session");
+        checked(setClassInfo(state), "AU set ClassInfo");
         checked(AudioUnitInitialize(unit), "AudioUnitInitialize");
         initialized = true;
         position = 0;
@@ -118,6 +104,27 @@ public:
         position += frames;
     }
 private:
+    OSStatus setClassInfo(const State& state)
+    {
+        CFPropertyListRef current = nullptr;
+        UInt32 size = sizeof(current);
+        checked(AudioUnitGetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
+            &current, &size), "AU get ClassInfo");
+        require(current && CFGetTypeID(current) == CFDictionaryGetTypeID(), "AU ClassInfo is not a dictionary");
+        auto dictionary = CFDictionaryCreateMutableCopy(nullptr, 0, static_cast<CFDictionaryRef>(current));
+        CFRelease(current);
+        auto data = CFDataCreate(nullptr, state.data(), state.size());
+        auto key = CFStringCreateWithCString(nullptr, kAUPresetDataKey, kCFStringEncodingUTF8);
+        CFDictionarySetValue(dictionary, key, data);
+        CFRelease(key);
+        CFRelease(data);
+        CFPropertyListRef property = dictionary;
+        const auto result = AudioUnitSetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
+            &property, sizeof(property));
+        CFRelease(dictionary);
+        return result;
+    }
+
     Module module;
     AudioUnit unit = nullptr;
     bool initialized = false;
