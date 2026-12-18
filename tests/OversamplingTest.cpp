@@ -395,11 +395,14 @@ TEST(Oversampling, FmSyncPhysicalPhasesSurviveQualityChangesAndMidiHistory)
     EXPECT_GT(energy,1e-6);
 }
 
-TEST(Oversampling, StereoDownsamplingMatchesIndependentChannelsAcrossFactorChanges)
+template<bool extended>
+static void checkStereoDownsampling()
 {
     using namespace synth1x::dsp;
-    StereoAudioDownsampler stereo;
-    std::array<AudioDownsampler,2> scalar;
+    StereoDownsampler<extended> stereo;
+    std::array<OversamplingDownsampler<float,extended>,2> scalar;
+    stereo.setExtendedFinalStage(extended);
+    for(auto& channel:scalar)channel.setExtendedFinalStage(extended);
     for(int factor:{1,2,4,8,16,2,1})
     {
         stereo.setFactor(factor);
@@ -422,4 +425,10 @@ TEST(Oversampling, StereoDownsamplingMatchesIndependentChannelsAcrossFactorChang
             EXPECT_EQ(std::bit_cast<uint32_t>(pair[1]),std::bit_cast<uint32_t>(scalar[1].process(right)));
         }
     }
+}
+
+TEST(Oversampling, StereoDownsamplingMatchesIndependentChannelsAcrossFactorChanges)
+{
+    checkStereoDownsampling<false>();
+    checkStereoDownsampling<true>();
 }
