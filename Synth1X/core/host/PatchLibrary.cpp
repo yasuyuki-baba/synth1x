@@ -243,7 +243,7 @@ bool readArchive(const void* bytes, std::size_t size, PatchBankBuilder& bank, st
         while(offset < size)
         {
             const auto n = archive_read_data(reader.get(), patch ? data.data() + offset : discard,
-                                             patch ? size - offset : std::min(size - offset, sizeof(discard)));
+                                             patch ? size - offset : (std::min)(size - offset, sizeof(discard)));
             if(n <= 0) return fail("An entry in the archive bank could not be read completely.");
             offset += static_cast<std::size_t>(n);
         }
