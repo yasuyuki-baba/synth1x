@@ -156,7 +156,12 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
 PURPOSE. See [LICENSE](LICENSE) for the complete terms.
 
-Third-party components and fonts retain their own licenses and notices. This grant
+The editor embeds Liberation Sans and Liberation Mono under the
+[SIL Open Font License 1.1](Synth1X/resources/fonts/LICENSE.txt).
+Native packages include their copyright notices and license in
+`notices/fonts-LICENSE.txt`.
+
+Third-party components retain their own licenses and notices. This grant
 does not establish redistribution rights for separately authored user patches
 or historical assets; see the
 [distribution requirements](docs/publication/README.md).

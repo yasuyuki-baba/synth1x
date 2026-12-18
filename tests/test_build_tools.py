@@ -153,6 +153,9 @@ class CandidatePackages(unittest.TestCase):
             self.assertEqual(readme.splitlines()[0], b'Synth1X native package')
             self.assertIn(b'INSTALL.md', readme)
             self.assertIn(b'MIGRATION.md', readme)
+            self.assertIn(b'notices/fonts-LICENSE.txt', readme)
+            self.assertEqual(archive.read('Synth1X/notices/fonts-LICENSE.txt'),
+                             (self.root / 'Synth1X/resources/fonts/LICENSE.txt').read_bytes())
             self.assertEqual(archive.read('Synth1X/dependencies.json'),
                              self.manifest.read_bytes())
         with self.assertRaisesRegex(ValueError, 'replace'):

@@ -12,7 +12,11 @@ permissions before distributing additional material.
 - Init is the startup sound and the library is initially empty. No factory bank
   is bundled; public tests generate their own patch banks. Preserve Init
   provenance and review rights for any future bundled sounds independently.
-- miniz, libarchive, liblzma, tinyxml2, iPlug2, RtMidi and editor fonts retain their included license notices.
+- When updating editor fonts, verify the font files against their distribution
+  and update the [font notice](../../Synth1X/resources/fonts/LICENSE.txt)
+  with the matching version, copyright and license. Native packages ship
+  this file as `notices/fonts-LICENSE.txt`.
+- miniz, libarchive, liblzma, tinyxml2, iPlug2 and RtMidi retain their included license notices.
   Preserve those notices in source and applicable binary packages; review SDK
   terms for each native format. See the [desktop build guide](../desktop-build.md).
 - Preserve the pinned iPlug2 gitlink and public submodule URL in source checkouts.

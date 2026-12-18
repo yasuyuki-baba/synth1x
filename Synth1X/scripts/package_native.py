@@ -97,7 +97,9 @@ def package(root, build, platform, manifest, output, *, installer=False):
             'Build identity and SDK revisions are in dependencies.json.\n'
             'Source: https://github.com/yasuyuki-baba/synth1x/tree/'
             + metadata['product_commit'] + '\n'
-            'See LICENSE and notices for the applicable source/component terms.\n')
+            'See LICENSE and notices for the applicable source/component terms.\n'
+            'Liberation Sans and Liberation Mono use the SIL Open Font License 1.1.\n'
+            'See notices/fonts-LICENSE.txt for the font copyrights and license.\n')
         if installer:
             candidate = build_installer(root, build, platform, staging, Path(temporary))
         staged_archive = Path(temporary) / archive.name
