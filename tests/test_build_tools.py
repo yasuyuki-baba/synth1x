@@ -109,7 +109,12 @@ class CandidatePackages(unittest.TestCase):
             'modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt',
             'modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE',
             'modules/iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE',
-            'modules/iPlug2/WDL/license.txt',
+            'modules/iPlug2/Dependencies/IPlug/RTAudio/LICENSE',
+            'modules/iPlug2/Dependencies/IGraphics/NanoVG/LICENSE.txt',
+            'modules/iPlug2/Dependencies/IGraphics/NanoSVG/LICENSE.txt',
+            'modules/iPlug2/Dependencies/IGraphics/MetalNanoVG/LICENSE',
+            'modules/iPlug2/IPlug/Extras/HIIR/license.txt',
+            'modules/iPlug2/Dependencies/IGraphics/NanoVG/example/LICENSE_OFL.txt',
         ]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -133,7 +138,8 @@ class CandidatePackages(unittest.TestCase):
             names = archive.namelist()
             for name in ['Synth1X/Synth1X.exe', 'Synth1X/Synth1X.clap',
                          'Synth1X/Synth1X.vst3/Contents/x86_64-win/Synth1X.vst3',
-                         'Synth1X/notices/iPlug2/WDL/license.txt', 'Synth1X/LICENSE',
+                         'Synth1X/notices/NanoVG-LICENSE.txt', 'Synth1X/LICENSE',
+                         'Synth1X/notices/NanoSVG-LICENSE.txt', 'Synth1X/notices/RtAudio-LICENSE',
                          'Synth1X/INSTALL.md', 'Synth1X/notices/miniz-LICENSE',
                          'Synth1X/notices/libarchive-COPYING', 'Synth1X/notices/libarchive-NOTICES',
                          'Synth1X/notices/xz-COPYING', 'Synth1X/notices/xz-COPYING.0BSD',
@@ -143,6 +149,8 @@ class CandidatePackages(unittest.TestCase):
                          'Synth1X/notices/CLAP-LICENSE', 'Synth1X/notices/CLAP-helpers-LICENSE']:
                 self.assertIn(name, names)
             self.assertNotIn('Synth1X/unrelated.pdb', names)
+            self.assertNotIn('Synth1X/notices/MetalNanoVG-LICENSE', names)
+            self.assertFalse(any('/Extras/' in name or '/example/' in name for name in names))
             self.assertEqual(archive.read('Synth1X/INSTALL.md'),
                              (self.root / 'INSTALL.md').read_bytes())
             self.assertEqual(archive.read('Synth1X/MIGRATION.md'),
@@ -169,6 +177,7 @@ class CandidatePackages(unittest.TestCase):
         result = packager.package(self.root, self.build, 'macos',
                                   self.manifest, self.output)
         with tarfile.open(result) as archive:
+            self.assertIn('Synth1X/notices/MetalNanoVG-LICENSE', archive.getnames())
             link = archive.getmember('Synth1X/Synth1X.app/Contents/current')
             self.assertTrue(link.issym())
             self.assertEqual(link.linkname, 'MacOS/Synth1X')
@@ -210,7 +219,8 @@ class CandidatePackages(unittest.TestCase):
                              (self.root / 'MIGRATION.md').read_bytes())
             self.assertEqual(archive.extractfile('Synth1X/migrate-synth2.sh').read(),
                              (self.root / 'tools/migrate-synth2.sh').read_bytes())
-            self.assertIn('Synth1X/notices/iPlug2/WDL/license.txt', archive.getnames())
+            self.assertIn('Synth1X/notices/NanoVG-LICENSE.txt', archive.getnames())
+            self.assertNotIn('Synth1X/notices/MetalNanoVG-LICENSE', archive.getnames())
             self.assertNotIn('Synth1X/unrelated.so', archive.getnames())
 
     def test_linux_rejects_a_missing_or_wrong_architecture_bundle(self):

@@ -16,9 +16,11 @@ permissions before distributing additional material.
   and update the [font notice](../../Synth1X/resources/fonts/LICENSE.txt)
   with the matching version, copyright and license. Native packages ship
   this file as `notices/fonts-LICENSE.txt`.
-- miniz, libarchive, liblzma, tinyxml2, iPlug2 and RtMidi retain their included license notices.
-  Preserve those notices in source and applicable binary packages; review SDK
-  terms for each native format. See the [desktop build guide](../desktop-build.md).
+- [Native packaging](../../Synth1X/scripts/package_native.py) lists the notices
+  shipped with each product. Review the list when changing SDK revisions,
+  renderers or linked components. Check for new terms in source headers and
+  submodules, including any changes to the currently identical VST3 licenses.
+  Keep sample and optional component notices out of packages that omit them.
 - Preserve the pinned iPlug2 gitlink and public submodule URL in source checkouts.
   Source archives do not include submodule contents; native builders must
   initialize the documented dependency.
