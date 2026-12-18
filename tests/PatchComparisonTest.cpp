@@ -125,3 +125,26 @@ TEST(PatchComparison, DisabledMidiDestinationsRoundTripInBothSlotsAndLegacySessi
     view.baseline[86]=view.baseline[87];
     EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize(),browser));
 }
+
+TEST(PatchComparison, EscapedPatchTextCanExceedTheSourceLimitInEitherSlot)
+{
+    ProcessorBridge source,recalled;
+    PresetBrowserState view,browser;
+    PatchComparison comparison,restored;
+    std::string error;
+    const std::string text="Large\nver=113\n19,50\n"+std::string(900000,'\n');
+    ASSERT_TRUE(source.loadPatch(text,error))<<error;
+    view.capture(source);
+    comparison.reset(source,view);
+    const auto saved=savePresetSession(source,view,&comparison);
+    ASSERT_GT(source.saveState().size(),4u*1024*1024);
+    ASSERT_EQ(restorePresetSession(saved.data(),saved.size(),recalled,browser,&restored),saved.size());
+    EXPECT_EQ(recalled.saveState(),source.saveState());
+    ASSERT_TRUE(restored.select(1,recalled,browser));
+    EXPECT_EQ(recalled.saveState(),source.saveState());
+    EXPECT_FALSE(source.loadPatch(text+'\0'+"ignored",error));
+    auto malformed=source.saveState();
+    malformed[malformed.size()-2]=0;
+    EXPECT_FALSE(recalled.tryRestoreState(malformed.data(),malformed.size()));
+    EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize()+'\0'+"ignored",browser));
+}

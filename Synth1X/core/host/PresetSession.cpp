@@ -1,5 +1,6 @@
 #include "patch/Synth1SourceRange.h"
 #include "PresetSession.h"
+#include "SessionLimits.h"
 #include "PatchComparison.h"
 #include "ProcessorState.h"
 #include <tinyxml2.h>
@@ -63,7 +64,7 @@ std::string PresetBrowserState::serialize() const
 }
 bool PresetBrowserState::deserialize(const std::string &text, PresetBrowserState &target)
 {
-    if (text.size() > 32 * 1024 * 1024)
+    if (text.size() > maximumBrowserBytes || text.find('\0') != std::string::npos)
         return false;
     tinyxml2::XMLDocument d;
     if (d.Parse(text.data(), text.size()) != tinyxml2::XML_SUCCESS)
@@ -151,12 +152,12 @@ bool decodeSoundSession(const void* data,int size,
     };
     uint32_t magic=0,version=0,length=0;
     if(!get(magic) || magic!=0x32504953 || !get(version) || version<1 || version>3
-        || !get(length) || !length || length>4*1024*1024 || length>static_cast<uint32_t>(size-pos))return false;
+        || !get(length) || !length || length>maximumProcessorBytes || length>static_cast<uint32_t>(size-pos))return false;
     const auto state=decodeProcessorState(bytes+pos,static_cast<int>(length),info);
     if(!state)return false;
     result.sound.state.assign(bytes+pos,bytes+pos+length);pos+=static_cast<int>(length);
     if(version>=2) {
-        if(!get(length) || length>32*1024*1024 || length>static_cast<uint32_t>(size-pos))return false;
+        if(!get(length) || length>maximumBrowserBytes || length>static_cast<uint32_t>(size-pos))return false;
         if(!PresetBrowserState::deserialize(std::string(reinterpret_cast<const char*>(bytes+pos),length),result.sound.identity))return false;
         pos+=static_cast<int>(length);
     } else result.sound.identity.patchName=state->patchName;
@@ -197,7 +198,7 @@ int restorePresetSession(const void* data,int size,ProcessorBridge& processor,Pr
             word=0;for(int i=0;i<4;++i)word|=uint32_t(bytes[consumed++])<<(i*8);return true;
         };
         uint32_t length=0;
-        if(!get(slot) || slot>1 || !get(length) || length>36*1024*1024
+        if(!get(slot) || slot>1 || !get(length) || length>maximumSoundBytes
             || length>static_cast<uint32_t>(size-consumed))return -1;
         if(!decodeSoundSession(bytes+consumed,static_cast<int>(length),info,other)
             || other.version!=2 || other.size!=static_cast<int>(length))return -1;

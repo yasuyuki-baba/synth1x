@@ -300,6 +300,11 @@ struct ProcessorBridge::Impl
     }
     bool load(const std::string& text,std::string& error)
     {
+        if(text.size()>PatchLibrary::maximumPatchBytes || text.find('\0')!=std::string::npos)
+        {
+            error="Patch exceeds the size limit or contains an embedded NUL.";
+            return false;
+        }
         try
         {
             if(isContinuousPatch(text))
@@ -507,6 +512,8 @@ std::string ProcessorBridge::savePatch()const{return impl->savePatch();}
 bool ProcessorBridge::loadProgram(const std::string& text,int index,std::string& error,const std::string& displayName)
 {
     if(index<0 || static_cast<size_t>(index)>=PatchLibrary::maximumPatches){error="The selected patch is outside the supported bank range.";return false;}
+    if(displayName.size()>PatchLibrary::maximumPatchBytes || displayName.find('\0')!=std::string::npos)
+    {error="Invalid patch display name.";return false;}
     if(!impl->load(text,error))return false;
     impl->program=index;if(!displayName.empty())impl->patchName=displayName;return true;
 }

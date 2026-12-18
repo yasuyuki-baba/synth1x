@@ -1,4 +1,5 @@
 #include "PresetFiles.h"
+#include "SessionLimits.h"
 #include "ProcessorBridge.h"
 #include "PatchLibrary.h"
 #include "LibraryFiles.h"
@@ -460,8 +461,8 @@ std::vector<uint8_t> PresetFiles::loadStandaloneState()
 {
     try
     {
-        auto text = readLibraryFile(settingsDirectory() / "standalone.state",80*1024*1024);
-        if (text.size() > 80 * 1024 * 1024)
+        auto text = readLibraryFile(settingsDirectory() / "standalone.state",maximumSessionBytes);
+        if (text.size() > maximumSessionBytes)
             return {};
         return {text.begin(), text.end()};
     }
