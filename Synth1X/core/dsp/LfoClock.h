@@ -80,6 +80,8 @@ namespace synth1x::dsp
     private:
         void rescale(int nextPeriod) noexcept
         {
+            // Random ramps interpolate over period - 1 intervals.
+            nextPeriod = std::max(2, nextPeriod);
             const float scaled = static_cast<float>(nextPeriod) * static_cast<float>(counter);
             counter = static_cast<int>(scaled / static_cast<float>(period));
             period = nextPeriod;

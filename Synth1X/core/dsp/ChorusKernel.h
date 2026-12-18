@@ -231,9 +231,11 @@ namespace synth1x::dsp
             amplitudeScale=period>=2.0f*extent*pi ? 1.0f : static_cast<float>(period/(2.0f*extent*pi));
         }
         static constexpr float initialCosine=.9999f;
-        static constexpr int mask=8191;
+        // At 384 kHz the longest modulated tap reaches 2 * 30 ms (23040 frames).
+        static constexpr int capacity=32768;
+        static constexpr int mask=capacity-1;
         static constexpr float pi=3.14159265358979323846f;
-        std::array<float,16384> ring {};
+        std::array<float,2*capacity> ring {};
         int sampleRate{44100},type{1},delayFrames{},depthFrames{},period{},read{},write{};
         float depthDial{},feedbackDial{64},depthExtent{},timeDial{},rateDial{};
         float delayExtent{},periodExtent{},phaseExtent{};

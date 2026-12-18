@@ -117,3 +117,19 @@ TEST(ChorusPath, FractionalImpulseWeightsDoNotDependOnRingCursor)
         }
     }
 }
+
+TEST(ChorusPath, LongDelayDoesNotWrapAtMaximumWetRate)
+{
+    auto chorus=std::make_unique<synth1x::dsp::ChorusKernel>();
+    ASSERT_TRUE(chorus->configure(384000,1,127,0,0,64,127));
+    chorus->reset();
+    const int delay=chorus->getDelayFrames();
+    ASSERT_GT(delay,8192);
+    for(int frame=0;frame<=delay;++frame)
+    {
+        float dry[2]{};
+        float send[2]{frame==0 ? 1.f : 0.f,0.f};
+        chorus->process(dry,send,1);
+        ASSERT_NEAR(dry[0],frame==delay ? 1.f : 0.f,1e-4f) << frame;
+    }
+}

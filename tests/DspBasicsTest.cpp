@@ -1,3 +1,5 @@
+#include "dsp/BiasedOverdriveKernel.h"
+#include "dsp/LfoClock.h"
 #include "support/MidiMessages.h"
 #include <gtest/gtest.h>
 #include "dsp/Oscillator.h"
@@ -455,4 +457,25 @@ TEST(AmplitudeBehavior, AttackDurationEditsRetainProgressAndFractionalLevel)
     EXPECT_EQ(envelope.getCounter(),60);
     EXPECT_DOUBLE_EQ(envelope.getLevel(),2048.0f*60/200);
     EXPECT_NE(envelope.getLevel(),std::trunc(envelope.getLevel()));
+}
+
+TEST(DspBoundaries, BiasedOverdriveStaysFiniteAtLowWetRates)
+{
+    for(int rate : {10000,16000,20000,20517,20518,22050})
+    {
+        synth1x::dsp::BiasedOverdriveKernel drive;
+        drive.prepare(rate,false);
+        for(int i=0;i<rate*2;++i)
+            ASSERT_TRUE(std::isfinite(drive.process(.25f*std::sin(i*.13f),0))) << rate << " Hz, frame " << i;
+    }
+}
+
+TEST(DspBoundaries, RandomRampClockRetainsAtLeastOneInterval)
+{
+    synth1x::dsp::LfoClock clock;
+    clock.setSampleRate(1);
+    clock.setRate(127);
+    clock.advance(64);
+    ASSERT_GE(clock.period,2);
+    EXPECT_LT(clock.phaseIndex(),2048);
 }

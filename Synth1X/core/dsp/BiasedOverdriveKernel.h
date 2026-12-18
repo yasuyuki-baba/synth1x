@@ -57,7 +57,10 @@ namespace synth1x::dsp
             const double r=rate;
             biasCoefficient={static_cast<float>(540.3539364174444/r),static_cast<float>(829.3804605477054/r),static_cast<float>(1218.9379495928397/r)};
             highCoefficient=static_cast<float>(1.0/(194.77874452256717/r+1.0));
-            lowCoefficient=static_cast<float>(41035.483241189875/r);
+            // The low-pass pole is 1 - coefficient. Below the stable range
+            // use the 22.05 kHz pole while keeping the other stages at host rate.
+            constexpr double numerator=41035.483241189875;
+            lowCoefficient=static_cast<float>(numerator/(2*r<=numerator ? 22050.0 : r));
         }
         std::array<std::array<Stage,3>,2> stages{};
         std::array<float,3> biasCoefficient{};

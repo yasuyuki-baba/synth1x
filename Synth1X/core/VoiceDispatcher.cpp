@@ -288,21 +288,27 @@ namespace synth1x
 
     void VoiceDispatcher::renderVoicesWithLfos (::synth1x::audio::AudioBuffer<float>& output, int start, int count)
     {
-        if(params!=nullptr)
+        if(params==nullptr)
+            return renderVoiceSpan(output,start,count);
+
+        const auto settings=render::sharedModulation(*params);
+        while(count>0)
         {
-            const auto settings=render::sharedModulation(*params);
-            // Recompute the32-sample bend horizon after every root boundary.
-            // A shorter LFO span must not leave a residual bend subspan.
+            // Restart the bend horizon even when a random LFO ended the previous span early.
             const bool movingBend=std::any_of(pitchBends.begin(),pitchBends.end(),[](const auto& bend){return bend.moving();});
-            const int bendSpan=movingBend ? std::min(count,32) : count;
-            const int span=modulation!=nullptr ? modulation->randomBoundary(bendSpan,settings) : bendSpan;
-            if(span>0 && span<count)
-            {
-                renderVoicesWithLfos(output,start,span);renderVoicesWithLfos(output,start+span,count-span);return;
-            }
+            const int horizon=movingBend ? std::min(count,32) : count;
+            const int boundary=modulation ? modulation->randomBoundary(horizon,settings) : horizon;
+            const int span=boundary>0 ? boundary : count;
             for(auto& bend:pitchBends)if(bend.moving())bend.advance(static_cast<int>(params->pitchBendRange));
-            if(modulation!=nullptr)modulation->renderSpan(start,count,settings);
+            if(modulation)modulation->renderSpan(start,span,settings);
+            renderVoiceSpan(output,start,span);
+            start+=span;
+            count-=span;
         }
+    }
+
+    void VoiceDispatcher::renderVoiceSpan (::synth1x::audio::AudioBuffer<float>& output, int start, int count)
+    {
         bool renderedSignal=false,effectClockActive=false;
         // Native mono admission renders the first physical group while
         // higher polyphonic cores retain their paused receiver history.
