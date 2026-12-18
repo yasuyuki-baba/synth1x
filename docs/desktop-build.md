@@ -32,15 +32,6 @@ find the C++ compiler.
 
 ## Build targets and compiler requirements
 
-Use a fresh build directory when switching a checkout across the internal
-rename. Update custom build commands to use the `SYNTH1X_*` CMake options and
-`Synth1X` targets listed below.
-
-`Synth1XCore` is the shared portable library used by native wrappers, tools and
-tests. `Synth1PatchCore` owns source parsing/conversion; resources and ZIP/RAR/7z/XML
-support have their own static libraries. Editor fonts are native-only. These are
-build targets, not separately loaded runtime plugins.
-
 `SYNTH1X_BUILD_TOOLS` selects offline tools independently of native wrappers and
 public tests. When tests are enabled without optional tools, only their required
 `Synth1XProbe` and `CompareWaves` executables are added. With tools and tests both

@@ -1,7 +1,7 @@
 # Product development tools
 
 These tools use the portable core and do not require an original Synth1 DLL or
-compatibility checkout. Native APP capture is an optional Wine GUI workflow.
+compatibility checkout.
 
 | Task | Entry point |
 | --- | --- |
@@ -18,8 +18,6 @@ Use the [reference comparison procedure](../docs/validation/reference-comparison
 self-authored input example, exact MIDI timeline format, loading-probe file layout
 and byte-for-byte before/after checks. The loading probe is a case-based tool, not
 a single-patch command; its mode determines which values it reports.
-
-For screenshots of the running editor, follow the [platform guide](../docs/validation/manual-platform.md#native-windows-app-capture).
 
 `measurement_common.py` supplies standard-library WAV decoding, hashes, raw stereo
 errors and logged subprocess I/O. Its tests are part of the portable suite.

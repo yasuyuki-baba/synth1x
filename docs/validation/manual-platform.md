@@ -58,6 +58,11 @@ Verify indentation, disabled parent headings, All banks and This folder, then op
 another menu to confirm custom popup rendering is restored. Check both Windows
 and macOS; portable presentation tests do not exercise native menu interaction.
 
+In a temporary library, use Save as with an existing preset. Decline
+replacement and verify the original bytes are unchanged. Repeat and close
+the confirmation dialog without accepting. Then approve replacement and
+reload the saved sound. A new filename should save without prompting.
+
 Refresh a library with named Bass/Pad sounds and feature-rich patches. Check that
 manual tags use ordinary text and inferred tags use muted text in the same row.
 Filter/search both kinds without changing the sounding patch. Use Auto tags to
