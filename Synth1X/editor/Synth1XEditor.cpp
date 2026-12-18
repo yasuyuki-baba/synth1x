@@ -111,6 +111,7 @@ void Synth1X::refreshEditorScale()
 void Synth1X::layoutEditor(IGraphics* graphics)
 {
     if (graphics->NControls()) return;
+    consumeRestoredBrowser();
     loadPalettePreferences();
     const auto appearance=nativeAppearance(editorPalette);
     const auto regular=synth1x::editor::editorRegularFont();
@@ -354,6 +355,10 @@ void Synth1X::showPage(int next)
     const auto& pages=synth1x::editor::editorPages();
     if (next<0 || next>=static_cast<int>(synth1x::editor::editorViews.size())) return;
     page=next;
+    {
+        std::lock_guard lock(sessionMutex);
+        if(!stateRestored.load())sessionBrowser.page=page;
+    }
     if (auto* graphics=GetUI())
     {
         if(auto* tabs=graphics->GetControlWithTag(tabsTag)){tabs->SetValue(static_cast<double>(page)/(synth1x::editor::editorViews.size()-1));tabs->SetDirty(false);}
@@ -443,6 +448,11 @@ void Synth1X::showOversamplingMenu(IControl* caller)
 }
 void Synth1X::OnIdle()
 {
+    if(consumeRestoredBrowser())
+    {
+        showPage(page);
+        refreshBrowser();
+    }
     updatePaletteEditor();
     if (pendingInitialEditorScale > 0.f && GetUI())
     {
@@ -468,11 +478,6 @@ void Synth1X::OnIdle()
     if (auto* graphics=GetUI())
         refreshEffectLabels(*graphics);
     const bool modified = browser.modified(processor);
-    if (stateRestored.exchange(false))
-    {
-        showPage(page);
-        refreshBrowser();
-    }
     if (modified != lastModified)
     {
         lastModified = modified;
