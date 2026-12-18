@@ -227,6 +227,13 @@ bool readArchive(const void* bytes, std::size_t size, PatchBankBuilder& bank, st
         total += static_cast<std::size_t>(length);
         const bool regular = archive_entry_filetype(entry) == AE_IFREG &&
                              !archive_entry_symlink(entry) && !archive_entry_hardlink(entry);
+        // RAR5 directory records have no readable data stream.
+        if(!regular)
+        {
+            if(archive_read_data_skip(reader.get()) != ARCHIVE_OK)
+                return fail("An entry in the archive bank could not be skipped.");
+            continue;
+        }
         const bool patch = isArchivedPatch(filename, regular);
         const auto size = static_cast<std::size_t>(length);
         if(patch && !bank.accountPatch(size, error, filename.size())) return false;
