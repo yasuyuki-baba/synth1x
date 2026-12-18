@@ -71,9 +71,6 @@ struct ProcessorBridge::Impl
     int fadeOut=0,fadeIn=0;float fadeFrom=1,fadeGain=1;
     std::array<std::atomic<float>,parameterCount> values{};
     std::array<ParameterInfo,parameterCount> info{};
-    std::array<std::atomic<float>*,126> rawSourceValues{};
-    std::atomic<float>* rawPatchVersion=&values[126];
-    std::atomic<float>* rawMasterVolume=&values[128];
     std::unique_ptr<Synth1PatchMapper> parameterMapper=std::make_unique<Synth1PatchMapper>();
     std::atomic<bool> continuousControls{true},directControls{false};
     std::atomic<bool> mappingModeRefreshRequested{true};
@@ -112,7 +109,6 @@ struct ProcessorBridge::Impl
             const float initial=i==128 ? 1.f : defaultSource(i);
             info[i]={i==128 ? "masterVolume" : "p"+std::to_string(i),i==128 ? "Master Volume" : resources::parameterNames[i],minimum,maximum,(initial-minimum)/(maximum-minimum)};
             values[i].store(initial);
-            if(i<126)rawSourceValues[i]=&values[i];
         }
         std::string error;
         if(!load(std::string(reinterpret_cast<const char*>(resources::initPatch),resources::initPatchSize),error))throw std::runtime_error(error);
@@ -223,72 +219,83 @@ struct ProcessorBridge::Impl
 
     void updateParametersFromSy1()
     {
+        const auto revision=parameterRevision.load(std::memory_order_acquire);
         if(replacingParameters.load())return;
-        auto& synthParams = engine.getParams();
-        const bool direct=directControls.load();
-        const int patchVersion=direct ? currentPatchFormatVersion : static_cast<int>(std::round(rawPatchVersion->load()));
+        auto& synthParams=engine.getParams();
+        const float volume=values[128].load();
+        // Equal-value receiver setters still have observable history.
+        flushNativeLfoHistory();
+        const bool historyValid=engine.nativeRandomHistoryValid();
+        const bool modeChanged=mappingModeRefreshRequested.exchange(false);
+        if(revision!=mappedParameterRevision || historyValid!=mappedRandomHistoryValid || modeChanged)
+        {
+            const bool direct=directControls.load();
+            const bool continuous=continuousControls.load();
+            const int version=direct ? currentPatchFormatVersion : static_cast<int>(std::round(values[126].load()));
+            const bool native=nativeSourceLoading.load() && version==nativeSourceVersion.load()
+                && synth1::patch::isNativeSourceVersion(version);
+            const auto missing=missingEnvelopeFields.load();
+            const auto presence=sourcePresence();
+            const auto initial=initialControls();
+            const auto edits=runtimeEdits();
+            std::array<float,128> raw{};
+            for(int i=0;i<126;++i)raw[i]=values[i].load()/127.0f;
 
-        if (! parameterMapper || parameterMappingVersion != patchVersion)
-        {
-            parameterMapper->resetSourceVersion(direct ? currentPatchFormatVersion : patchVersion>=1 && patchVersion<=113 ? patchVersion : 105);
-            parameterMappingVersion = patchVersion;
+            // Discard an overlapping publication before modifying the render mapper.
+            // The next block retries without spinning or locking the audio thread.
+            if(replacingParameters.load() || revision!=parameterRevision.load(std::memory_order_acquire))
+            {
+                if(modeChanged)mappingModeRefreshRequested.store(true);
+                return;
+            }
+            if(parameterMappingVersion!=version)
+            {
+                parameterMapper->resetSourceVersion(direct || (version>=1 && version<=113) ? version : 105);
+                parameterMappingVersion=version;
+            }
+            if(modeChanged)parameterMapper->setContinuousControls(continuous);
+            parameterMapper->setDirectControls(direct);
+            parameterMapper->setRandomHistoryValid(historyValid);
+            parameterMapper->setMissingEnvelopeFields(missing);
+            parameterMapper->setNativeSourceContext(native,presence,initial,edits);
+            parameterMapper->mapParameterValues(raw,synthParams);
+            engine.setRenderHistory(parameterMapper->getRenderHistory());
+            mappedParameterRevision=revision;
+            mappedRandomHistoryValid=historyValid;
         }
-        if (parameterMapper != nullptr)
+        else if(replacingParameters.load() || revision!=parameterRevision.load(std::memory_order_acquire))return;
+        synthParams.masterVolume=volume;
+        if (phaseResetRequested.exchange (false)) engine.requestPhaseReset();
+        // Restore the state before the pending edits from their recorded
+        // source values, then apply every edit before MIDI can sample a
+        // receiver state. No samples or shared clocks advance.
+        const auto generation=receiverGeneration.load();
+        ReceiverEdit event;size_t count=0;
+        for(size_t read=0;read<decltype(receiverEdits)::capacity && receiverEdits.pop(event);++read)
+            if(event.generation==generation)pendingReceiverEdits[count++]=event;
+        if(count!=0)
         {
-            // History notifications and equal-value receiver setters remain
-            // observable even when the mapped source snapshot is unchanged.
-            flushNativeLfoHistory();
-            const auto revision=parameterRevision.load(std::memory_order_acquire);
-            const bool historyValid=engine.nativeRandomHistoryValid();
-            // A control-thread patch load publishes the mode. Only this
-            // thread invalidates or updates the render-side mapper.
-            const bool modeChanged=mappingModeRefreshRequested.exchange(false);
-            if(revision!=mappedParameterRevision || historyValid!=mappedRandomHistoryValid || modeChanged)
+            const auto final=synthParams;
+            for(size_t i=count;i>0;--i)
             {
-                if(modeChanged)parameterMapper->setContinuousControls(continuousControls.load());
-                parameterMapper->setDirectControls(direct);
-                parameterMapper->setRandomHistoryValid(historyValid);
-                parameterMapper->setMissingEnvelopeFields(missingEnvelopeFields.load());
-                parameterMapper->setNativeSourceContext(nativeSourceLoading.load() && patchVersion==nativeSourceVersion.load()
-                    && synth1::patch::isNativeSourceVersion(patchVersion),sourcePresence(),initialControls(),runtimeEdits());
-                parameterMapper->mapParameterValues(rawSourceValues,synthParams);
-                engine.setRenderHistory(parameterMapper->getRenderHistory());
-                mappedParameterRevision=revision;
-                mappedRandomHistoryValid=historyValid;
+                const auto& edit=pendingReceiverEdits[i-1];
+                render::applyReceiverParameter(synthParams,edit.index,edit.before,engine.getRenderHistory().nativeMidiRoutingLoadHistory);
             }
-            synthParams.masterVolume = rawMasterVolume->load();
-            if (phaseResetRequested.exchange (false)) engine.requestPhaseReset();
-            // Restore the state before the pending edits from their recorded
-            // source values, then apply every edit before MIDI can sample a
-            // receiver state. No samples or shared clocks advance.
-            const auto generation=receiverGeneration.load();
-            ReceiverEdit event;size_t count=0;
-            for(size_t read=0;read<decltype(receiverEdits)::capacity && receiverEdits.pop(event);++read)
-                if(event.generation==generation)pendingReceiverEdits[count++]=event;
-            if(count!=0)
+            for(size_t i=0;i<count;++i)
             {
-                const auto final=synthParams;
-                for(size_t i=count;i>0;--i)
-                {
-                    const auto& edit=pendingReceiverEdits[i-1];
-                    render::applyReceiverParameter(synthParams,edit.index,edit.before,engine.getRenderHistory().nativeMidiRoutingLoadHistory);
-                }
-                for(size_t i=0;i<count;++i)
-                {
-                    const auto& edit=pendingReceiverEdits[i];engine.applyReceiverParameter(edit.index,edit.after);
-                }
-                synthParams=final;
-                engine.updateFilterEnvelopeConfiguration();
+                const auto& edit=pendingReceiverEdits[i];engine.applyReceiverParameter(edit.index,edit.after);
             }
-            const auto drops=receiverEdits.droppedEvents();
-            if(drops!=appliedReceiverDrops)
-            {
-                // Lost intermediate edits cannot be reconstructed. Publish the
-                // final controls before MIDI, report every drop and recover on
-                // the next accepted edit without inventing missing history.
-                engine.updateFilterEnvelopeConfiguration();engine.restartFilterCutoff();
-                appliedReceiverDrops=drops;
-            }
+            synthParams=final;
+            engine.updateFilterEnvelopeConfiguration();
+        }
+        const auto drops=receiverEdits.droppedEvents();
+        if(drops!=appliedReceiverDrops)
+        {
+            // Lost intermediate edits cannot be reconstructed. Publish the
+            // final controls before MIDI, report every drop and recover on
+            // the next accepted edit without inventing missing history.
+            engine.updateFilterEnvelopeConfiguration();engine.restartFilterCutoff();
+            appliedReceiverDrops=drops;
         }
     }
     bool load(const std::string& text,std::string& error)

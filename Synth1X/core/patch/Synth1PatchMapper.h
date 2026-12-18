@@ -17,7 +17,7 @@ namespace synth1x
             hasMapped=false; mappedTarget=nullptr; loadHistory={};
             controllerSources={45057,45057}; controllerDestinations={-1,-1};
         }
-        void mapParameterValues (const std::array<std::atomic<float>*,126>&, RenderControls&) override;
+        void mapParameterValues (const std::array<float,128>&, RenderControls&);
         // Hosts opt in for fractional edits; direct source buffers retain the
         // versioned integer import contract by default.
         void setContinuousControls(bool enabled) noexcept { continuousControls=enabled; hasMapped=false; }
