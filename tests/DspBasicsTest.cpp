@@ -1,3 +1,4 @@
+#include "dsp/RandomLfo.h"
 #include "dsp/BiasedOverdriveKernel.h"
 #include "dsp/LfoClock.h"
 #include "support/MidiMessages.h"
@@ -478,4 +479,17 @@ TEST(DspBoundaries, RandomRampClockRetainsAtLeastOneInterval)
     clock.advance(64);
     ASSERT_GE(clock.period,2);
     EXPECT_LT(clock.phaseIndex(),2048);
+}
+
+TEST(DspBoundaries, SlowSyncKeepsRandomRampArithmeticInRange)
+{
+    synth1x::dsp::LfoClock clock;
+    clock.setSampleRate(384000);
+    clock.setSynchronizedRate(0,0.00001f);
+    clock.advance(512);
+    ASSERT_GT(clock.period,100000000);
+    const synth1x::dsp::RandomLfo ramp{0,127};
+    const auto [value,span]=ramp.query(4,0,127,clock.period/2,clock.period,1);
+    EXPECT_EQ(value,63.f);
+    EXPECT_GT(span,1);
 }
