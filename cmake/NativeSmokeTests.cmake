@@ -52,3 +52,13 @@ endforeach()
 if(NOT synth1x_has_smoke_format)
     message(FATAL_ERROR "Native audio smoke tests require at least one plugin format (VST3, CLAP or AU)")
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(Synth1XParameterSetupTest tests/sdk/ParameterSetupTest.cpp
+        "${IPLUG2_DIR}/IPlug/IPlugParameter.cpp")
+    target_compile_features(Synth1XParameterSetupTest PRIVATE cxx_std_20)
+    target_include_directories(Synth1XParameterSetupTest PRIVATE Synth1X
+        "${IPLUG2_DIR}/IPlug" "${IPLUG2_DIR}/WDL")
+    add_test(NAME NativeParameterSetup COMMAND Synth1XParameterSetupTest)
+    set_tests_properties(NativeParameterSetup PROPERTIES LABELS "native;parameters" TIMEOUT 30)
+endif()

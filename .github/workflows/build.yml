@@ -52,7 +52,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           "-DPython3_EXECUTABLE=${{ steps.python.outputs.python-path }}"
-          -DSYNTH1X_BUILD_IPLUG2=OFF -DSYNTH1X_BUILD_TOOLS=OFF -DSYNTH1X_BUILD_TESTS=ON
+          -DSYNTH1X_BUILD_IPLUG2=OFF -DSYNTH1X_BUILD_TOOLS=ON -DSYNTH1X_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build --config Release --parallel 4
       - name: Test
@@ -68,6 +68,26 @@ jobs:
           path: build/Testing/Temporary/
           if-no-files-found: ignore
           retention-days: 14
+
+  sanitizers:
+    name: Address and undefined behavior checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: clang
+      CXX: clang++
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Configure instrumented portable tests
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DSYNTH1X_BUILD_IPLUG2=OFF -DSYNTH1X_BUILD_TESTS=ON -DSYNTH1X_BUILD_TOOLS=OFF
+          "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -gline-tables-only -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - run: cmake --build build --target Synth1XPatchTests --parallel 4
+      - run: build/Synth1XPatchTests
 
   native:
     name: Native

@@ -1,4 +1,4 @@
-// Optional SDK check: exercises the actual iPlug2 parameter class without a GUI,
+// Linux native smoke test: exercises the actual iPlug2 parameter class without a GUI,
 // plugin format or audio device. See tests/README.md for the build command.
 #include "ParameterSetup.h"
 #include <stdexcept>
