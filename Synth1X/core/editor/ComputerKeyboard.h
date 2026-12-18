@@ -14,12 +14,18 @@ public:
         const auto index=code>=0 && code<128 ? keys.find(static_cast<char>(code)) : keys.npos;
         if(index!=keys.npos) {
             auto& note=notes[index];
-            if(up) { if(note>=0)send(note,0);note=-1;down[index]=false; }
-            else {
-                if(!modified && !down[index]) { note=base+static_cast<int>(index);send(note,127); }
-                down[index]=true;
+            auto& owner=keysDown[index];
+            if(up) {
+                const bool handled=owner==Owner::instrument;
+                if(note>=0)send(note,0);
+                note=-1;owner=Owner::none;
+                return handled;
             }
-            return up || !modified;
+            if(owner==Owner::none) {
+                owner=modified ? Owner::host : Owner::instrument;
+                if(!modified) { note=base+static_cast<int>(index);send(note,127); }
+            }
+            return owner==Owner::instrument;
         }
         if(code=='Z' || code=='X') {
             auto& held=octaveKeys[code=='X'];
@@ -33,14 +39,15 @@ public:
         }
         return false;
     }
-    template<class Send> void release(Send send) { releaseNotes(send);down.fill(false);octaveKeys.fill(false); }
+    template<class Send> void release(Send send) { releaseNotes(send);keysDown.fill(Owner::none);octaveKeys.fill(false); }
     int baseNote() const noexcept { return base; }
 private:
     template<class Send> void releaseNotes(Send send) {
         for(auto& note:notes) { if(note>=0)send(note,0);note=-1; }
     }
     std::array<int,15> notes;
-    std::array<bool,15> down{};
+    enum class Owner { none, host, instrument };
+    std::array<Owner,15> keysDown{};
     std::array<bool,2> octaveKeys{};
     int base=48;
 };
