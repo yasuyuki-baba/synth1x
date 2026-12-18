@@ -45,7 +45,7 @@ void Synth1X::refreshBrowser()
         std::none_of(catalog.patches().begin(), catalog.patches().end(),
                      [&](const auto &patch) { return patch.bankId == libraryFilter.bankId; }))
         libraryFilter.bankId.clear();
-    const auto matches = catalog.search(libraryFilter);
+    auto matches = catalog.search(libraryFilter);
     if(catalogLoaded)resultOffset=synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,resultOffset);
     publishBrowser();
     const auto setText = [&](int tag, const std::string &value)
@@ -139,7 +139,7 @@ void Synth1X::refreshBrowser()
         control->SetTooltip(libraryJob.valid() ? status.emptyDetail.c_str() : "Matching sounds. Ctrl/Cmd+F: Search. Up/Down: Browse. Enter: Load. Click a filter to remove only that condition.");
     if (auto *c = graphics->GetControlWithTag(libraryListTag)) {
         c->As<CatalogListControl>()->setEmptyMessage(status.emptyTitle,status.emptyDetail);
-        c->As<CatalogListControl>()->setResults(matches, resultOffset);
+        c->As<CatalogListControl>()->setResults(std::move(matches), resultOffset);
     }
     setText(selectedNameTag,"Manual tags");
     setText(tagsEditTag, canEdit ? synth1x::host::PatchCatalog::tagText(selected->tags) : "");

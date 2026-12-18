@@ -265,7 +265,7 @@ CatalogListControl::CatalogListControl(const IRECT& bounds,const synth1x::host::
                    std::function<void(const std::string&,bool)> favorite,
                    std::function<void(IControl*,const std::string&,float,float)> assignProgram,
                    std::function<void(const std::string&)> bank,std::function<void(const std::string&)> tag,
-                   std::function<void(double)> scroll,
+                   std::function<void(double,std::size_t)> scroll,
                    std::function<void(std::vector<std::string>)> import)
     : IControl(bounds),catalog(catalog),selected(selected),keyboardSelection(keyboardSelection),load(std::move(load)),
       favorite(std::move(favorite)),assignProgram(std::move(assignProgram)),
@@ -277,8 +277,17 @@ CatalogListControl::CatalogListControl(const IRECT& bounds,const synth1x::host::
 void CatalogListControl::setResults(std::vector<std::size_t> results,double start) {
     const bool changed=matches!=results;
     matches=std::move(results);
+    setOffset(start,changed);
+}
+
+void CatalogListControl::scrollTo(double start) {
+    setOffset(start,false);
+    scroll(offset,matches.size());
+}
+
+void CatalogListControl::setOffset(double start,bool reset) {
     start=synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,start);
-    if(changed || draggingScroll) {
+    if(reset || draggingScroll) {
         OnEndAnimation();offset=drawOffset=start;
     } else if(start!=offset) {
         animationStart=drawOffset;offset=start;
@@ -326,7 +335,7 @@ void CatalogListControl::dragScroll(float y) {
     const auto track=scrollTrack(),thumb=scrollThumb();
     const auto travel=track.H()-thumb.H();
     if(travel<=0)return;
-    scroll(std::clamp(static_cast<double>((y-track.T-scrollGrab)/travel),0.,1.)*
+    scrollTo(std::clamp(static_cast<double>((y-track.T-scrollGrab)/travel),0.,1.)*
            synth1x::editor::editorLibraryScrollLimit(matches.size(),visibleRows));
 }
 
@@ -436,12 +445,13 @@ void CatalogListControl::OnMouseUp(float,float,const IMouseMod&) {
 
 void CatalogListControl::OnMouseOver(float x,float y,const IMouseMod& mod) {
     hoverX=x;hoverY=y;
-    LibraryRowAction action=LibraryRowAction::none;
+    EditorLibraryTarget target;
     const auto row=rowAt(y);
     if(x>=mRECT.R-18)SetTooltip("Drag to scroll through matching sounds.");
     else if(row) {
         const auto& item=catalog.patches()[matches[*row]];
-        const auto target=targetAt(x,item);action=target.action;
+        target=targetAt(x,item);
+        const auto action=target.action;
         auto tooltip=item.patch.name+"\n"+item.bankName+"\n"+host::PatchCatalog::tagText(item.allTags());
         if(action==LibraryRowAction::bank)tooltip+="\nClick to filter this bank.";
         if(action==LibraryRowAction::tag) {
@@ -453,16 +463,21 @@ void CatalogListControl::OnMouseOver(float x,float y,const IMouseMod& mod) {
         SetTooltip(tooltip.c_str());
     }
     else SetTooltip("Click a sound name to audition, a bank to filter, or a tag to toggle its filter.");
-    GetUI()->SetMouseCursor(action==LibraryRowAction::none ? ECursor::ARROW : ECursor::HAND);
-    IControl::OnMouseOver(x,y,mod);SetDirty(false);
+    GetUI()->SetMouseCursor(target.action==LibraryRowAction::none ? ECursor::ARROW : ECursor::HAND);
+    IControl::OnMouseOver(x,y,mod);
+    if(row!=hoveredRow || target.action!=hoveredTarget.action || target.tag!=hoveredTarget.tag) {
+        hoveredRow=row;
+        hoveredTarget=std::move(target);
+        SetDirty(false);
+    }
 }
 void CatalogListControl::OnMouseOut() {
-    hoverX=hoverY=-1;
+    hoverX=hoverY=-1;hoveredRow.reset();hoveredTarget={};
     GetUI()->SetMouseCursor();IControl::OnMouseOut();SetDirty(false);
 }
 
 void CatalogListControl::OnMouseWheel(float,float,const IMouseMod&,float delta) {
-    if(delta!=0)scroll(synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,offset-delta*3.));
+    if(delta!=0)scrollTo(offset-delta*3.);
 }
 
 void CatalogListControl::OnDrop(const char* path) {import({path});}

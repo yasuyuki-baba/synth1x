@@ -331,8 +331,20 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         [this](IControl* caller,const std::string& id,float x,float y) { showProgramAssignment(caller,id,x,y); },
         [this](const std::string& bank) { selectBank(bank); },
         [this](const std::string& tag) { toggleTagFilter(tag); },
-        [this](double offset) {
-            resultOffset=offset;refreshBrowser();
+        [this](double offset,std::size_t matches) {
+            // Scrolling changes only the viewport. Keep the existing search and bank list.
+            resultOffset=offset;
+            {
+                std::lock_guard lock(sessionMutex);
+                if(!stateRestored.load())sessionBrowser.scroll=static_cast<int>(offset);
+            }
+            const auto status=synth1x::editor::editorLibraryStatus({libraryJob.valid(),catalogLoaded,
+                libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches,visibleRows,offset});
+            if(auto* ui=GetUI())
+                if(auto* label=ui->GetControlWithTag(libraryMatchesTag)) {
+                    label->As<ITextControl>()->SetStr(status.matches.c_str());
+                    label->SetDirty(false);
+                }
         },[this](std::vector<std::string> paths) { importBanks(std::move(paths)); }),libraryListTag);
     graphics->AttachControl(new PaletteTextControl(IRECT(20,754,112,782),"Manual tags",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),selectedNameTag);
     graphics->AttachControl(new SearchControl(IRECT(116,754,1128,782),"",text.WithSize(Typography::button).WithAlign(EAlign::Near),[this](const char* tags) {
