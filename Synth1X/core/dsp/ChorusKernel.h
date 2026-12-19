@@ -118,11 +118,17 @@ namespace synth1x::dsp
             else silentFrames=0;
             if(upstreamSilent)std::fill_n(dry,frames*2,1.0e-9f);
             if(silent)*silent=0;
-            for(int i=0;i<frames;++i)
+            // Write contiguous stereo spans on each side of a ring wrap.
+            for(int i=0;i<frames;)
             {
                 const int at=(write+i)&mask;
-                ring[2*at]=send ? dry[2*i]*wet+send[2*i] : dry[2*i]*wet;
-                ring[2*at+1]=send ? dry[2*i+1]*wet+send[2*i+1] : dry[2*i+1]*wet;
+                const int count=std::min(frames-i,capacity-at);
+                auto* dest=ring.get()+2*at;
+                if(send)
+                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet+send[2*i+j];
+                else
+                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet;
+                i+=count;
             }
             if(fourPoint)renderTaps<true>(dry,frames);
             else renderTaps<false>(dry,frames);
