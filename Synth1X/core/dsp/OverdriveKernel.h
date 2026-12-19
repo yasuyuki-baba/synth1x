@@ -82,10 +82,11 @@ namespace synth1x::dsp
             }
             else silentFrames=0;
 #if SYNTH1X_STEREO_SIMD
-            if(right && right!=left && (type==0 || type==1))
+            if(right && right!=left)
             {
-                if(type==0)processAnalogStereo<true>(left,right,count,silent);
-                else processAnalogStereo<false>(left,right,count,silent);
+                if(type==0)processStereo<0>(left,right,count,silent);
+                else if(type==1)processStereo<1>(left,right,count,silent);
+                else processStereo<2>(left,right,count,silent);
                 return false;
             }
 #endif
@@ -96,9 +97,7 @@ namespace synth1x::dsp
                     const float value=(input+.0001f)*drive,absolute=std::abs(value);
                     return std::copysign(analogMagnitude(absolute,gain),value);
                 }
-                float value=drive*input;
-                if(value>.7f || value<-.7f)value=std::abs(std::abs(std::fmod(value-.7f,.7f*4.0f))-.7f*2.0f)-.7f;
-                return value*gain;
+                return foldDigital(drive*input)*gain;
             };
             for(int i=0;i<count;++i)
             {
@@ -114,6 +113,23 @@ namespace synth1x::dsp
             }
             return false;
         }
+        static float foldDigital(float value) noexcept
+        {
+            if(std::abs(value)<=.7f)return value;
+            constexpr float period=.7f*4.f;
+            const float distance=std::abs(value-.7f);
+            float remainder;
+            // Below 2^24 the cycle count uses at most 23 bits. Its product with
+            // the Float32 period is exact in double, including at fold boundaries.
+            if(distance<0x1p24f)
+            {
+                const int cycles=static_cast<int>(static_cast<double>(distance)/period);
+                remainder=static_cast<float>(distance-static_cast<double>(cycles)*period);
+            }
+            else remainder=std::fmod(distance,period);
+            return std::abs(remainder-.7f*2.f)-.7f;
+        }
+
     private:
         template<class Sample>
         static Sample analogMagnitude(Sample magnitude,Sample gain) noexcept
@@ -147,8 +163,8 @@ namespace synth1x::dsp
             }
         };
 
-        template<bool biased>
-        void processAnalogStereo(float* left,float* right,int count,bool silent) noexcept
+        template<int type>
+        void processStereo(float* left,float* right,int count,bool silent) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -161,20 +177,21 @@ namespace synth1x::dsp
             {
                 const float l=silent ? 0.0f : left[i],r=silent ? 0.0f : right[i];
                 StereoFloat shaped;
-                if constexpr(biased)
+                if constexpr(type==0)
                 {
                     shaped=overdriveOne.process(StereoFloat(l,r)*drivePair,state)*biasedGain;
                 }
-                else
+                else if constexpr(type==1)
                 {
                     const auto value=(StereoFloat(l,r)+0.0001f)*drivePair;
                     shaped=analogMagnitude(value.absolute(),gainPair).copySign(value);
                 }
+                else shaped=StereoFloat(foldDigital(l*drive),foldDigital(r*drive))*gainPair;
                 const auto output=high.process(low.process(shaped)).read();
                 left[i]=output[0];
                 right[i]=output[1];
             }
-            if constexpr(biased)overdriveOne.saveStereoState(state);
+            if constexpr(type==0)overdriveOne.saveStereoState(state);
             low.save(filters[0]);high.save(filters[1]);
         }
 #endif

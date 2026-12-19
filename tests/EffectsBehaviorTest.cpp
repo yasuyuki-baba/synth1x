@@ -420,10 +420,33 @@ TEST(EffectsBehavior, FullAmplitudeLfoKnotPausesWetClockAfterTheWholeGainRamp)
     }
 }
 
-TEST(Effects, StereoAnalogDriveMatchesTwoIndependentChannels)
+TEST(Effects, DigitalDrivePreservesFoldBoundaries)
 {
     using synth1x::dsp::OverdriveKernel;
-    for(int rate:{48000,96000})for(int type:{0,1})
+    // Check both sides of the waveform corners and the large-input fallback.
+    const auto check=[](float value) {
+        float expected=value;
+        if(value>.7f || value<-.7f)
+            expected=std::abs(std::abs(std::fmod(value-.7f,.7f*4.f))-.7f*2.f)-.7f;
+        EXPECT_EQ(std::bit_cast<uint32_t>(OverdriveKernel::foldDigital(value)),
+                  std::bit_cast<uint32_t>(expected)) << value;
+    };
+    for(float sign:{-1.f,1.f})
+    {
+        check(sign*0.f);
+        for(float edge:{.7f,2.1f,3.5f,1.4f*4096+.7f,0x1p24f,0x1p30f})
+        {
+            check(sign*std::nextafter(edge,0.f));
+            check(sign*edge);
+            check(sign*std::nextafter(edge,edge*2));
+        }
+    }
+}
+
+TEST(Effects, StereoDriveMatchesTwoIndependentChannels)
+{
+    using synth1x::dsp::OverdriveKernel;
+    for(int rate:{48000,96000})for(int type:{0,1,2})
     {
         OverdriveKernel stereo,monoLeft,monoRight;
         for(auto* kernel:{&stereo,&monoLeft,&monoRight})kernel->prepare(rate);
