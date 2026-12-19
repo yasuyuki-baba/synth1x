@@ -26,6 +26,359 @@ namespace synth1x
         return 3; // Sine
     }
 
+    // One bounded workspace per render call. Only active cores write their buffers.
+    struct SynthVoice::RenderSpan
+    {
+        SynthVoice& voice;
+        const RenderControls& params;
+        audio::AudioBuffer<float>& outputBuffer;
+        const int startSample,numSamples,audioFactor,bend;
+        const bool bypassEnv,syncEnabled,ringEnabled;
+        const std::array<bool,8>& renderCore;
+        const dsp::ReceiverLfoView lfoView;
+        const dsp::OscillatorAudioSettings oscillatorAudio;
+        const dsp::FilterAudioSettings filterAudio;
+        const dsp::VoiceTuning tuning;
+        int gainOffset;
+        float overallGain;
+        std::array<bool,8> fixedSpan{};
+        std::array<dsp::VoiceControlBuffer,8> coarsePitch;
+        std::array<dsp::VoiceControlBuffer,8> glidePitch,envelopeOrAudio,cutoffIndices;
+        std::array<dsp::FmControlBuffer,8> fmControls;
+        std::array<dsp::OscillatorControlRenderer::FmSpan,8> fmSpans;
+        alignas(16) std::array<std::array<float,260>,8> amplitudeGains;
+        std::array<dsp::VoiceTuning::Core,8> coreTuning;
+        std::array<dsp::StereoBalance,8> coreBalances;
+
+        RenderSpan(SynthVoice& owner,audio::AudioBuffer<float>& output,int start,int count,
+                   const std::array<bool,8>& active,bool bypass)
+            : voice(owner),params(owner.params),outputBuffer(output),
+              startSample(start),numSamples(count),audioFactor(owner.audioFactor),bend(owner.pitchBendOffset),
+              bypassEnv(bypass),syncEnabled(params.osc2Sync>0),ringEnabled(params.ringMod>0),renderCore(active),
+              lfoView(render::receiverLfos(owner.globalLfoBlock,start,params.lfo1,params.lfo2)),
+              oscillatorAudio(render::oscillatorAudio(params,bypass,bend!=0)),
+              filterAudio(render::filterAudio(params,bypass)),
+              tuning(render::voiceTuning(params,bypass),owner.midiNote)
+        {}
+
+        void renderControls()
+        {
+            const auto oscillatorControl=render::oscillatorControls(params,voice.sampleRate,bypassEnv);
+            const auto filterControl=render::filterControls(params,bypassEnv);
+            std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
+            // Preserve the native stage order across all cores. Child controllers
+            // retain separate oscillator-envelope/glide/FM and filter partitions.
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+                dsp::OscillatorControlRenderer::envelope(oscillatorControl,lfoView,voice.cores[v]->modulationEnvelope,
+                    numSamples,envelopeOrAudio[v],envelopeRemaining[v]);
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+                dsp::OscillatorControlRenderer::glide(oscillatorControl,lfoView,voice.cores[v]->portamento,
+                    numSamples,envelopeRemaining[v],glidePitch[v]);
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+                fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,voice.cores[v]->fm,
+                    numSamples,envelopeOrAudio[v],envelopeRemaining[v],fmControls[v],
+                    &voice.cores[v]->coarse,&coarsePitch[v]);
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+                dsp::FilterControlRenderer::render(filterControl,lfoView,voice.cores[v]->filterEnvelope,voice.cores[v]->cutoff,
+                    voice.cores[v]->keyboardOffset,voice.cores[v]->unisonOffset,numSamples,cutoffIndices[v]);
+        }
+
+        void renderAmplitude()
+        {
+            // Native oscillator input is rendered for the entire callback before
+            // the integer amplitude stage retires the voice. Keep those phase ticks.
+            // The native workspace advances by two words per frame. Retain this
+            // scheduling coordinate independently of Float32 gain/audio storage.
+            gainOffset=!bypassEnv ? (((startSample-voice.nativeWorkspaceOrigin)*2)&3) : 0;
+            if (!bypassEnv)
+                for (int v = 0; v < voice.activeCoreCount(); ++v) if (renderCore[v])
+                {
+                    const auto dispatch=dsp::AmplitudeBlockRenderer::render(
+                        {gainOffset},lfoView,
+                        voice.cores[v]->amplitude,numSamples,amplitudeGains[v].data());
+                    voice.renderedSignal=voice.renderedSignal || dispatch.signalDispatched;
+                    voice.effectClockActive=voice.effectClockActive || dispatch.advanceEffectClock;
+                }
+            const float velocityGain = dsp::AmplitudeEnvelope::velocityForDials(
+                static_cast<int>(std::lround(voice.level*127)),dsp::fractionalDial(params.ampVelocity));
+            const float sy1AmpGain = dsp::AmplitudeEnvelope::gainForDial(dsp::fractionalDial(params.ampGainMultiplier));
+            overallGain=bypassEnv ? sy1AmpGain*params.masterVolume*velocityGain : params.masterVolume;
+        }
+
+        void configureCores()
+        {
+            for (auto* core : voice.cores) if (core != nullptr) core->phase.setDial (params.oscillatorPhaseDial);
+            const int numUnison=tuning.unisonCount();
+            const auto& unison=tuning.unison;
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+            {
+                coreTuning[v]=tuning.prepareCore(unison.pitchCents[voice.layoutSlot(v)]);
+                const float pan=dsp::Unison::panOffset(numUnison,voice.layoutSlot(v),params.unisonPan);
+                coreBalances[v]=dsp::StereoBalance::gains(pan);
+                dsp::FilterAudioRenderer::configure(voice.cores[v]->filter,filterAudio);
+            }
+
+            for (int v = 0; v < voice.activeCoreCount(); ++v) {
+                if (voice.cores[v] == nullptr) continue;
+                // Per-voice parameter caching
+                voice.cores[v]->oscillator.params.osc1Wave = mapWave(params.osc1WaveIndex);
+                voice.cores[v]->oscillator.stackDial = params.osc1StackDial;
+                voice.cores[v]->oscillator.params.osc2Wave = mapWave(params.osc2WaveIndex);
+            }
+        }
+
+        void stageOscillators()
+        {
+            if(audioFactor!=1)return;
+            // FM has consumed this envelope. Staged oscillators read each run's
+            // remaining envelope input before reusing its storage for audio.
+            auto& oscillatorSamples=envelopeOrAudio;
+            const bool usesOscillatorEnvelope=oscillatorAudio.pitchEnvelope || oscillatorAudio.pulseEnvelope;
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+            {
+                auto& core=*voice.cores[v];
+                if(!fmSpans[v].coarseAtTarget)continue;
+                using RenderPath=dsp::OscillatorSection::RenderPath;
+                const auto path=core.oscillator.selectRenderPath(voice.waveTableBankPtr,syncEnabled,ringEnabled,fmSpans[v].hasFm);
+                if(path==RenderPath::frame)continue;
+                const auto input=baseOscillatorInput(coreTuning[v]);
+                dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
+                    glidePitch[v],bend,voice.waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
+                    path==RenderPath::coupledRun ? fmControls[v].data() : nullptr,
+                    usesOscillatorEnvelope ? envelopeOrAudio[v].data() : nullptr);
+                fixedSpan[v]=true;
+            }
+        }
+
+        void writeFrame(int frame,float left,float right)
+        {
+            if (outputBuffer.getNumChannels()>=2)
+            {
+                outputBuffer.addSample(0,startSample+frame,left);
+                outputBuffer.addSample(1,startSample+frame,right);
+            }
+            else
+                outputBuffer.addSample(0,startSample+frame,(left+right)*0.5f);
+        }
+
+#if SYNTH1X_DIODE_PAIR
+        bool stageDeferredNote(DeferredFilter& pending,DeferredFilter& deferred)
+        {
+            if(voice.activeCoreCount()!=1 || !renderCore[0] || (audioFactor==1 && !fixedSpan[0]))
+                voice.finishDeferredFilters(outputBuffer,startSample,numSamples,pending);
+            else if(audioFactor==1 || !pending.voice)
+            {
+                deferred.voice=&voice;
+                deferred.core=voice.cores[0];
+                deferred.balance=coreBalances[0];
+                deferred.gain=params.masterVolume;
+                std::copy_n(cutoffIndices[0].data(),numSamples,deferred.cutoff.data());
+                std::copy_n(amplitudeGains[0].data()+gainOffset,numSamples,deferred.amplitude.data());
+                if(audioFactor==1)
+                {
+                    std::copy_n(envelopeOrAudio[0].data(),numSamples,deferred.samples.data());
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool mixPairedCores()
+        {
+            if(audioFactor!=1 || numSamples<=0 || filterAudio.bypass || offline::bypassFilter() ||
+               !dsp::Filter::supportsPairedMode(filterAudio.type) || voice.activeCoreCount()<2)
+                return false;
+
+            std::array<int,8> filterSlots;
+            int filterCount=0;
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+            {
+                if(!fixedSpan[v])return false;
+                filterSlots[filterCount++]=v;
+            }
+            if(filterCount<2)return false;
+
+            auto& oscillatorSamples=envelopeOrAudio;
+            int i=0;
+            for(;i+1<filterCount;i+=2)
+            {
+                const int a=filterSlots[i],b=filterSlots[i+1];
+                const auto& firstCutoff=cutoffIndices[a];
+                const auto& secondCutoff=cutoffIndices[b];
+                voice.cores[a]->filter.renderPair(voice.cores[b]->filter,
+                    oscillatorSamples[a].data(),oscillatorSamples[b].data(),
+                    numSamples,firstCutoff.data(),secondCutoff.data());
+            }
+            if(i<filterCount)
+            {
+                const int v=filterSlots[i];
+                auto& buffer=oscillatorSamples[v];
+                for(int j=0;j<numSamples;++j)
+                    buffer[j]=dsp::FilterAudioRenderer::process(voice.cores[v]->filter,filterAudio,
+                        {buffer[j],cutoffIndices[v][j]});
+            }
+            // Keep the core addition order, with independent frames in the inner loop.
+            dsp::VoiceControlBuffer combinedL{},combinedR{};
+            for(int slot=0;slot<filterCount;++slot)
+            {
+                const int v=filterSlots[slot];
+                for(int frame=0;frame<numSamples;++frame)
+                {
+                    float sample=oscillatorSamples[v][frame];
+                    if(!bypassEnv)sample*=amplitudeGains[v][static_cast<size_t>(frame+gainOffset)];
+                    float left,right;
+                    voice.amplifier.processSample(sample,1.0f,coreBalances[v],left,right);
+                    combinedL[frame]+=left;
+                    combinedR[frame]+=right;
+                }
+            }
+            for(int frame=0;frame<numSamples;++frame)
+                writeFrame(frame,combinedL[frame]*overallGain,combinedR[frame]*overallGain);
+            return true;
+        }
+#endif
+
+        // When coarse pitch is moving, reuse the last frequency within this span.
+        std::array<float,8> coarseFrequencies;
+        dsp::OscillatorAudioInput baseOscillatorInput(const dsp::VoiceTuning::Core& frequency) const noexcept
+        {
+            return {
+                .firstFrequency=frequency.first,.secondFrequency=frequency.second,
+                .pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,
+                .sync=syncEnabled,.ring=ringEnabled
+            };
+        }
+
+        dsp::OscillatorAudioInput oscillatorInput(int v,int frame,const std::array<float,2>& pitch)
+        {
+            auto frequency=coreTuning[v];
+            const auto& coarse=coarsePitch[v];
+            if(coarse[frame]!=voice.cores[v]->coarse.target)
+            {
+                if(frame==0 || coarse[frame]!=coarse[frame-1])
+                    coarseFrequencies[v]=tuning.coarseSecond(frequency,coarse[frame],
+                        tuning.unison.pitchCents[voice.layoutSlot(v)]);
+                frequency.second=coarseFrequencies[v];
+            }
+            auto input=baseOscillatorInput(frequency);
+            input.firstPitch=pitch[0]+bend;
+            input.secondPitch=pitch[1]+bend;
+            input.glidePitch=glidePitch[v][frame];
+            input.envelope=envelopeOrAudio[v][frame];
+            input.fm=fmControls[v][frame];
+            return input;
+        }
+
+        void renderNativeFrame(int i,const std::array<float,2>& pitch)
+        {
+            float combinedL=0.0f,combinedR=0.0f;
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+            {
+                auto& core=*voice.cores[v];
+                const float signal=fixedSpan[v] ? envelopeOrAudio[v][i]
+                    : dsp::OscillatorAudioRenderer::process(core.oscillator,oscillatorAudio,
+                        oscillatorInput(v,i,pitch),lfoView,i,voice.waveTableBankPtr);
+                float sample=dsp::FilterAudioRenderer::process(core.filter,filterAudio,
+                    {signal,cutoffIndices[v][i]});
+                if(!bypassEnv)sample*=amplitudeGains[v][i+gainOffset];
+                float left,right;
+                voice.amplifier.processSample(sample,1.0f,coreBalances[v],left,right);
+                combinedL+=left;
+                combinedR+=right;
+            }
+            // Keep the resonant voice's floating-point headroom until the output stage.
+            writeFrame(i,combinedL*overallGain,combinedR*overallGain);
+        }
+
+        template<FilterRender filterRender>
+        void renderFrames(
+#if SYNTH1X_DIODE_PAIR
+            DeferredFilter* pending,DeferredFilter* deferred
+#endif
+        )
+        {
+            if(audioFactor==1)
+            {
+                for(int i=0;i<numSamples;++i)
+                    renderNativeFrame(i,dsp::OscillatorAudioRenderer::pitchAt(lfoView,i));
+                return;
+            }
+
+            const int factor=audioFactor;
+            for(int i=0;i<numSamples;++i)
+            {
+                const auto pitch=dsp::OscillatorAudioRenderer::pitchAt(lfoView,i);
+#if SYNTH1X_DIODE_PAIR
+                if constexpr(filterRender==FilterRender::DeferredNote)
+                    if(deferred->voice)
+                    {
+                        dsp::OscillatorAudioRenderer::process(voice.cores[0]->oscillator,
+                            oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,deferred->highRate+i*audioFactor,audioFactor);
+                        continue;
+                    }
+#endif
+                std::array<float,16> highLeft,highRight;
+                std::fill_n(highLeft.data(),factor,0.0f);
+                std::fill_n(highRight.data(),factor,0.0f);
+                for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+                {
+                    const auto render=[&](int slot,float* samples) {
+                        dsp::OscillatorAudioRenderer::process(voice.cores[slot]->oscillator,
+                            oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,samples,factor);
+                    };
+                    const auto mix=[&](int slot,const float* samples,bool filtered) {
+                        const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
+                        for(int step=0;step<factor;++step)
+                        {
+                            const float signal=filtered ? samples[step] : dsp::FilterAudioRenderer::process(
+                                voice.cores[slot]->filter,filterAudio,{samples[step],cutoffIndices[slot][i]});
+                            float left,right;voice.amplifier.processSample(signal*gain,1.f,coreBalances[slot],left,right);
+                            highLeft[step]+=left;highRight[step]+=right;
+                        }
+                    };
+                    std::array<float,16> first;
+                    render(v,first.data());
+#if SYNTH1X_DIODE_PAIR
+                    if constexpr(filterRender==FilterRender::DeferredNote)
+                    {
+                        if(pending->voice)
+                        {
+                            pending->core->filter.renderPairRun(voice.cores[v]->filter,pending->highRate+i*factor,
+                                first.data(),factor,pending->cutoff[i],cutoffIndices[v][i]);
+                            // Accumulate each note separately to preserve the output rounding order.
+                            pending->mixOversampledFrame(i,startSample);
+                            mix(v,first.data(),true);
+                            continue;
+                        }
+                    }
+                    if constexpr(filterRender==FilterRender::PairedCores)
+                    {
+                        // Filter adjacent active cores together and sum them in voice order.
+                        if(v+1<voice.activeCoreCount() && renderCore[v+1])
+                        {
+                            std::array<float,16> second;
+                            render(v+1,second.data());
+                            voice.cores[v]->filter.renderPairRun(voice.cores[v+1]->filter,first.data(),second.data(),factor,
+                                cutoffIndices[v][i],cutoffIndices[v+1][i]);
+                            mix(v,first.data(),true);
+                            mix(v+1,second.data(),true);
+                            ++v;
+                            continue;
+                        }
+                    }
+#endif
+                    mix(v,first.data(),false);
+                }
+                const int offset=(startSample+i-voice.audioChunkStart)*factor;
+                for(int step=0;step<factor;++step)
+                {
+                    voice.audioLeft[offset+step]+=highLeft[step]*overallGain;
+                    voice.audioRight[offset+step]+=highRight[step]*overallGain;
+                }
+            }
+        }
+    };
+
     template<SynthVoice::FilterRender filterRender>
 #if defined(_MSC_VER)
     __forceinline
@@ -81,283 +434,30 @@ namespace synth1x
 
         if(bypassEnv)renderedSignal=effectClockActive=true;
 
-        const auto lfoView=render::receiverLfos(globalLfoBlock,startSample,params.lfo1,params.lfo2);
-        const auto oscillatorControl=render::oscillatorControls(params,sampleRate,bypassEnv);
-        const auto filterControl=render::filterControls(params,bypassEnv);
-        const int bend=pitchBendOffset;
-        const auto oscillatorAudio=render::oscillatorAudio(params,bypassEnv,bend!=0);
-        const auto filterAudio=render::filterAudio(params,bypassEnv);
-        std::array<std::array<float,256>,8> nativeCoarsePitch;
-        std::array<dsp::VoiceControlBuffer,8> nativeGlidePitch,nativeModPitch,nativeCutoffIndices;
-        std::array<dsp::FmControlBuffer,8> nativeFm;
-        std::array<dsp::OscillatorControlRenderer::FmSpan,8> fmSpans;
-        std::array<dsp::VoiceSpanBuffer,8> nativeModRemaining;
-        // Preserve the native stage order across all cores. Child controllers
-        // retain separate oscillator-envelope/glide/FM and filter partitions.
-        for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-            dsp::OscillatorControlRenderer::envelope(oscillatorControl,lfoView,cores[v]->modulationEnvelope,
-                numSamples,nativeModPitch[v],nativeModRemaining[v]);
-        for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-            dsp::OscillatorControlRenderer::glide(oscillatorControl,lfoView,cores[v]->portamento,
-                numSamples,nativeModRemaining[v],nativeGlidePitch[v]);
-        for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-            fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,cores[v]->fm,
-                numSamples,nativeModPitch[v],nativeModRemaining[v],nativeFm[v],
-                &cores[v]->coarse,&nativeCoarsePitch[v]);
-        for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-            dsp::FilterControlRenderer::render(filterControl,lfoView,cores[v]->filterEnvelope,cores[v]->cutoff,
-                cores[v]->keyboardOffset,cores[v]->unisonOffset,numSamples,nativeCutoffIndices[v]);
-
-        // Native oscillator input is rendered for the entire callback before
-        // the integer amplitude stage retires the voice. Keep those phase ticks.
-        // The native workspace advances by two words per frame. Retain this
-        // scheduling coordinate independently of Float32 gain/audio storage.
-        const int gainOffset=!bypassEnv ? (((startSample-nativeWorkspaceOrigin)*2)&3) : 0;
-        alignas(16) std::array<std::array<float,260>,8> amplitudeGains;
-        if (!bypassEnv)
-            for (int v = 0; v < activeCoreCount(); ++v) if (renderCore[v])
-            {
-                const auto dispatch=dsp::AmplitudeBlockRenderer::render(
-                    {gainOffset},lfoView,
-                    cores[v]->amplitude,numSamples,amplitudeGains[v].data());
-                renderedSignal=renderedSignal || dispatch.signalDispatched;
-                effectClockActive=effectClockActive || dispatch.advanceEffectClock;
-            }
-
-        for (auto* core : cores) if (core != nullptr) core->phase.setDial (params.oscillatorPhaseDial);
-
-        const dsp::VoiceTuning tuning(render::voiceTuning(params,bypassEnv),midiNote);
-        const int numUnison=tuning.unisonCount();
-        const float velocityGain = dsp::AmplitudeEnvelope::velocityForDials(
-            static_cast<int>(std::lround(level*127)),dsp::fractionalDial(params.ampVelocity));
-        const float sy1AmpGain = dsp::AmplitudeEnvelope::gainForDial(dsp::fractionalDial(params.ampGainMultiplier));
-
-        const auto& unison=tuning.unison;
-        std::array<dsp::VoiceTuning::Core,8> coreTuning;
-        std::array<float,8> coarseFrequencies;
-        std::array<dsp::StereoBalance,8> coreBalances;
-        for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-        {
-            coreTuning[v]=tuning.prepareCore(unison.pitchCents[layoutSlot(v)]);
-            const float pan=dsp::Unison::panOffset(numUnison,layoutSlot(v),params.unisonPan);
-            coreBalances[v]=dsp::StereoBalance::gains(pan);
-            dsp::FilterAudioRenderer::configure(cores[v]->filter,filterAudio);
-        }
-
-        for (int v = 0; v < activeCoreCount(); ++v) {
-            if (cores[v] == nullptr) continue;
-            // Per-voice parameter caching
-            cores[v]->oscillator.params.osc1Wave = mapWave(params.osc1WaveIndex);
-            cores[v]->oscillator.stackDial = params.osc1StackDial;
-            cores[v]->oscillator.params.osc2Wave = mapWave(params.osc2WaveIndex);
-        }
-
-        const bool syncEnabled = params.osc2Sync > 0.0f;
-        const bool ringEnabled = params.ringMod > 0.0f;
-
-        // FM has consumed this envelope. Staged oscillators read each run's
-        // remaining envelope input before reusing its storage for audio.
-        auto& oscillatorSamples=nativeModPitch;
-        std::array<bool,8> fixedSpan{};
-        const bool usesOscillatorEnvelope=oscillatorAudio.pitchEnvelope || oscillatorAudio.pulseEnvelope;
-        if(audioFactor==1)
-        {
-            for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-            {
-                auto& core=*cores[v];
-                if(!fmSpans[v].coarseAtTarget)continue;
-                using RenderPath=dsp::OscillatorSection::RenderPath;
-                const auto path=core.oscillator.selectRenderPath(waveTableBankPtr,syncEnabled,ringEnabled,fmSpans[v].hasFm);
-                if(path==RenderPath::frame)continue;
-                const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
-                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};
-                dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
-                    nativeGlidePitch[v],bend,waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
-                    path==RenderPath::coupledRun ? nativeFm[v].data() : nullptr,
-                    usesOscillatorEnvelope ? nativeModPitch[v].data() : nullptr);
-                fixedSpan[v]=true;
-            }
-        }
+        RenderSpan span(*this,outputBuffer,startSample,numSamples,renderCore,bypassEnv);
+        span.renderControls();
+        span.renderAmplitude();
+        span.configureCores();
+        span.stageOscillators();
 
 #if SYNTH1X_DIODE_PAIR
         if constexpr(filterRender==FilterRender::DeferredNote)
-        {
-            if(activeCoreCount()==1 && fixedSpan[0])
-            {
-                deferred->voice=this;
-                deferred->core=cores[0];
-                deferred->balance=coreBalances[0];
-                deferred->gain=params.masterVolume;
-                std::copy_n(oscillatorSamples[0].data(),numSamples,deferred->samples.data());
-                std::copy_n(nativeCutoffIndices[0].data(),numSamples,deferred->cutoff.data());
-                std::copy_n(amplitudeGains[0].data()+gainOffset,numSamples,deferred->amplitude.data());
-                return;
-            }
-            finishDeferredFilters(outputBuffer,startSample,numSamples,*pending);
-        }
-#endif
-        const float overallGain=bypassEnv ? sy1AmpGain*params.masterVolume*velocityGain : params.masterVolume;
-        const auto writeFrame=[&](int frame,float left,float right) {
-            if (outputBuffer.getNumChannels()>=2)
-            {
-                outputBuffer.addSample(0,startSample+frame,left);
-                outputBuffer.addSample(1,startSample+frame,right);
-            }
-            else
-                outputBuffer.addSample(0,startSample+frame,(left+right)*0.5f);
-        };
+            if(span.stageDeferredNote(*pending,*deferred))return;
 
-#if SYNTH1X_DIODE_PAIR
-        bool mixedPair=false;
         if constexpr(filterRender==FilterRender::PairedCores)
         {
-            // Pair only independent, already-rendered oscillator spans.
-            // The scalar loop handles oversampling and any unstaged core.
-            bool pairFilterSpan=audioFactor==1 && numSamples>0 && !filterAudio.bypass && !offline::bypassFilter()
-                && dsp::Filter::supportsPairedMode(filterAudio.type) && activeCoreCount()>1;
-            std::array<int,8> filterSlots{};
-            int filterCount=0;
-            if(pairFilterSpan)
-                for(int v=0;v<activeCoreCount();++v)if(renderCore[v])
-                {
-                    if(!fixedSpan[v])
-                    {
-                        pairFilterSpan=false;
-                        break;
-                    }
-                    filterSlots[filterCount++]=v;
-                }
-            if(pairFilterSpan && filterCount>1)
-            {
-                mixedPair=true;
-                int i=0;
-                for(;i+1<filterCount;i+=2)
-                {
-                    const int a=filterSlots[i],b=filterSlots[i+1];
-                    const auto& firstCutoff=nativeCutoffIndices[a];
-                    const auto& secondCutoff=nativeCutoffIndices[b];
-                    cores[a]->filter.renderPair(cores[b]->filter,
-                        oscillatorSamples[a].data(),oscillatorSamples[b].data(),
-                        numSamples,firstCutoff.data(),secondCutoff.data());
-                }
-                if(i<filterCount)
-                {
-                    const int v=filterSlots[i];
-                    auto& buffer=oscillatorSamples[v];
-                    for(int j=0;j<numSamples;++j)
-                        buffer[j]=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
-                            {buffer[j],nativeCutoffIndices[v][j]});
-                }
-                for(int frame=0;frame<numSamples;++frame)
-                {
-                    float combinedL=0.0f,combinedR=0.0f;
-                    for(int slot=0;slot<filterCount;++slot)
-                    {
-                        const int v=filterSlots[slot];
-                        float sample=oscillatorSamples[v][frame];
-                        if(!bypassEnv)sample*=amplitudeGains[v][static_cast<size_t>(frame+gainOffset)];
-                        float left,right;
-                        amplifier.processSample(sample,1.0f,coreBalances[v],left,right);
-                        combinedL+=left;
-                        combinedR+=right;
-                    }
-                    combinedL*=overallGain;
-                    combinedR*=overallGain;
-                    writeFrame(frame,combinedL,combinedR);
-                }
-            }
+            if(!span.mixPairedCores())span.renderFrames<filterRender>(pending,deferred);
         }
-        if (!mixedPair)
-#endif
-        for (int i = 0; i < numSamples; ++i)
+        else span.renderFrames<filterRender>(pending,deferred);
+
+        if constexpr(filterRender==FilterRender::DeferredNote)
         {
-            const auto pitch=dsp::OscillatorAudioRenderer::pitchAt(lfoView,i);
-
-            float combinedL = 0.0f;
-            float combinedR = 0.0f;
-            std::array<float,16> highLeft,highRight;
-            if(audioFactor>1)
-            {
-                std::fill_n(highLeft.data(),audioFactor,0.0f);
-                std::fill_n(highRight.data(),audioFactor,0.0f);
-            }
-
-            for (int v = 0; v < activeCoreCount(); ++v)
-            {
-                if (!renderCore[v]) continue;
-                const auto balance = coreBalances[v];
-
-                auto coreFrequency=coreTuning[v];
-                if(nativeCoarsePitch[v][i]!=cores[v]->coarse.target)
-                {
-                    // Base/fine inputs are fixed for this render span. Only a
-                    // changed receiver exponent needs another frequency map.
-                    // First use always assigns; no cache crosses span boundaries.
-                    if(i==0 || nativeCoarsePitch[v][i]!=nativeCoarsePitch[v][i-1])
-                        coarseFrequencies[v]=tuning.coarseSecond(coreTuning[v],nativeCoarsePitch[v][i],unison.pitchCents[layoutSlot(v)]);
-                    coreFrequency.second=coarseFrequencies[v];
-                }
-                const dsp::OscillatorAudioInput oscillatorInput {
-                    coreFrequency.first,coreFrequency.second,params.pulseWidth,params.oscMix,params.subOscGain,syncEnabled,ringEnabled,
-                    pitch[0]+bend,
-                    pitch[1]+bend,
-                    nativeGlidePitch[v][i],nativeModPitch[v][i],
-                    nativeFm[v][i],
-                    0};
-                float vEnveloped;
-                if(audioFactor==1)
-                {
-                    const float oscSignal=fixedSpan[v] ? oscillatorSamples[v][i] : dsp::OscillatorAudioRenderer::process(cores[v]->oscillator,
-                        oscillatorAudio,oscillatorInput,lfoView,i,waveTableBankPtr);
-
-                    const float vFiltered=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
-                        {oscSignal,nativeCutoffIndices[v][i]});
-
-                    // Central gain stage: apply envelope to the signal before panner/unison sum.
-                    vEnveloped = vFiltered;
-                    if (!bypassEnv)
-                        vEnveloped *= amplitudeGains[v][static_cast<size_t>(i+gainOffset)];
-                }
-                else
-                {
-                    const int factor=audioFactor;
-                    std::array<float,16> oscillatorFrame{};
-                    dsp::OscillatorAudioRenderer::process(cores[v]->oscillator,
-                        oscillatorAudio,oscillatorInput,lfoView,i,waveTableBankPtr,oscillatorFrame.data(),factor);
-                    const float gain=bypassEnv ? 1.f : amplitudeGains[v][static_cast<size_t>(i+gainOffset)];
-                    for(int step=0;step<factor;++step)
-                    {
-                        const float signal=oscillatorFrame[step];
-                        const float filtered=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
-                            {signal,nativeCutoffIndices[v][i]})*gain;
-                        float left,right;amplifier.processSample(filtered,1.f,balance,left,right);
-                        highLeft[step]+=left;highRight[step]+=right;
-                    }
-                    continue;
-                }
-
-                float vL, vR;
-                amplifier.processSample (vEnveloped, 1.0f, balance, vL, vR);
-                combinedL += vL;
-                combinedR += vR;
-            }
-
-            if(audioFactor>1)
-            {
-                for(int step=0;step<audioFactor;++step)
-                {
-                    audioLeft[(startSample+i-audioChunkStart)*audioFactor+step]+=highLeft[step]*overallGain;
-                    audioRight[(startSample+i-audioChunkStart)*audioFactor+step]+=highRight[step]*overallGain;
-                }
-                continue;
-            }
-            combinedL *= overallGain;
-            combinedR *= overallGain;
-
-            // Native resonant voices exceed unity. Preserve floating-point
-            // headroom instead of introducing per-voice hard distortion.
-            writeFrame(i,combinedL,combinedR);
+            if(deferred->voice)return;
+            if(pending->voice)pending->finish();
         }
+#else
+        span.renderFrames<filterRender>();
+#endif
         finishVoiceSpan(renderCore,bypassEnv);
     }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "SilenceGate.h"
+#include "StereoFloat.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -61,32 +62,52 @@ namespace synth1x::dsp
             processActive(left,right,frames);
         }
         std::array<int,2> silenceSnapshot() const noexcept {return silenceGate.snapshot();}
-        std::array<float,8> snapshot() const noexcept {return {minimum,maximum,speed,feedback,frequencyScale,frequency,factor,feedbackState[0]};}
+        std::array<float,8> snapshot() const noexcept {return {minimum,maximum,speed,feedback,frequencyScale,frequency,factor,leftFeedback()};}
     private:
+        template<class Sample>
+        struct Stage
+        {
+            Sample a{},b{};
+            Sample process(Sample value,float coefficient) noexcept
+            {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+                const auto first=a-value*coefficient;
+                const auto product=first*coefficient;
+                a=product+value;
+                value=b-product;
+                b=value*coefficient+first;
+                return value;
+            }
+        };
         void processActive(float* left,float* right,int frames) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
             if((frequency>maximum && factor>1.0f) || (frequency<minimum && factor<1.0f))factor=sweepFactor(factor<1.0f);
+            auto previous=feedbackState;
             for(int i=0;i<frames;++i)
             {
                 frequency*=factor;
                 const float f=frequency*frequencyScale,coefficient=(1.0f-f)/(f+1.0f);
-                float values[] {feedbackState[0]*feedback+left[i],feedbackState[1]*feedback+(right ? right[i] : left[i])};
+#if SYNTH1X_STEREO_SIMD
+                const StereoFloat input(left[i],right ? right[i] : left[i]);
+                auto value=previous*feedback+input;
+                for(int pair=0;pair<pairs;++pair)value=stages[pair].process(value,coefficient);
+                previous=value;
+                const auto values=value.read();
+#else
+                std::array<float,2> values{previous[0]*feedback+left[i],previous[1]*feedback+(right ? right[i] : left[i])};
                 for(int pair=0;pair<pairs;++pair)for(int channel=0;channel<2;++channel)
-                {
-                    auto& state=stages[static_cast<size_t>(channel)][static_cast<size_t>(pair)];
-                    const float first=state[0]-values[channel]*coefficient;
-                    const float product=first*coefficient;
-                    state[0]=product+values[channel];
-                    values[channel]=state[1]-product;
-                    state[1]=values[channel]*coefficient+first;
-                }
-                feedbackState={values[0],values[1]};
+                    values[channel]=stages[pair][channel].process(values[channel],coefficient);
+                previous=values;
+#endif
                 left[i]=left[i]*.5f+values[0]*.5f;
                 if(right)right[i]=right[i]*.5f+values[1]*.5f;
             }
+            feedbackState=previous;
         }
         // The sweep's multiplicative steps are calibrated control words. Keep
         // their integer knots before interpolation; audio histories remain Float32.
@@ -114,8 +135,15 @@ namespace synth1x::dsp
             });
         }
         void updateFactor() noexcept {factor=sweepFactor(factor>1.0f);}
-        std::array<std::array<std::array<float,2>,6>,2> stages {};
+#if SYNTH1X_STEREO_SIMD
+        std::array<Stage<StereoFloat>,6> stages {};
+        StereoFloat feedbackState;
+        float leftFeedback() const noexcept {return feedbackState.read()[0];}
+#else
+        std::array<std::array<Stage<float>,2>,6> stages {};
         std::array<float,2> feedbackState {};
+        float leftFeedback() const noexcept {return feedbackState[0];}
+#endif
         SilenceGate silenceGate;
         int sampleRate=44100,pairs=1;
         float depthDial=-1,rateDial=-1,feedbackDial=-1;

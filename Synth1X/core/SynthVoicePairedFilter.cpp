@@ -6,7 +6,7 @@ namespace synth1x
     void SynthVoice::renderOrDeferFilter(audio::AudioBuffer<float>& output,int start,int count,
                                          DeferredFilter& pending,DeferredFilter& next)
     {
-        if(audioFactor!=1 || offline::bypassEnvelopes() || offline::bypassFilter())
+        if((pending.voice && pending.voice->audioFactor!=audioFactor) || offline::bypassEnvelopes() || offline::bypassFilter())
         {
             finishDeferredFilters(output,start,count,pending);
             renderNextBlock(output,start,count);
@@ -15,10 +15,44 @@ namespace synth1x
         renderBlock<FilterRender::DeferredNote>(output,start,count,&pending,&next);
     }
 
+    void SynthVoice::DeferredFilter::mixOversampledFrame(int frame,int start)
+    {
+        const int factor=voice->audioFactor;
+        const int offset=(start+frame-voice->audioChunkStart)*factor;
+        for(int step=0;step<factor;++step)
+        {
+            const float sample=highRate[frame*factor+step];
+            float left,right;
+            voice->amplifier.processSample(sample*amplitude[frame],1.f,balance,left,right);
+            voice->audioLeft[offset+step]+=(0.f+left)*gain;
+            voice->audioRight[offset+step]+=(0.f+right)*gain;
+        }
+    }
+
+    void SynthVoice::DeferredFilter::finish()
+    {
+        voice->finishVoiceSpan({true},false);
+        voice=nullptr;
+    }
+
     void SynthVoice::finishDeferredFilters(audio::AudioBuffer<float>& output,int start,int count,
                                            DeferredFilter& first,DeferredFilter* second)
     {
         if(!first.voice)return;
+        if(first.voice->audioFactor>1)
+        {
+            // A partner can become unavailable after a change in the Unison layout.
+            const int factor=first.voice->audioFactor;
+            for(int i=0;i<count;++i)
+            {
+                auto* frame=first.highRate+i*factor;
+                for(int j=0;j<factor;++j)
+                    frame[j]=first.core->filter.process(frame[j],first.cutoff[i]);
+                first.mixOversampledFrame(i,start);
+            }
+            first.finish();
+            return;
+        }
         if(second)
             first.core->filter.renderPair(second->core->filter,first.samples.data(),second->samples.data(),
                                           count,first.cutoff.data(),second->cutoff.data());
@@ -30,7 +64,7 @@ namespace synth1x
             {
                 float sample=span.samples[i];
                 if constexpr(!filtered)
-                    sample=span.core->filter.processNativeIndex(sample,span.cutoff[i]);
+                    sample=span.core->filter.process(sample,span.cutoff[i]);
                 float left,right;
                 span.voice->amplifier.processSample(sample*span.amplitude[i],1.0f,span.balance,left,right);
                 // Match the scalar voice's accumulation into a zero-initialized sum.
@@ -44,8 +78,7 @@ namespace synth1x
                 else
                     leftOutput[i]+=(left+right)*0.5f;
             }
-            span.voice->finishVoiceSpan({true},false);
-            span.voice=nullptr;
+            span.finish();
         };
         if(second)
         {
@@ -58,7 +91,7 @@ namespace synth1x
 
     void SynthVoice::renderPairedFilterBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples)
     {
-        if(audioFactor!=1)
+        if(audioFactor>1 && (activeCoreCount()<2 || offline::bypassEnvelopes() || offline::bypassFilter()))
         {
             renderNextBlock(outputBuffer,startSample,numSamples);
             return;

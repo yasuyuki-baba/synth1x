@@ -36,9 +36,11 @@ namespace synth1x::dsp
             depthFrames=static_cast<int>(static_cast<float>(delayFrames)*depthRatio(depth));
             period=static_cast<int>(static_cast<float>(rate)/rateHz(speed));
             coefficient=modulationStep(rateHz(speed),static_cast<float>(rate));
-            amplitudeScale=period>=2.0f*depthFrames*pi ? 1.0f : static_cast<float>(period/(2.0f*depthFrames*pi));
+            delayExtent=static_cast<float>(delayFrames);
             depthExtent=static_cast<float>(depthFrames);
-            updateContinuousCoordinates();
+            periodExtent=static_cast<float>(period);
+            updateScale();
+            updatePhaseExtent();
             setFeedbackDial(feedback);
             wet=static_cast<float>(level)*(1.0f/127.0f);
             write=static_cast<int>((read+delayFrames)&mask);
@@ -51,7 +53,7 @@ namespace synth1x::dsp
         void setTimeDial(float dial) noexcept
         {
             timeDial=std::clamp(dial,0.0f,127.0f);
-            delayExtent=interpolateFrames(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
+            delayExtent=interpolateDial(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
             delayFrames=static_cast<int>(delayExtent);
             setDepthDial(depthDial);write=(read+delayFrames)&mask;setFeedbackDial(feedbackDial);
         }
@@ -60,15 +62,17 @@ namespace synth1x::dsp
             depthDial=std::clamp(dial,0.0f,127.0f);
             depthExtent=interpolateDial(depthDial,[&](int value){return static_cast<float>(static_cast<int>(static_cast<float>(delayFrames)*depthRatio(value)));});
             depthFrames=static_cast<int>(depthExtent);
-            updateScale();updateContinuousCoordinates();
+            updateScale();
+            updatePhaseExtent();
         }
         void setRateDial(float dial) noexcept
         {
             rateDial=std::clamp(dial,0.0f,127.0f);
-            periodExtent=interpolateFrames(rateDial,[&](int value){return static_cast<int>(static_cast<float>(sampleRate)/rateHz(value));});
+            periodExtent=interpolateDial(rateDial,[&](int value){return static_cast<int>(static_cast<float>(sampleRate)/rateHz(value));});
             period=static_cast<int>(periodExtent);
             coefficient=interpolateDial(rateDial,[&](int value){return modulationStep(rateHz(value),static_cast<float>(sampleRate));});
-            updateScale();updateContinuousCoordinates();
+            updateScale();
+            updatePhaseExtent();
         }
         void setLevelDial(float dial) noexcept {wet=std::clamp(dial,0.0f,127.0f)*(1.0f/127.0f);}
         void setEnabled(bool value) noexcept
@@ -96,9 +100,6 @@ namespace synth1x::dsp
         // separate delay contribution: ring input = send + dry * chorus level.
         void process(float* dry,const float* send,int frames,int* silent=nullptr) noexcept
         {
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
             const bool upstreamSilent=silent && *silent;
             if(!enabled)
             {
@@ -118,12 +119,7 @@ namespace synth1x::dsp
             else silentFrames=0;
             if(upstreamSilent)std::fill_n(dry,frames*2,1.0e-9f);
             if(silent)*silent=0;
-            for(int i=0;i<frames;++i)
-            {
-                const int at=(write+i)&mask;
-                ring[2*at]=send ? dry[2*i]*wet+send[2*i] : dry[2*i]*wet;
-                ring[2*at+1]=send ? dry[2*i+1]*wet+send[2*i+1] : dry[2*i+1]*wet;
-            }
+            writeInput(dry,send,frames);
             if(fourPoint)renderTaps<true>(dry,frames);
             else renderTaps<false>(dry,frames);
         }
@@ -143,6 +139,58 @@ namespace synth1x::dsp
         float getPhaseSin() const noexcept {return phaseSin;}
         float getPhaseCos() const noexcept {return phaseCos;}
     private:
+        void writeInput(const float* dry,const float* send,int frames) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            // Write contiguous stereo spans on each side of a ring wrap.
+            for(int i=0;i<frames;)
+            {
+                const int at=(write+i)&mask;
+                const int count=std::min(frames-i,capacity-at);
+                auto* dest=ring.get()+2*at;
+                if(send)
+                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet+send[2*i+j];
+                else
+                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet;
+                i+=count;
+            }
+        }
+
+        struct TapOffsets { float base,left,right; };
+
+        TapOffsets advanceModulation() noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const float step=static_cast<float>(coefficient);
+            phaseSin-=step*phaseCos;
+            phaseCos+=phaseSin*step;
+            const float base=-(delayExtent-delayFrames);
+            const float left=base+phaseExtent*phaseSin;
+            return {base,left,type==1 ? left : base+phaseExtent*phaseCos};
+        }
+
+        template<bool useFourPoint>
+        void mixFourVoices(float* dry,TapOffsets offset,float left,float right) const noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const float mirrorLeft=continuousTap<useFourPoint>(2.0f*offset.base-offset.left,0);
+            const float mirrorRight=continuousTap<useFourPoint>(2.0f*offset.base-offset.right,1);
+            const float leftCross=left*.1f+mirrorLeft*.9f;
+            float leftMix=left*.9f+mirrorLeft*.1f;
+            leftMix+=right*.7f;
+            leftMix=mirrorRight*.3f+leftMix;
+            float rightMix=right*.3f+leftCross;
+            rightMix+=mirrorRight*.7f;
+            dry[0]=leftMix+dry[0];
+            dry[1]=rightMix+dry[1];
+        }
+
         template<bool useFourPoint>
         void renderTaps(float* dry,int frames) noexcept
         {
@@ -152,39 +200,22 @@ namespace synth1x::dsp
             if(phaseCos>initialCosine){phaseSin=0;phaseCos=initialCosine;}
             for(int i=0;i<frames;++i)
             {
-                const float clockCoefficient=static_cast<float>(coefficient);
-                phaseSin-=clockCoefficient*phaseCos;
-                phaseCos+=phaseSin*clockCoefficient;
-                const float baseOffset=-(delayExtent-delayFrames);
-                const float leftOffset=baseOffset+phaseExtent*phaseSin;
-                const float rightOffset=type==1 ? leftOffset : baseOffset+phaseExtent*phaseCos;
-                const float left=continuousTap<useFourPoint>(leftOffset,0);
-                const float right=continuousTap<useFourPoint>(rightOffset,1);
-                if(type==4)
+                const auto offset=advanceModulation();
+                const float left=continuousTap<useFourPoint>(offset.left,0);
+                const float right=continuousTap<useFourPoint>(offset.right,1);
+                if(type==4)mixFourVoices<useFourPoint>(dry+2*i,offset,left,right);
+                else
                 {
-                    const float mirrorLeft=continuousTap<useFourPoint>(2.0f*baseOffset-leftOffset,0);
-                    const float mirrorRight=continuousTap<useFourPoint>(2.0f*baseOffset-rightOffset,1);
-                    const float leftCross=left*.1f+mirrorLeft*.9f;
-                    float leftMix=left*.9f+mirrorLeft*.1f;leftMix+=right*.7f;
-                    leftMix=mirrorRight*.3f+leftMix;
-                    float rightMix=right*.3f+leftCross;rightMix+=mirrorRight*.7f;
-                    dry[2*i]=leftMix+dry[2*i];dry[2*i+1]=rightMix+dry[2*i+1];
+                    dry[2*i]+=left;
+                    dry[2*i+1]+=right;
                 }
-                else {dry[2*i]+=left;dry[2*i+1]+=right;}
+                // Feedback always uses the original pair, before the mirror taps.
                 ring[2*write]+=left*feedbackGain;ring[2*write+1]+=right*feedbackGain;
                 write=(write+1)&mask;read=(read+1)&mask;
             }
         }
-        template<class Mapping> static float interpolateFrames(float dial,Mapping mapping) noexcept
+        void updatePhaseExtent() noexcept
         {
-            const int low=static_cast<int>(dial);const float first=mapping(low);
-            if(dial==low || low==127)return first;
-            return first+(static_cast<float>(mapping(low+1))-first)*(dial-low);
-        }
-        void updateContinuousCoordinates() noexcept
-        {
-            delayExtent=interpolateFrames(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
-            periodExtent=interpolateFrames(rateDial,[&](int value){return static_cast<int>(static_cast<float>(sampleRate)/rateHz(value));});
             const int t0=static_cast<int>(timeDial),d0=static_cast<int>(depthDial),r0=static_cast<int>(rateDial);
             const float fractions[]{timeDial-t0,depthDial-d0,rateDial-r0};
             phaseExtent=0;
@@ -205,7 +236,15 @@ namespace synth1x::dsp
         {
             // Keep the fractional offset independent of the integer ring cursor.
             // Adding the cursor first discards low fractional bits in Float32.
+#if defined(__SSE2__) && !defined(__SSE4_1__)
+            // SSE2 lacks a floor instruction. Correct truncation for negative
+            // fractions within the bounded ring. Keep native floor on FMA targets
+            // where changing this expression can affect interpolation rounding.
+            const int truncated=static_cast<int>(offset);
+            const int whole=truncated-(offset<truncated);
+#else
             const float whole=std::floor(offset);
+#endif
             const float fraction=offset-whole;
             const int index=(read+static_cast<int>(whole))&mask,next=(index+1)&mask;
             const float a=ring[2*index+channel],b=ring[2*next+channel];

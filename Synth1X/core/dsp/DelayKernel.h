@@ -150,6 +150,10 @@ namespace synth1x::dsp
                 currentLeft=targetLeft;currentRight=targetRight;distanceLeft=distanceRight=0;
             }
         }
+        float tap(int at,int channel) const noexcept
+        {
+            return kind==2 ? ring[(channel==0 ? 0 : second)+at] : ring[2*at+channel];
+        }
         float continuousTap(double position,int channel) const noexcept
         {
             // Bounded delay coordinates are less than one ring away from write.
@@ -158,48 +162,66 @@ namespace synth1x::dsp
             // Negative positions near zero can round to the ring length.
             const int at=whole&mask,next=(at+1)&mask;
             const float fraction=static_cast<float>(position-whole);
-            const float a=kind==2 ? ring[(channel==0 ? 0 : second)+at] : ring[2*at+channel];
+            const float a=tap(at,channel);
             if(fraction==0)return a;
-            const float b=kind==2 ? ring[(channel==0 ? 0 : second)+next] : ring[2*next+channel];
+            const float b=tap(next,channel);
             return a+(b-a)*fraction;
         }
+        void advanceSlew() noexcept
+        {
+            // The target-relative state keeps shrinking even when an
+            // absolute-frame increment would round back to itself.
+            distanceLeft-=distanceLeft*static_cast<double>(slewCoefficient);
+            distanceRight-=distanceRight*static_cast<double>(slewCoefficient);
+            if(std::abs(distanceLeft)<.1f)distanceLeft=0;
+            if(std::abs(distanceRight)<.1f)distanceRight=0;
+            currentLeft=targetLeft+distanceLeft;currentRight=targetRight+distanceRight;
+            if(distanceLeft==0 && distanceRight==0)slewing=false;
+        }
+
+        std::array<float,2> readTaps(bool integral) const noexcept
+        {
+            if(integral)return {tap((write-left)&mask,0),tap((write-right)&mask,1)};
+            return {continuousTap(write-currentLeft,0),continuousTap(write-currentRight,1)};
+        }
+
+        void writeFeedback(const float* input,const std::array<float,2>& taps) noexcept
+        {
+            if(kind==2)
+            {
+                const float mono=(input[1]+input[0])*.5f;
+                ring[write]=mono+taps[1]*feedbackGain;
+                ring[second+write]=taps[0];
+                return;
+            }
+            const int firstChannel=kind==0 ? 0 : 1;
+            const int secondChannel=1-firstChannel;
+            ring[2*write]=input[firstChannel]+taps[firstChannel]*feedbackGain;
+            ring[2*write+1]=input[secondChannel]+taps[secondChannel]*feedbackGain;
+        }
+
         void processFrames(float* dry,float* send,int frames) noexcept
         {
+            auto lastIn=previousInput,lastOut=previousOutput;
+            // Settled integer targets need only a wrapped ring index.
+            const bool integral=!slewing && currentLeft==left && currentRight==right;
             for(int i=0;i<frames;++i)
             {
-                if(slewing)
-                {
-                    // The target-relative state keeps shrinking even when an
-                    // absolute-frame increment would round back to itself.
-                    distanceLeft-=distanceLeft*static_cast<double>(slewCoefficient);
-                    distanceRight-=distanceRight*static_cast<double>(slewCoefficient);
-                    if(std::abs(distanceLeft)<.1f)distanceLeft=0;
-                    if(std::abs(distanceRight)<.1f)distanceRight=0;
-                    currentLeft=targetLeft+distanceLeft;currentRight=targetRight+distanceRight;
-                    if(distanceLeft==0 && distanceRight==0)slewing=false;
-                }
-                float taps[]{continuousTap(write-currentLeft,0),continuousTap(write-currentRight,1)};
+                if(slewing)advanceSlew();
+                auto taps=readTaps(integral);
                 if(!toneBypassed)for(int channel=0;channel<2;++channel)
                 {
                     const float input=taps[channel];
-                    const float output=input*toneB0+previousInput[channel]*toneB1+previousOutput[channel]*toneFeedback;
-                    previousInput[channel]=input;previousOutput[channel]=output;taps[channel]=output;
+                    const float output=input*toneB0+lastIn[channel]*toneB1+lastOut[channel]*toneFeedback;
+                    lastIn[channel]=input;lastOut[channel]=output;taps[channel]=output;
                 }
                 const int at=2*i;
-                if(kind==2)
-                {
-                    const float input=(dry[at+1]+dry[at])*.5f;
-                    ring[write]=input+taps[1]*feedbackGain;ring[second+write]=taps[0];
-                }
-                else
-                {
-                    ring[2*write]=dry[at+(kind==0 ? 0 : 1)]+taps[kind==0 ? 0 : 1]*feedbackGain;
-                    ring[2*write+1]=dry[at+(kind==0 ? 1 : 0)]+taps[kind==0 ? 1 : 0]*feedbackGain;
-                }
+                writeFeedback(dry+at,taps);
                 dry[at]*=dryGain;dry[at+1]*=dryGain;
                 send[at]=taps[0]*wetGain;send[at+1]=taps[1]*wetGain;
                 write=(write+1)&mask;
             }
+            previousInput=lastIn;previousOutput=lastOut;
         }
         static int wrap32(uint32_t bits) noexcept
         {

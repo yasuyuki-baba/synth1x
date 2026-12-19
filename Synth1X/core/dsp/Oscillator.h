@@ -115,14 +115,13 @@ namespace synth1x::dsp {
             return {cachedTable};
         }
 
-        void advancePhase() noexcept {
-            uint32_t next = phaseAcc32 + phaseIncFixed27;
-            phaseAcc32 = next & kPhaseMask27;
+        // Capture the phase and increment once for a fixed-pitch run.
+        auto phaseRun() const noexcept {
+            return [start=phaseAcc32,step=phaseIncFixed27](uint32_t i) {return start+i*step;};
         }
 
-        void advancePhaseFixedWithOffset(uint32_t offset) noexcept {
-            uint32_t next = (phaseAcc32 + phaseIncFixed27 + offset);
-            phaseAcc32 = next & kPhaseMask27;
+        void advancePhase(uint32_t offset=0) noexcept {
+            setPhaseFixed27(phaseAcc32+phaseIncFixed27+offset);
         }
 
         void updatePhaseIncrement(float freqHz) noexcept {
@@ -135,7 +134,7 @@ namespace synth1x::dsp {
         }
 
         void reset() noexcept { phaseAcc32 = 0; noise.reset(); cachedBank=nullptr; }
-        void resetPhase(float phase01, int waveIndex) noexcept {
+        void resetPhase(float phase01) noexcept {
             const float v = (float)phase01 * (float)kPhaseScale27;
             phaseAcc32 = (uint32_t)std::floor(v) & kPhaseMask27;
         }

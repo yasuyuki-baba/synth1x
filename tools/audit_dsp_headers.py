@@ -10,6 +10,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT_HEADERS = (
+    'OversamplingStages.h', 'AudioOversampler.h',
+    'CompressorKernel.h', 'DecimatorKernel.h', 'RingModulatorKernel.h',
     'HistoryQueue.h', 'WaveTableRead.h', 'Oscillator.h', 'OscillatorSection.h', 'LfoBlock.h',
     'StereoBalance.h', 'FractionalDial.h', 'ModulationSettings.h', 'OscillatorControlRenderer.h',
     'FilterControlRenderer.h', 'AmplitudeBlockRenderer.h', 'OscillatorAudioRenderer.h',
@@ -32,6 +34,11 @@ EDITOR_FORBIDDEN = ('/host/', '/SynthEngine.h', '/SynthVoice.h', '/RenderControl
                     '/iPlug2/', '/IPlug/', '/IGraphics/')
 # Each extracted header must compile first, without another header supplying its includes.
 ISOLATED_HEADERS = {
+    'dsp/OversamplingStages.h': ('/AudioOversampler.h', '/SynthVoice.h', '/RenderControls.h'),
+    'dsp/AudioOversampler.h': ('/SynthVoice.h', '/RenderControls.h'),
+    'dsp/CompressorKernel.h': ('/MultiEffect.h', '/SynthVoice.h', '/RenderControls.h'),
+    'dsp/DecimatorKernel.h': ('/MultiEffect.h', '/SynthVoice.h', '/RenderControls.h'),
+    'dsp/RingModulatorKernel.h': ('/MultiEffect.h', '/SynthVoice.h', '/RenderControls.h'),
     'editor/EditorAppearance.h': EDITOR_FORBIDDEN,
     'editor/EditorPalette.h': EDITOR_FORBIDDEN,
     'editor/EditorTypography.h': EDITOR_FORBIDDEN,

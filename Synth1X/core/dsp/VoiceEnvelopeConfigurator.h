@@ -97,19 +97,24 @@ namespace synth1x::dsp
             const float bounded=FilterEnvelope::boundedAmount(baseIndex+keyboardOffset+unisonOffset,depthFor(settings.amount));
             const float amountDial=settings.amount*64.0f+63.0f;
             const float sustainDial=fractionalDial(settings.sustain);
-            const auto response=[&](bool sustainLevel) {
+            const auto sustainAtDepth=[&](float depth) {
+                return compatibleControlCurve(sustainDial,[&](int value) {
+                    // Keep the original normalized source word at exact knots.
+                    const float unit=value==sustainDial ? settings.sustain : static_cast<float>(value)/127.0f;
+                    return std::trunc(depth*unit);
+                });
+            };
+            const auto levelAtKnot=[&](int cutoff,int dial,bool sustain) {
+                const float amount=depthFor((dial-63.0f)/64.0f);
+                const float depth=std::abs(FilterEnvelope::boundedAmount(cutoff,amount))*1024.0f;
+                return sustain ? sustainAtDepth(depth) : std::trunc(depth);
+            };
+            const auto response=[&](bool sustain) {
                 return compatibleControlCurve(baseIndex,[&](int base) {
                     return compatibleControlCurve(keyboardOffset,[&](int keyboard) {
                         return compatibleControlCurve(unisonOffset,[&](int offset) {
                             return compatibleControlCurve(amountDial,[&](int dial) {
-                                const float depth=std::abs(FilterEnvelope::boundedAmount(base+keyboard+offset,
-                                    depthFor((dial-63.0f)/64.0f)))*1024.0f;
-                                if(!sustainLevel)return std::trunc(static_cast<float>(depth));
-                                return compatibleControlCurve(sustainDial,[&](int value) {
-                                    // Keep the original normalized source word at exact knots.
-                                    const float unit=value==sustainDial ? static_cast<float>(settings.sustain) : static_cast<float>(value)/127.0f;
-                                    return std::trunc(depth*unit);
-                                });
+                                return levelAtKnot(base+keyboard+offset,dial,sustain);
                             });
                         });
                     });

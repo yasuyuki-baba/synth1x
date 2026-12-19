@@ -183,14 +183,15 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         std::array<float,73> samples;
         ASSERT_TRUE(block.supportsFixedSpan(&bank));
         for(float width:{-1.f,10.f,333.75f,2037.f})for(int octave:{-1,0})
-        for(float level:{0.f,.375f,0.f})
+        for(int count:{1,7,32,73})for(float level:{0.f,.375f,0.f})
         {
             input.pulseWidthBins=width;
             input.subGain=level;
             input.subShape=second;
             input.subOctave=octave;
-            block.renderFixedSpan(samples.data(),samples.size(),input);
-            for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
+            block.renderFixedSpan(samples.data(),count,input);
+            for(int i=0;i<count;++i)
+                EXPECT_EQ(std::bit_cast<uint32_t>(samples[i]),std::bit_cast<uint32_t>(scalar.processSample(input)));
             EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
             EXPECT_EQ(block.stackPhases,scalar.stackPhases);
             EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);
@@ -254,20 +255,21 @@ TEST(OscillatorRead, MutedTonalOscillatorKeepsSignedZeroAndPhaseThroughUnmute)
     first.data.assign(2048,-1.f);
     first.data[0]=-0.f;
     bank.setShapeTables(0,std::move(first));
-    for(float stack:{0.f,37.5f})for(uint32_t slave:{0u,0x06000000u})
+    for(bool secondOnly:{false,true})for(float stack:{0.f,37.5f})for(uint32_t slave:{0u,0x06000000u})
+    for(int octave:{-1,0})for(float sub:{0.f,.75f})
     {
         OscillatorSection run,scalar;
         for(auto* osc:{&run,&scalar})
         {
             osc->prepare({48000,64,2});
-            osc->params={0,1};
+            osc->params={secondOnly ? 1 : 0,secondOnly ? 0 : 1};
             osc->stackDial=stack;
-            osc->osc2.setPhaseFixed27(slave);
+            (secondOnly ? osc->osc1 : osc->osc2).setPhaseFixed27(slave);
         }
         OscillatorSection::Input input{.firstFrequency=441,.secondFrequency=997,
-            .bank=&bank,.pulseWidthBins=333.75f};
+            .subGain=sub,.subShape=2,.subOctave=octave,.bank=&bank,.pulseWidthBins=333.75f};
         std::array<float,73> samples;
-        for(float mix:{0.f,.5f,-0.f,1.f})
+        for(float mix:{secondOnly ? 1.f : 0.f,.5f,-0.f,1.f,.5f})
         {
             input.mix=mix;
             run.renderFixedSpan(samples.data(),samples.size(),input);
@@ -276,6 +278,44 @@ TEST(OscillatorRead, MutedTonalOscillatorKeepsSignedZeroAndPhaseThroughUnmute)
             EXPECT_EQ(run.readPhaseWords(),scalar.readPhaseWords());
             EXPECT_EQ(run.stackPhases,scalar.stackPhases);
             EXPECT_EQ(run.subSharedPhase,scalar.subSharedPhase);
+        }
+    }
+}
+
+TEST(OscillatorRead, MutedStackPreservesZeroSignAndPhaseAcrossOversampledFrames)
+{
+    using synth1x::dsp::OscillatorSection;
+    auto bank=generatedBank();
+    synth1x::ShapeTables slave;
+    slave.infos.push_back({0,2048,100000});
+    slave.data.assign(2048,-.5f);
+    slave.data[0]=-0.f;
+    bank.setShapeTables(0,std::move(slave));
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection muted,reference;
+        for(auto* osc:{&muted,&reference})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,0};
+            osc->stackDial=64.f;
+            osc->osc1.resetPhase(.75f);
+            osc->stackPhases.fill(3u<<25);
+        }
+        std::array<float,16> actual{},expected{};
+        OscillatorSection::Input input{.firstFrequency=440,.secondFrequency=375,.bank=&bank};
+        for(int frame=0;frame<65;++frame)
+        {
+            input.mix=frame<64 ? 1.f : .5f;
+            muted.processFrame(actual.data(),factor,input);
+            input.mix=.5f;
+            reference.processFrame(expected.data(),factor,input);
+            if(frame==0)EXPECT_EQ(std::bit_cast<uint32_t>(actual[0]),0x80000000u);
+            if(frame<64)EXPECT_EQ(actual[1],-.5f);
+            else EXPECT_EQ(actual,expected);
+            EXPECT_EQ(muted.readPhaseWords(),reference.readPhaseWords());
+            EXPECT_EQ(muted.stackPhases,reference.stackPhases);
+            EXPECT_EQ(muted.subSharedPhase,reference.subSharedPhase);
         }
     }
 }
@@ -809,6 +849,30 @@ TEST(OscillatorRead, FineTonalSyncResetsAtTheMasterCrossingAndCarriesTheSlavePha
                 EXPECT_NEAR(samples[i],std::sin(2*std::acos(-1.)*phase),2e-6);
             }
         }
+    }
+}
+
+TEST(OscillatorRead, NegativeFmOffsetsTruncateTowardZero)
+{
+    auto bank=generatedBank();
+    synth1x::ShapeTables ramp;
+    ramp.infos.push_back({0,2048,100000});
+    ramp.data.resize(2048);
+    ramp.data[1]=1.f;
+    bank.setShapeTables(3,std::move(ramp));
+    for(int factor:{2,4,8,16})
+    {
+        synth1x::dsp::OscillatorSection oscillator;
+        oscillator.prepare({48000,64,2});
+        oscillator.params={3,0};
+        oscillator.osc1.setPhaseFixed27(32);
+        oscillator.osc2.setPhaseFixed27(0);
+        // 375 Hz advances 2^20 phase units. The saw starts at -1, giving a net advance of -17.
+        std::array<float,16> samples{};
+        oscillator.processFrame(samples.data(),factor,{.firstFrequency=375,.secondFrequency=440,
+            .fmDepth=1048593,.bank=&bank});
+        for(int i=0;i<factor;++i)
+            EXPECT_EQ(samples[i],(32-17*i/factor)/65536.f);
     }
 }
 

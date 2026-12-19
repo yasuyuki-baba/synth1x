@@ -20,48 +20,14 @@ namespace synth1x::dsp
         {
             if (!std::isfinite(bpm) || bpm <= 0) bpm = 120;
             if (initialized && bpm == tempo && d == lastDelay && c == lastChorus) return;
-            lastDelay = d;
-            lastChorus = c;
-            std::array<float,12> next={fractionalDial(d.time),fractionalDial(d.feedback),fractionalDial(d.level),static_cast<float>(std::clamp(d.type,0,2)),fractionalDial(d.spread),fractionalDial(d.tone),
-                static_cast<float>(c.type==1 || c.type==4 ? c.type : 2),fractionalDial(c.time),fractionalDial(c.depth),fractionalDial(c.rate),fractionalDial(c.feedback),fractionalDial(c.level)};
-            auto seconds=[&]{return interpolateDial(next[0],[&](int value){return EffectControls::delaySeconds(value,bpm);});};
-            auto spread=[&]{return interpolateDial(next[4],[](int value){return EffectControls::spreadSeconds(value);});};
-            auto integer=[](float value){return static_cast<int>(std::round(value));};
-            if(!initialized)
-            {
-                delay->configure(sampleRate,integer(next[3]),seconds(),spread(),integer(next[1]),integer(next[2]),integer(next[5]));
-                if(next[1]!=integer(next[1]))delay->setFeedbackDial(next[1]);
-                if(next[2]!=integer(next[2]))delay->setMixDial(next[2]);
-                if(next[5]!=integer(next[5]))delay->setToneDial(next[5]);
-                {const auto frames=delayFrames(next[0],next[4],bpm);delay->setFrameTargets(frames[0],frames[1]);}
-                delay->reset();
-                chorus.configure(sampleRate,integer(next[6]),integer(next[7]),integer(next[8]),integer(next[9]),integer(next[10]),integer(next[11]));
-                if(next[7]!=integer(next[7]))chorus.setTimeDial(next[7]);
-                if(next[8]!=integer(next[8]))chorus.setDepthDial(next[8]);
-                if(next[9]!=integer(next[9]))chorus.setRateDial(next[9]);
-                if(next[10]!=integer(next[10]))chorus.setFeedbackDial(next[10]);
-                if(next[11]!=integer(next[11]))chorus.setLevelDial(next[11]);
-                chorus.reset();
-            }
-            else
-            {
-                if(next[0]!=previous[0] || bpm!=tempo)delay->setTimeSeconds(seconds());
-                if(next[1]!=previous[1])delay->setFeedbackDial(next[1]);
-                if(next[2]!=previous[2])delay->setMixDial(next[2]);
-                if(next[3]!=previous[3])delay->setType(next[3]);
-                if(next[4]!=previous[4])delay->setSpreadSeconds(spread());
-                if(next[5]!=previous[5])delay->setToneDial(next[5]);
-                if(next[6]!=previous[6])chorus.setVoices(next[6]);
-                if(next[7]!=previous[7])chorus.setTimeDial(next[7]);
-                if(next[8]!=previous[8])chorus.setDepthDial(next[8]);
-                if(next[9]!=previous[9])chorus.setRateDial(next[9]);
-                if(next[10]!=previous[10])chorus.setFeedbackDial(next[10]);
-                if(next[11]!=previous[11])chorus.setLevelDial(next[11]);
-            }
-            if(initialized && (next[0]!=previous[0] || next[4]!=previous[4] || bpm!=tempo))
-            {const auto frames=delayFrames(next[0],next[4],bpm);delay->setFrameTargets(frames[0],frames[1]);}
-            delay->setEnabled(d.enable);chorus.setEnabled(c.enabled);
-            previous=next;tempo=bpm;initialized=true;
+            if(!initialized || bpm!=tempo || d!=lastDelay)updateDelay(d,bpm);
+            if(!initialized || c!=lastChorus)updateChorus(c);
+            delay->setEnabled(d.enable);
+            chorus.setEnabled(c.enabled);
+            lastDelay=d;
+            lastChorus=c;
+            tempo=bpm;
+            initialized=true;
         }
         void process(float* left,float* right,int frames) noexcept
         {
@@ -85,6 +51,73 @@ namespace synth1x::dsp
             std::memcpy(&words[7],&sine,4);std::memcpy(&words[8],&cosine,4);return words;
         }
     private:
+        struct DelayDials
+        {
+            float time,feedback,level,spread,tone;
+            int type;
+        };
+        struct ChorusDials
+        {
+            float time,depth,rate,feedback,level;
+            int voices;
+        };
+
+        static int rounded(float value) noexcept {return static_cast<int>(std::round(value));}
+
+        // Initial configuration applies integer dials. Only send the fractional corrections.
+        bool needsUpdate(float dial,float previous) const noexcept
+        {
+            return initialized ? dial!=previous : dial!=rounded(dial);
+        }
+
+        void updateDelay(const DelaySettings& d,float bpm) noexcept
+        {
+            const DelayDials next{
+                .time=fractionalDial(d.time),.feedback=fractionalDial(d.feedback),.level=fractionalDial(d.level),
+                .spread=fractionalDial(d.spread),.tone=fractionalDial(d.tone),.type=std::clamp(d.type,0,2)
+            };
+            const bool timeChanged=next.time!=delayDials.time || bpm!=tempo;
+            const bool spreadChanged=next.spread!=delayDials.spread;
+            auto seconds=[&]{return interpolateDial(next.time,[&](int value){return EffectControls::delaySeconds(value,bpm);});};
+            auto spread=[&]{return interpolateDial(next.spread,[](int value){return EffectControls::spreadSeconds(value);});};
+
+            if(!initialized)
+                delay->configure(sampleRate,next.type,seconds(),spread(),rounded(next.feedback),rounded(next.level),rounded(next.tone));
+            else if(timeChanged)delay->setTimeSeconds(seconds());
+            if(needsUpdate(next.feedback,delayDials.feedback))delay->setFeedbackDial(next.feedback);
+            if(needsUpdate(next.level,delayDials.level))delay->setMixDial(next.level);
+            if(initialized && next.type!=delayDials.type)delay->setType(next.type);
+            if(initialized && spreadChanged)delay->setSpreadSeconds(spread());
+            if(needsUpdate(next.tone,delayDials.tone))delay->setToneDial(next.tone);
+            if(!initialized || timeChanged || spreadChanged)
+            {
+                const auto frames=delayFrames(next.time,next.spread,bpm);
+                delay->setFrameTargets(frames[0],frames[1]);
+            }
+            if(!initialized)delay->reset();
+            delayDials=next;
+        }
+
+        void updateChorus(const ChorusSettings& c) noexcept
+        {
+            const ChorusDials next{
+                .time=fractionalDial(c.time),.depth=fractionalDial(c.depth),.rate=fractionalDial(c.rate),
+                .feedback=fractionalDial(c.feedback),.level=fractionalDial(c.level),
+                .voices=c.type==1 || c.type==4 ? c.type : 2
+            };
+            if(!initialized)
+                chorus.configure(sampleRate,next.voices,rounded(next.time),rounded(next.depth),
+                                 rounded(next.rate),rounded(next.feedback),rounded(next.level));
+            else if(next.voices!=chorusDials.voices)chorus.setVoices(next.voices);
+            if(needsUpdate(next.time,chorusDials.time))chorus.setTimeDial(next.time);
+            if(needsUpdate(next.depth,chorusDials.depth))chorus.setDepthDial(next.depth);
+            if(needsUpdate(next.rate,chorusDials.rate))chorus.setRateDial(next.rate);
+            if(needsUpdate(next.feedback,chorusDials.feedback))chorus.setFeedbackDial(next.feedback);
+            if(needsUpdate(next.level,chorusDials.level))chorus.setLevelDial(next.level);
+            if(!initialized)chorus.reset();
+            chorusDials=next;
+        }
+
         void processInternal(float* left,float* right,int frames,bool* silent) noexcept
         {
             const bool inputSilent=silent && *silent;bool allSilent=true;
@@ -137,7 +170,8 @@ namespace synth1x::dsp
         std::array<float,512> dry {},send {};
         DelaySettings lastDelay;
         ChorusSettings lastChorus;
-        std::array<float,12> previous {};
+        DelayDials delayDials {};
+        ChorusDials chorusDials {};
         int sampleRate{44100};float tempo{120};bool initialized{};
     };
 }

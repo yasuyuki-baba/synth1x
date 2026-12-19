@@ -1,5 +1,7 @@
 #pragma once
+#include "StereoFloat.h"
 #include <array>
+#include <type_traits>
 
 namespace synth1x::dsp
 {
@@ -7,20 +9,15 @@ namespace synth1x::dsp
     // positive waveshapers with retained one-pole and DC-blocking state.
     class BiasedOverdriveKernel
     {
+        template<class Sample>
         struct Stage
         {
-            float bias=0,high=0,previous=0,low=0,shaped=0;
+            Sample bias{},high{},low{},shaped{};
         };
     public:
         static float shape(float value) noexcept
         {
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
-            if(value<0)return 0;
-            float denominator=value+0.4f;
-            denominator*=value;denominator*=value;denominator*=2.0f;denominator+=1.0f;
-            return -1.0f/denominator+1.0f;
+            return value<0 ? 0.f : shapePositive(value);
         }
         void prepare(int rate,bool preserve) noexcept
         {
@@ -35,23 +32,66 @@ namespace synth1x::dsp
         }
         float process(float value,int channel) noexcept
         {
+            return step(value,stages[channel]);
+        }
+#if SYNTH1X_STEREO_SIMD
+        using StereoState=std::array<Stage<StereoFloat>,3>;
+        StereoState stereoState() const noexcept
+        {
+            StereoState state;
+            for(std::size_t i=0;i<state.size();++i)
+            {
+                const auto& a=stages[0][i];
+                const auto& b=stages[1][i];
+                state[i]={{a.bias,b.bias},{a.high,b.high},{a.low,b.low},{a.shaped,b.shaped}};
+            }
+            return state;
+        }
+        void saveStereoState(const StereoState& state) noexcept
+        {
+            for(std::size_t i=0;i<state.size();++i)
+            {
+                const auto& s=state[i];
+                const auto bias=s.bias.read(),high=s.high.read(),low=s.low.read(),shaped=s.shaped.read();
+                for(int ch=0;ch<2;++ch)stages[ch][i]={bias[ch],high[ch],low[ch],shaped[ch]};
+            }
+        }
+        StereoFloat process(StereoFloat value,StereoState& state) const noexcept
+        {
+            return step(value,state);
+        }
+#endif
+    private:
+        template<class Sample>
+        static Sample shapePositive(Sample value) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const auto denominator=(value+.4f)*value*value*2.f+1.f;
+            return -1.f/denominator+1.f;
+        }
+        template<class Sample>
+        Sample step(Sample value,std::array<Stage<Sample>,3>& state) const noexcept
+        {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
             for(int stage=0;stage<3;++stage)
             {
-                auto& s=stages[channel][stage];
-                float desired=1.0f-s.shaped;
-                if(stage==0)desired*=5.0f;
+                auto& s=state[stage];
+                auto desired=1.f-s.shaped;
+                if(stage==0)desired=desired*5.f;
                 s.bias=(desired-s.bias)*biasCoefficient[stage]+s.bias;
-                s.shaped=shape(value+s.bias);
-                value=((s.shaped-s.previous)+s.high)*highCoefficient;
-                s.previous=s.shaped;s.high=value;
+                const auto previous=s.shaped;
+                if constexpr(std::is_same_v<Sample,float>)s.shaped=shape(value+s.bias);
+                else s.shaped=shapePositive((value+s.bias).nonnegative());
+                value=((s.shaped-previous)+s.high)*highCoefficient;
+                s.high=value;
                 if(stage<2){s.low=(value-s.low)*lowCoefficient+s.low;value=s.low;}
             }
             return value;
         }
-    private:
         void configure(int rate) noexcept
         {
             const double r=rate;
@@ -62,7 +102,7 @@ namespace synth1x::dsp
             constexpr double numerator=41035.483241189875;
             lowCoefficient=static_cast<float>(numerator/(2*r<=numerator ? 22050.0 : r));
         }
-        std::array<std::array<Stage,3>,2> stages{};
+        std::array<std::array<Stage<float>,3>,2> stages{};
         std::array<float,3> biasCoefficient{};
         float highCoefficient=0,lowCoefficient=0;
     };

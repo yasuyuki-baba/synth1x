@@ -111,6 +111,9 @@ namespace synth1x
             dsp::StereoBalance balance;
             float gain{};
             std::array<float,256> samples,cutoff,amplitude;
+            float* highRate{};
+            void mixOversampledFrame(int frame,int start);
+            void finish();
         };
         void renderOrDeferFilter(audio::AudioBuffer<float>& output,int start,int count,
                                  DeferredFilter& pending,DeferredFilter& next);
@@ -120,6 +123,7 @@ namespace synth1x
 
         friend class VoiceCorePool;
         static int mapWave(float norm) noexcept;
+        struct RenderSpan;
         enum class FilterRender { Immediate, PairedCores, DeferredNote };
         template<FilterRender filterRender>
         void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples

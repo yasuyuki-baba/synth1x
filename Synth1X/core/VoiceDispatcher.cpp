@@ -335,7 +335,17 @@ namespace synth1x
                 voice->setRenderWorkspaceOrigin(nativeWorkspaceOrigin);
                 voice->beginOutputObservation();
 #if SYNTH1X_DIODE_PAIR
-                if(crossNote)
+                // Skip idle slots once. Only stage oversampled audio if a partner follows.
+                bool defer=crossNote;
+                if(defer && voice->audioFactor>1 && !pending->voice)
+                {
+                    while(allVoicesAreSynth && i+1<getNumVoices()
+                        && static_cast<SynthVoice*>(getVoice(i+1))->getLifecyclePhase()==dsp::VoiceLifecycle::Phase::Idle)
+                        ++i;
+                    defer=allVoicesAreSynth && i+1<getNumVoices();
+                    next->highRate=pendingOscillator.data();
+                }
+                if(defer)
                 {
                     // Complete each pair in this receiver span and keep its original mix order.
                     voice->renderOrDeferFilter(output,start,count,*pending,*next);
@@ -376,6 +386,172 @@ namespace synth1x
             });
     }
 
+    // Note admission is local to one MIDI timestamp. The render cursor owns the
+    // boundaries and flushes this batch before advancing the audio clock.
+    struct VoiceDispatcher::NoteBatch
+    {
+        VoiceDispatcher& owner;
+        const bool batchMonoOns;
+        int pendingCount=0;
+        std::optional<audio::MidiMessage> pendingMonoOff;
+        int pendingMonoOffPosition=0;
+
+        explicit NoteBatch(VoiceDispatcher& dispatcher)
+            : owner(dispatcher),
+              batchMonoOns(owner.nativeOmniInput && owner.params && owner.params->playMode!=0 &&
+                           !owner.params->arpeggiator.enabled)
+        {}
+
+        void flush()
+        {
+            flushNoteOns();
+            flushMonoOff();
+        }
+
+        void dispatch(const audio::MidiMessage& message,int position)
+        {
+            const audio::ScopedValueSetter<bool> generated(owner.dispatchingArpeggiator,true);
+            if(owner.params!=nullptr && owner.params->playMode==0)
+            {
+                const int channel=message.getChannel(),note=message.getNoteNumber();
+                if(message.isNoteOn())
+                {
+                    owner.rememberKeyDown(channel,note,message.getFloatVelocity());
+                    queueNoteOn(message);
+                    return;
+                }
+                if(message.isNoteOff() && !owner.sustainDown[static_cast<size_t>(channel-1)])removePendingKey(channel,note);
+                if(message.isAllNotesOff() || message.isAllSoundOff())removePendingKey(channel,-1);
+            }
+            if(batchMonoOns && owner.params->playMode==1 && !message.isNoteOff())flushMonoOff();
+            if(batchMonoOns && !pendingMonoOff)
+            {
+                const int channel=message.getChannel();
+                if(message.isNoteOn())
+                {
+                    queueNoteOn(message);
+                    return;
+                }
+                if(message.isNoteOff() && !owner.sustainDown[static_cast<size_t>(channel-1)]
+                    && removePendingKey(channel,message.getNoteNumber()))
+                {
+                    owner.handleMidiEvent(message);
+                    return;
+                }
+                if(message.isAllNotesOff() || message.isAllSoundOff())removePendingKey(channel,-1);
+                flushNoteOns();
+            }
+            if(pendingMonoOff && resolveMonoOff(message,position))return;
+
+            // Random ARP emits Off before On even at full gate. Preserve the
+            // overlap for Mono Auto Glide when the next note shares this frame.
+            const bool monoArpAutoGlide=owner.params!=nullptr && owner.params->playMode==1
+                && owner.params->portamentoAuto && owner.params->sourcePortamentoDial>0.0f
+                && owner.params->arpeggiator.enabled && owner.params->arpeggiator.type==4
+                && owner.params->arpeggiator.gate==127;
+            if(message.isNoteOff() && owner.params!=nullptr && (owner.params->playMode==2 || monoArpAutoGlide
+                || (batchMonoOns && !owner.sustainDown[static_cast<size_t>(message.getChannel()-1)])))
+            {
+                pendingMonoOff=message;pendingMonoOffPosition=position;return;
+            }
+            owner.handleMidiEvent (message);
+        }
+
+    private:
+        bool removePendingKey(int channel,int note)
+        {
+            const int previousCount=pendingCount;
+            for(int i=0;i<pendingCount;)
+            {
+                if(owner.pendingNoteOns[i].getChannel()==channel && (note<0 || owner.pendingNoteOns[i].getNoteNumber()==note))
+                {
+                    for(int j=i+1;j<pendingCount;++j)owner.pendingNoteOns[j-1]=owner.pendingNoteOns[j];
+                    --pendingCount;
+                }
+                else ++i;
+            }
+            return pendingCount!=previousCount;
+        }
+
+        void queueNoteOn(const audio::MidiMessage& message)
+        {
+            removePendingKey(message.getChannel(),message.getNoteNumber());
+            owner.pendingNoteOns[pendingCount++]=message;
+        }
+
+        void flushNoteOns()
+        {
+            if(pendingCount==0)return;
+            const audio::ScopedValueSetter<bool> generated(owner.dispatchingArpeggiator,true);
+            if(batchMonoOns)
+            {
+                // The native keyboard remembers every key, then assigns only
+                // the latest one. Pending keys cannot become glide origins.
+                const auto& latest=owner.pendingNoteOns[pendingCount-1];
+                const int channel=latest.getChannel();
+                const bool overlapping=owner.hasHeldKey(channel);
+                for(int i=0;i<pendingCount;++i)
+                {
+                    const auto& message=owner.pendingNoteOns[i];
+                    owner.rememberKeyDown(channel,message.getNoteNumber(),message.getFloatVelocity());
+                }
+                owner.startMonoNote(channel,latest.getNoteNumber(),latest.getFloatVelocity(),overlapping);
+                pendingCount=0;
+                return;
+            }
+            const int physical=owner.params!=nullptr ? std::clamp(owner.params->polyphony,1,32) : 32;
+            // The keyboard limit counts pending keys. Each admitted key then
+            // claims its Unison cores, which can reuse slots earlier keys claimed.
+            const int count=std::min(pendingCount,physical);
+            for(int i=0;i<count;++i)
+            {
+                const auto& message=owner.pendingNoteOns[pendingCount-1-i];
+                const int channel=message.getChannel(),note=message.getNoteNumber();
+                owner.VoiceBank::noteOn(channel,note,message.getFloatVelocity());
+                if(!owner.physicalKeys[static_cast<size_t>(channel-1)][note])
+                    owner.VoiceBank::noteOff(channel,note,0,true);
+            }
+            pendingCount=0;
+        }
+
+        void flushMonoOff()
+        {
+            if(!pendingMonoOff)return;
+            const audio::ScopedValueSetter<bool> generated(owner.dispatchingArpeggiator,true);
+            owner.handleMidiEvent(*pendingMonoOff);pendingMonoOff.reset();
+        }
+
+        // Return true if resolving a deferred release consumed this event too.
+        bool resolveMonoOff(const audio::MidiMessage& message,int position)
+        {
+            if(batchMonoOns && message.isNoteOff()
+                && message.getChannel()==pendingMonoOff->getChannel()
+                && !owner.sustainDown[static_cast<size_t>(message.getChannel()-1)])
+            {
+                const auto* voice=owner.soundingMonoVoice(message.getChannel());
+                if(voice!=nullptr && voice->getCurrentlyPlayingNote()==pendingMonoOff->getNoteNumber())
+                {
+                    // Remove the other released keys before deciding whether
+                    // to resume a held key or release the sounding voice.
+                    if(message.getNoteNumber()!=pendingMonoOff->getNoteNumber())owner.handleMidiEvent(message);
+                    return true;
+                }
+            }
+            if(message.isNoteOn() && position==pendingMonoOffPosition
+                && message.getChannel()==pendingMonoOff->getChannel())
+            {
+                // Keep the held-note overlap through assignment so
+                // legato retains the envelope and Mono Auto Glide can
+                // see the preceding full-gate ARP note.
+                owner.handleMidiEvent(message);
+                if(message.getNoteNumber()!=pendingMonoOff->getNoteNumber())owner.handleMidiEvent(*pendingMonoOff);
+                pendingMonoOff.reset();return true;
+            }
+            if(message.isNoteOnOrOff() || message.isAllNotesOff() || message.isAllSoundOff())flushMonoOff();
+            return false;
+        }
+    };
+
     void VoiceDispatcher::renderRegion (::synth1x::audio::AudioBuffer<float>& output,
                                                const ::synth1x::audio::MidiBuffer& midi,
                                                int startSample, int numSamples,
@@ -395,71 +571,13 @@ namespace synth1x
         int cursor = startSample;
         nativeWorkspaceOrigin=startSample;
         auto inputBoundary=midi.findNextSamplePosition(startSample);
-        const bool batchMonoOns=nativeOmniInput && params!=nullptr && params->playMode!=0
-            && !params->arpeggiator.enabled;
-        int pendingCount=0;
-        const auto removePendingKey=[&](int channel,int note) {
-            const int previousCount=pendingCount;
-            for(int i=0;i<pendingCount;)
-            {
-                if(pendingNoteOns[i].getChannel()==channel && (note<0 || pendingNoteOns[i].getNoteNumber()==note))
-                {
-                    for(int j=i+1;j<pendingCount;++j)pendingNoteOns[j-1]=pendingNoteOns[j];
-                    --pendingCount;
-                }
-                else ++i;
-            }
-            return pendingCount!=previousCount;
-        };
-        const auto queueNoteOn=[&](const audio::MidiMessage& message) {
-            removePendingKey(message.getChannel(),message.getNoteNumber());
-            pendingNoteOns[pendingCount++]=message;
-        };
-        const auto flushNoteOns=[&] {
-            if(pendingCount==0)return;
-            const ::synth1x::audio::ScopedValueSetter<bool> generated(dispatchingArpeggiator,true);
-            if(batchMonoOns)
-            {
-                // The native keyboard remembers every key, then assigns only
-                // the latest one. Pending keys cannot become glide origins.
-                const auto& latest=pendingNoteOns[pendingCount-1];
-                const int channel=latest.getChannel();
-                const bool overlapping=hasHeldKey(channel);
-                for(int i=0;i<pendingCount;++i)
-                {
-                    const auto& message=pendingNoteOns[i];
-                    rememberKeyDown(channel,message.getNoteNumber(),message.getFloatVelocity());
-                }
-                startMonoNote(channel,latest.getNoteNumber(),latest.getFloatVelocity(),overlapping);
-                pendingCount=0;
-                return;
-            }
-            const int physical=params!=nullptr ? std::clamp(params->polyphony,1,32) : 32;
-            // The keyboard limit counts pending keys. Each admitted key then
-            // claims its Unison cores, which can reuse slots earlier keys claimed.
-            const int count=std::min(pendingCount,physical);
-            for(int i=0;i<count;++i)
-            {
-                const auto& message=pendingNoteOns[pendingCount-1-i];
-                const int channel=message.getChannel(),note=message.getNoteNumber();
-                ::synth1x::audio::VoiceBank::noteOn(channel,note,message.getFloatVelocity());
-                if(!physicalKeys[static_cast<size_t>(channel-1)][note])
-                    ::synth1x::audio::VoiceBank::noteOff(channel,note,0,true);
-            }
-            pendingCount=0;
-        };
-        std::optional<::synth1x::audio::MidiMessage> pendingMonoOff;
-        int pendingMonoOffPosition=0;
-        const auto flushMonoOff=[&] {
-            if(!pendingMonoOff)return;
-            const ::synth1x::audio::ScopedValueSetter<bool> generated(dispatchingArpeggiator,true);
-            handleMidiEvent(*pendingMonoOff);pendingMonoOff.reset();
-        };
+        NoteBatch notes(*this);
         // Silent arp boundaries use the same render partition as MIDI events.
         const auto renderUntil=[&](int position) {
             if(position>cursor)
             {
-                flushNoteOns();flushMonoOff();renderVoicesWithLfos(output,cursor,position-cursor);
+                notes.flush();
+                renderVoicesWithLfos(output,cursor,position-cursor);
             }
             cursor=position;
             // The native VST bridge reuses its aligned workspace for each
@@ -474,76 +592,7 @@ namespace synth1x
                              [&](const ::synth1x::audio::MidiMessage& message, int position)
         {
             renderUntil(position);
-            const ::synth1x::audio::ScopedValueSetter<bool> generated(dispatchingArpeggiator,true);
-            if(params!=nullptr && params->playMode==0)
-            {
-                const int channel=message.getChannel(),note=message.getNoteNumber();
-                if(message.isNoteOn())
-                {
-                    rememberKeyDown(channel,note,message.getFloatVelocity());
-                    queueNoteOn(message);
-                    return;
-                }
-                if(message.isNoteOff() && !sustainDown[static_cast<size_t>(channel-1)])removePendingKey(channel,note);
-                if(message.isAllNotesOff() || message.isAllSoundOff())removePendingKey(channel,-1);
-            }
-            if(batchMonoOns && params->playMode==1 && !message.isNoteOff())flushMonoOff();
-            if(batchMonoOns && !pendingMonoOff)
-            {
-                const int channel=message.getChannel();
-                if(message.isNoteOn())
-                {
-                    queueNoteOn(message);
-                    return;
-                }
-                if(message.isNoteOff() && !sustainDown[static_cast<size_t>(channel-1)]
-                    && removePendingKey(channel,message.getNoteNumber()))
-                {
-                    handleMidiEvent(message);
-                    return;
-                }
-                if(message.isAllNotesOff() || message.isAllSoundOff())removePendingKey(channel,-1);
-                flushNoteOns();
-            }
-            if(pendingMonoOff)
-            {
-                if(batchMonoOns && message.isNoteOff()
-                    && message.getChannel()==pendingMonoOff->getChannel()
-                    && !sustainDown[static_cast<size_t>(message.getChannel()-1)])
-                {
-                    const auto* voice=soundingMonoVoice(message.getChannel());
-                    if(voice!=nullptr && voice->getCurrentlyPlayingNote()==pendingMonoOff->getNoteNumber())
-                    {
-                        // Remove the other released keys before deciding whether
-                        // to resume a held key or release the sounding voice.
-                        if(message.getNoteNumber()!=pendingMonoOff->getNoteNumber())handleMidiEvent(message);
-                        return;
-                    }
-                }
-                if(message.isNoteOn() && position==pendingMonoOffPosition
-                    && message.getChannel()==pendingMonoOff->getChannel())
-                {
-                    // Keep the held-note overlap through assignment so
-                    // legato retains the envelope and Mono Auto Glide can
-                    // see the preceding full-gate ARP note.
-                    handleMidiEvent(message);
-                    if(message.getNoteNumber()!=pendingMonoOff->getNoteNumber())handleMidiEvent(*pendingMonoOff);
-                    pendingMonoOff.reset();return;
-                }
-                if(message.isNoteOnOrOff() || message.isAllNotesOff() || message.isAllSoundOff())flushMonoOff();
-            }
-            // Random ARP emits Off before On even at full gate. Preserve the
-            // overlap for Mono Auto Glide when the next note shares this frame.
-            const bool monoArpAutoGlide=params!=nullptr && params->playMode==1
-                && params->portamentoAuto && params->sourcePortamentoDial>0.0f
-                && params->arpeggiator.enabled && params->arpeggiator.type==4
-                && params->arpeggiator.gate==127;
-            if(message.isNoteOff() && params!=nullptr && (params->playMode==2 || monoArpAutoGlide
-                || (batchMonoOns && !sustainDown[static_cast<size_t>(message.getChannel()-1)])))
-            {
-                pendingMonoOff=message;pendingMonoOffPosition=position;return;
-            }
-            handleMidiEvent (message);
+            notes.dispatch(message,position);
         },renderUntil,[&](const ::synth1x::audio::MidiMessage& message,int position) {
             if(message.isController() || message.isPitchWheel())renderUntil(position);
             if(message.isNoteOnOrOff() || message.isAllNotesOff() || message.isAllSoundOff()
@@ -554,7 +603,7 @@ namespace synth1x
                 renderUntil(position);trackLfoKey(message);
             }
         },nativeOmniInput);
-        flushNoteOns();flushMonoOff();
+        notes.flush();
         if (cursor < endSample) renderVoicesWithLfos (output, cursor, endSample - cursor);
     }
 
