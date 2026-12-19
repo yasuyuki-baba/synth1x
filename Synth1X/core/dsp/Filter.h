@@ -101,7 +101,7 @@ namespace synth1x::dsp
             }
         }
 
-    private:
+        // Both cutoff indices stay fixed for the entire run.
         void renderPairRun(Filter& other,float* first,float* second,int frames,float firstIndex,float secondIndex) noexcept
         {
             const auto write=[&](int frame,float left,float right) {
@@ -129,7 +129,6 @@ namespace synth1x::dsp
             nativeDiode.processPair(other.nativeDiode,first,second,frames,write);
         }
 
-    public:
 #endif
         float processSample (float input, float envelope) noexcept
         {

@@ -212,7 +212,6 @@ namespace synth1x
         if constexpr(filterRender==FilterRender::PairedCores)
         {
             // Pair only independent, already-rendered oscillator spans.
-            // The scalar loop handles oversampling and any unstaged core.
             bool pairFilterSpan=audioFactor==1 && numSamples>0 && !filterAudio.bypass && !offline::bypassFilter()
                 && dsp::Filter::supportsPairedMode(filterAudio.type) && activeCoreCount()>1;
             std::array<int,8> filterSlots{};
@@ -282,11 +281,7 @@ namespace synth1x
                 std::fill_n(highRight.data(),audioFactor,0.0f);
             }
 
-            for (int v = 0; v < activeCoreCount(); ++v)
-            {
-                if (!renderCore[v]) continue;
-                const auto balance = coreBalances[v];
-
+            const auto inputFor=[&](int v) {
                 auto coreFrequency=coreTuning[v];
                 if(nativeCoarsePitch[v][i]!=cores[v]->coarse.target)
                 {
@@ -297,18 +292,23 @@ namespace synth1x
                         coarseFrequencies[v]=tuning.coarseSecond(coreTuning[v],nativeCoarsePitch[v][i],unison.pitchCents[layoutSlot(v)]);
                     coreFrequency.second=coarseFrequencies[v];
                 }
-                const dsp::OscillatorAudioInput oscillatorInput {
+                return dsp::OscillatorAudioInput {
                     coreFrequency.first,coreFrequency.second,params.pulseWidth,params.oscMix,params.subOscGain,syncEnabled,ringEnabled,
                     pitch[0]+bend,
                     pitch[1]+bend,
                     nativeGlidePitch[v][i],nativeModPitch[v][i],
                     nativeFm[v][i],
                     0};
+            };
+
+            for (int v = 0; v < activeCoreCount(); ++v)
+            {
+                if (!renderCore[v]) continue;
                 float vEnveloped;
                 if(audioFactor==1)
                 {
                     const float oscSignal=fixedSpan[v] ? oscillatorSamples[v][i] : dsp::OscillatorAudioRenderer::process(cores[v]->oscillator,
-                        oscillatorAudio,oscillatorInput,lfoView,i,waveTableBankPtr);
+                        oscillatorAudio,inputFor(v),lfoView,i,waveTableBankPtr);
 
                     const float vFiltered=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
                         {oscSignal,nativeCutoffIndices[v][i]});
@@ -321,23 +321,45 @@ namespace synth1x
                 else
                 {
                     const int factor=audioFactor;
-                    std::array<float,16> oscillatorFrame{};
-                    dsp::OscillatorAudioRenderer::process(cores[v]->oscillator,
-                        oscillatorAudio,oscillatorInput,lfoView,i,waveTableBankPtr,oscillatorFrame.data(),factor);
-                    const float gain=bypassEnv ? 1.f : amplitudeGains[v][static_cast<size_t>(i+gainOffset)];
-                    for(int step=0;step<factor;++step)
+                    const auto render=[&](int slot,float* samples) {
+                        dsp::OscillatorAudioRenderer::process(cores[slot]->oscillator,
+                            oscillatorAudio,inputFor(slot),lfoView,i,waveTableBankPtr,samples,factor);
+                    };
+                    const auto mix=[&](int slot,const float* samples,bool filtered) {
+                        const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
+                        for(int step=0;step<factor;++step)
+                        {
+                            const float signal=filtered ? samples[step] : dsp::FilterAudioRenderer::process(
+                                cores[slot]->filter,filterAudio,{samples[step],nativeCutoffIndices[slot][i]});
+                            float left,right;amplifier.processSample(signal*gain,1.f,coreBalances[slot],left,right);
+                            highLeft[step]+=left;highRight[step]+=right;
+                        }
+                    };
+                    std::array<float,16> first;
+                    render(v,first.data());
+#if SYNTH1X_DIODE_PAIR
+                    if constexpr(filterRender==FilterRender::PairedCores)
                     {
-                        const float signal=oscillatorFrame[step];
-                        const float filtered=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
-                            {signal,nativeCutoffIndices[v][i]})*gain;
-                        float left,right;amplifier.processSample(filtered,1.f,balance,left,right);
-                        highLeft[step]+=left;highRight[step]+=right;
+                        // Filter adjacent active cores together and sum them in voice order.
+                        if(v+1<activeCoreCount() && renderCore[v+1])
+                        {
+                            std::array<float,16> second;
+                            render(v+1,second.data());
+                            cores[v]->filter.renderPairRun(cores[v+1]->filter,first.data(),second.data(),factor,
+                                nativeCutoffIndices[v][i],nativeCutoffIndices[v+1][i]);
+                            mix(v,first.data(),true);
+                            mix(v+1,second.data(),true);
+                            ++v;
+                            continue;
+                        }
                     }
+#endif
+                    mix(v,first.data(),false);
                     continue;
                 }
 
                 float vL, vR;
-                amplifier.processSample (vEnveloped, 1.0f, balance, vL, vR);
+                amplifier.processSample (vEnveloped, 1.0f, coreBalances[v], vL, vR);
                 combinedL += vL;
                 combinedR += vR;
             }

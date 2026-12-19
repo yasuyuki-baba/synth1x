@@ -12,7 +12,9 @@
 #include "support/PooledTestVoice.h"
 #include "SynthEngine.h"
 #include "dsp/VoiceTuning.h"
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <bit>
 #include <cmath>
 #include <vector>
@@ -30,6 +32,61 @@ synth1x::WaveTableBank sineBank()
     return bank;
 }
 }
+
+#if SYNTH1X_DIODE_PAIR
+TEST(FilterBehavior, OversampledUnisonPairsMatchScalarAudioAndHistory)
+{
+    using namespace synth1x;
+    const auto bank=sineBank();
+    for(int mode=0;mode<5;++mode)for(int factor:{2,4,8,16})
+    {
+        if(!dsp::Filter::supportsPairedMode(mode))continue;
+        SCOPED_TRACE(mode);
+        SCOPED_TRACE(factor);
+        RenderControls params;
+        params.osc1WaveIndex=params.osc2WaveIndex=1.f;
+        params.filterType=mode;
+        params.cutoffIndex=630.f;
+        params.resonanceNorm=.6f;
+        params.filterEnvAmount=.45f;
+        params.filterSaturation=.25f;
+        params.unisonVoices=3;
+        params.unisonDetune=.35f;
+        params.unisonPan=.75f;
+        params.playMode=1;
+        auto a=std::make_unique<test::VoiceStorage>();
+        auto b=std::make_unique<test::VoiceStorage>();
+        SynthVoice scalar(params,a->phase,a->pool),paired(params,b->phase,b->pool);
+        for(auto* storage:{a.get(),b.get()})storage->pool.setAudioFactor(44100,factor);
+        for(auto* voice:{&scalar,&paired})
+        {
+            voice->prepare(44100);
+            voice->setWaveTableBank(&bank);
+            voice->startNote(60,.9f,nullptr,8192);
+        }
+        constexpr int frames=73;
+        audio::AudioBuffer<float> output(2,frames);
+        for(int count:{3,2,1,3})
+        {
+            params.polyphony=count;
+            std::array<float,2*frames*16> expected{},actual{};
+            scalar.setAudioOutput(factor,expected.data(),expected.data()+frames*factor);
+            paired.setAudioOutput(factor,actual.data(),actual.data()+frames*factor);
+            scalar.renderNextBlock(output,0,frames);
+            paired.renderPairedFilterBlock(output,0,frames);
+            ASSERT_TRUE(std::any_of(expected.begin(),expected.end(),[](float x){return x!=0.f;}));
+            ASSERT_EQ(std::memcmp(actual.data(),expected.data(),2*frames*factor*sizeof(float)),0)<<count;
+            for(int i=0;i<params.unisonVoices;++i)
+            {
+                std::array<uint32_t,22> left{},right{};
+                ASSERT_TRUE(scalar.readRenderingCoreFloatWords(i,left));
+                ASSERT_TRUE(paired.readRenderingCoreFloatWords(i,right));
+                EXPECT_EQ(left,right);
+            }
+        }
+    }
+}
+#endif
 
 TEST(OscillatorBehavior, GeneratedSineHasRequestedPitchAcrossRates)
 {
