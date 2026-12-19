@@ -207,6 +207,30 @@ TEST(EffectsBehavior, BiasedOverdriveKeepsScalarHistoryAcrossStereoBlocks)
 }
 #endif
 
+TEST(EffectsBehavior, PhaserMatchesIndependentChannelsAcrossStageAndRoutingChanges)
+{
+    synth1x::dsp::Phaser stereo,left,right;
+    for(auto* phaser:{&stereo,&left,&right})phaser->prepare(48000);
+    for(int pairs:{6,1,4,2,6})
+    {
+        for(auto* phaser:{&stereo,&left,&right})phaser->setDials(78,61,98,pairs);
+        constexpr int frames=73;
+        std::array<float,frames> a,b;
+        for(int i=0;i<frames;++i)
+        {
+            a[i]=(i%13-6)*.125f;
+            b[i]=(i%7-3)*.25f;
+        }
+        const bool mono=pairs==1;
+        auto expectedLeft=a,expectedRight=mono ? a : b;
+        left.process(expectedLeft.data(),nullptr,frames);
+        right.process(expectedRight.data(),nullptr,frames);
+        stereo.process(a.data(),mono ? nullptr : b.data(),frames);
+        EXPECT_EQ(a,expectedLeft);
+        if(!mono)EXPECT_EQ(b,expectedRight);
+    }
+}
+
 TEST(EffectsBehavior, PhaserKeepsChannelHistorySeparateAndColdPrepareClearsIt)
 {
     for(float rate:{44100.f,96000.f}) for(int pairs:{1,6})
