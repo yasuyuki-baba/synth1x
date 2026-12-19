@@ -34,11 +34,11 @@ synth1x::WaveTableBank sineBank()
 }
 
 #if SYNTH1X_DIODE_PAIR
-TEST(FilterBehavior, OversampledUnisonPairsMatchScalarAudioAndHistory)
+TEST(FilterBehavior, UnisonPairsMatchScalarAudioAndHistory)
 {
     using namespace synth1x;
     const auto bank=sineBank();
-    for(int mode=0;mode<5;++mode)for(int factor:{2,4,8,16})
+    for(int mode=0;mode<5;++mode)for(int factor:{1,2,4,8,16})
     {
         if(!dsp::Filter::supportsPairedMode(mode))continue;
         SCOPED_TRACE(mode);
@@ -65,15 +65,17 @@ TEST(FilterBehavior, OversampledUnisonPairsMatchScalarAudioAndHistory)
             voice->startNote(60,.9f,nullptr,8192);
         }
         constexpr int frames=73;
-        audio::AudioBuffer<float> output(2,frames);
         for(int count:{3,2,1,3})
         {
             params.polyphony=count;
             std::array<float,2*frames*16> expected{},actual{};
-            scalar.setAudioOutput(factor,expected.data(),expected.data()+frames*factor);
-            paired.setAudioOutput(factor,actual.data(),actual.data()+frames*factor);
-            scalar.renderNextBlock(output,0,frames);
-            paired.renderPairedFilterBlock(output,0,frames);
+            float* reference[]{expected.data(),expected.data()+frames*factor};
+            float* candidate[]{actual.data(),actual.data()+frames*factor};
+            audio::AudioBuffer<float> scalarOutput(reference,2,frames),pairedOutput(candidate,2,frames);
+            scalar.setAudioOutput(factor,reference[0],reference[1]);
+            paired.setAudioOutput(factor,candidate[0],candidate[1]);
+            scalar.renderNextBlock(scalarOutput,0,frames);
+            paired.renderPairedFilterBlock(pairedOutput,0,frames);
             ASSERT_TRUE(std::any_of(expected.begin(),expected.end(),[](float x){return x!=0.f;}));
             ASSERT_EQ(std::memcmp(actual.data(),expected.data(),2*frames*factor*sizeof(float)),0)<<count;
             for(int i=0;i<params.unisonVoices;++i)

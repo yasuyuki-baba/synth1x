@@ -247,23 +247,23 @@ namespace synth1x
                         buffer[j]=dsp::FilterAudioRenderer::process(cores[v]->filter,filterAudio,
                             {buffer[j],nativeCutoffIndices[v][j]});
                 }
-                for(int frame=0;frame<numSamples;++frame)
+                // Keep the core addition order, with independent frames in the inner loop.
+                dsp::VoiceControlBuffer combinedL{},combinedR{};
+                for(int slot=0;slot<filterCount;++slot)
                 {
-                    float combinedL=0.0f,combinedR=0.0f;
-                    for(int slot=0;slot<filterCount;++slot)
+                    const int v=filterSlots[slot];
+                    for(int frame=0;frame<numSamples;++frame)
                     {
-                        const int v=filterSlots[slot];
                         float sample=oscillatorSamples[v][frame];
                         if(!bypassEnv)sample*=amplitudeGains[v][static_cast<size_t>(frame+gainOffset)];
                         float left,right;
                         amplifier.processSample(sample,1.0f,coreBalances[v],left,right);
-                        combinedL+=left;
-                        combinedR+=right;
+                        combinedL[frame]+=left;
+                        combinedR[frame]+=right;
                     }
-                    combinedL*=overallGain;
-                    combinedR*=overallGain;
-                    writeFrame(frame,combinedL,combinedR);
                 }
+                for(int frame=0;frame<numSamples;++frame)
+                    writeFrame(frame,combinedL[frame]*overallGain,combinedR[frame]*overallGain);
             }
         }
         if (!mixedPair)
