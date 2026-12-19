@@ -36,9 +36,11 @@ namespace synth1x::dsp
             depthFrames=static_cast<int>(static_cast<float>(delayFrames)*depthRatio(depth));
             period=static_cast<int>(static_cast<float>(rate)/rateHz(speed));
             coefficient=modulationStep(rateHz(speed),static_cast<float>(rate));
-            amplitudeScale=period>=2.0f*depthFrames*pi ? 1.0f : static_cast<float>(period/(2.0f*depthFrames*pi));
+            delayExtent=static_cast<float>(delayFrames);
             depthExtent=static_cast<float>(depthFrames);
-            updateContinuousCoordinates();
+            periodExtent=static_cast<float>(period);
+            updateScale();
+            updatePhaseExtent();
             setFeedbackDial(feedback);
             wet=static_cast<float>(level)*(1.0f/127.0f);
             write=static_cast<int>((read+delayFrames)&mask);
@@ -51,7 +53,7 @@ namespace synth1x::dsp
         void setTimeDial(float dial) noexcept
         {
             timeDial=std::clamp(dial,0.0f,127.0f);
-            delayExtent=interpolateFrames(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
+            delayExtent=interpolateDial(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
             delayFrames=static_cast<int>(delayExtent);
             setDepthDial(depthDial);write=(read+delayFrames)&mask;setFeedbackDial(feedbackDial);
         }
@@ -60,15 +62,17 @@ namespace synth1x::dsp
             depthDial=std::clamp(dial,0.0f,127.0f);
             depthExtent=interpolateDial(depthDial,[&](int value){return static_cast<float>(static_cast<int>(static_cast<float>(delayFrames)*depthRatio(value)));});
             depthFrames=static_cast<int>(depthExtent);
-            updateScale();updateContinuousCoordinates();
+            updateScale();
+            updatePhaseExtent();
         }
         void setRateDial(float dial) noexcept
         {
             rateDial=std::clamp(dial,0.0f,127.0f);
-            periodExtent=interpolateFrames(rateDial,[&](int value){return static_cast<int>(static_cast<float>(sampleRate)/rateHz(value));});
+            periodExtent=interpolateDial(rateDial,[&](int value){return static_cast<int>(static_cast<float>(sampleRate)/rateHz(value));});
             period=static_cast<int>(periodExtent);
             coefficient=interpolateDial(rateDial,[&](int value){return modulationStep(rateHz(value),static_cast<float>(sampleRate));});
-            updateScale();updateContinuousCoordinates();
+            updateScale();
+            updatePhaseExtent();
         }
         void setLevelDial(float dial) noexcept {wet=std::clamp(dial,0.0f,127.0f)*(1.0f/127.0f);}
         void setEnabled(bool value) noexcept
@@ -210,16 +214,8 @@ namespace synth1x::dsp
                 write=(write+1)&mask;read=(read+1)&mask;
             }
         }
-        template<class Mapping> static float interpolateFrames(float dial,Mapping mapping) noexcept
+        void updatePhaseExtent() noexcept
         {
-            const int low=static_cast<int>(dial);const float first=mapping(low);
-            if(dial==low || low==127)return first;
-            return first+(static_cast<float>(mapping(low+1))-first)*(dial-low);
-        }
-        void updateContinuousCoordinates() noexcept
-        {
-            delayExtent=interpolateFrames(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
-            periodExtent=interpolateFrames(rateDial,[&](int value){return static_cast<int>(static_cast<float>(sampleRate)/rateHz(value));});
             const int t0=static_cast<int>(timeDial),d0=static_cast<int>(depthDial),r0=static_cast<int>(rateDial);
             const float fractions[]{timeDial-t0,depthDial-d0,rateDial-r0};
             phaseExtent=0;

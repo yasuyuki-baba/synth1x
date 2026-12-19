@@ -141,8 +141,7 @@ namespace synth1x
                 using RenderPath=dsp::OscillatorSection::RenderPath;
                 const auto path=core.oscillator.selectRenderPath(voice.waveTableBankPtr,syncEnabled,ringEnabled,fmSpans[v].hasFm);
                 if(path==RenderPath::frame)continue;
-                const dsp::OscillatorAudioInput input{.firstFrequency=coreTuning[v].first,
-                    .secondFrequency=coreTuning[v].second,.pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,.sync=syncEnabled,.ring=ringEnabled};
+                const auto input=baseOscillatorInput(coreTuning[v]);
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     glidePitch[v],bend,voice.waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
                     path==RenderPath::coupledRun ? fmControls[v].data() : nullptr,
@@ -241,6 +240,15 @@ namespace synth1x
 
         // When coarse pitch is moving, reuse the last frequency within this span.
         std::array<float,8> coarseFrequencies;
+        dsp::OscillatorAudioInput baseOscillatorInput(const dsp::VoiceTuning::Core& frequency) const noexcept
+        {
+            return {
+                .firstFrequency=frequency.first,.secondFrequency=frequency.second,
+                .pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,
+                .sync=syncEnabled,.ring=ringEnabled
+            };
+        }
+
         dsp::OscillatorAudioInput oscillatorInput(int v,int frame,const std::array<float,2>& pitch)
         {
             auto frequency=coreTuning[v];
@@ -252,14 +260,13 @@ namespace synth1x
                         tuning.unison.pitchCents[voice.layoutSlot(v)]);
                 frequency.second=coarseFrequencies[v];
             }
-            return {
-                .firstFrequency=frequency.first,.secondFrequency=frequency.second,
-                .pulseWidth=params.pulseWidth,.mix=params.oscMix,.subGain=params.subOscGain,
-                .sync=syncEnabled,.ring=ringEnabled,
-                .firstPitch=pitch[0]+bend,.secondPitch=pitch[1]+bend,
-                .glidePitch=glidePitch[v][frame],.envelope=envelopeOrAudio[v][frame],
-                .fm=fmControls[v][frame]
-            };
+            auto input=baseOscillatorInput(frequency);
+            input.firstPitch=pitch[0]+bend;
+            input.secondPitch=pitch[1]+bend;
+            input.glidePitch=glidePitch[v][frame];
+            input.envelope=envelopeOrAudio[v][frame];
+            input.fm=fmControls[v][frame];
+            return input;
         }
 
         void renderNativeFrame(int i,const std::array<float,2>& pitch)
