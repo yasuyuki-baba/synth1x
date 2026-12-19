@@ -85,7 +85,8 @@ namespace synth1x
         std::array<float,256*16> pendingOscillator;
         int nativeWorkspaceOrigin {};
         int channelVolume {64};
-        // Only the prefix counted by renderRegion belongs to the current MIDI timestamp.
+        struct NoteBatch;
+        // The batch borrows this storage for one region. Only the current timestamp is pending.
         std::array<audio::MidiMessage,16*128> pendingNoteOns;
     };
 
