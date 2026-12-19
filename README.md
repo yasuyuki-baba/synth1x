@@ -8,16 +8,12 @@
 
 Synth1X is a virtual analog subtractive synthesizer that loads Synth1 patches.
 
-In a test of the Synth1X v0.2.0 renderer against Synth1 v1.13 beta 3, we
-rendered all 15 patches in the official Rydeen bank at C2, C4, and C6.
-Across 45 comparisons, the maximum normalized stereo waveform error (NRMSE)
-was **0.027%**. In that worst case, the difference signal's RMS amplitude was
-about 1/3,700 of the Synth1 reference RMS, or 71 dB below it.
-See [Synth1 audio comparison](#synth1-audio-comparison) for the results and test
-conditions.
+We played C4 on **2,000 patches** in Synth1X at 1× and in Synth1 v1.13 beta 3.
+The median stereo waveform error was **0.0041%**, and **96%** of patches
+had less than 0.1% error. See the [audio comparison](#synth1-audio-comparison)
+for the full range of results and what accounts for the largest differences.
 
-- Loads Synth1 patches (`.sy1`), with waveform agreement measured against
-  Synth1 in the comparison above.
+- Loads Synth1 patches (`.sy1`).
 - Browse ZIP, RAR, and 7z banks directly in a searchable library with tags
   and favorites.
 - Runs on Windows, macOS (Apple Silicon), and Linux (experimental) as VST3,
@@ -101,10 +97,30 @@ See the [migration guide](MIGRATION.md) before upgrading.
 
 ## Synth1 audio comparison
 
-All 15 patches in the official Rydeen bank were rendered with Synth1 and
-Synth1X at C2, C4 and C6. Across the 45 comparisons, the largest normalized
-stereo waveform error (NRMSE) was **0.027%**. Even in that case, the difference
-signal had about **1/3,700** of the Synth1 reference's RMS amplitude, or
+### 2,000 patches at C4
+
+We measured the difference between Synth1X and Synth1 v1.13 beta 3 over
+each 3.5-second recording, including the release. The error is the RMS
+level of the stereo difference divided by the RMS level of the Synth1
+recording. We left the volume and timing unchanged. All 99 controls we
+checked matched on every patch.
+
+![Stereo waveform error for 2,000 patches in ascending order. The median was 0.0041%, the 95th percentile was 0.0767% and the maximum was 3.89%.](docs/images/patch-comparison-2000.png)
+
+The vertical axis uses a logarithmic scale. Each step up means ten times
+the error. Three patches exceeded 1% error. Synth1X keeps fractional volume
+levels as a note fades in. Small differences at this stage can grow when
+an effect such as the Decimator processes the sound.
+
+[Measurement details and analysis of the eight largest differences](docs/validation/reference-comparisons.md#2000-patches-at-c4)
+
+### Rydeen bank at three pitches
+
+In a separate test, we rendered all 15 patches in the official Rydeen bank
+with Synth1 and Synth1X v0.2.0 at C2, C4 and C6. Across the 45 comparisons,
+the largest normalized stereo waveform error (NRMSE) was **0.027%**.
+Even in that case, the difference signal had about **1/3,700** of the
+Synth1 reference's RMS amplitude, or
 **71 dB below** the reference RMS. The 99 compared patch controls matched in
 every run.
 
@@ -114,7 +130,7 @@ Each dot is one patch at one pitch. The panels share a logarithmic scale, with
 smaller errors toward the left. The dashed line marks the project's
 [0.5% comparison target](docs/contracts/validation.md#precision-audio-acceptance).
 
-### Waveform excerpts
+#### Waveform excerpts
 
 ![Separate Synth1 v1.13 beta 3, Synth1X and difference waveforms for Rydeen melo A2 at C4 and Rydeen Strings 1 at C2.](docs/images/rydeen-waveforms.png)
 

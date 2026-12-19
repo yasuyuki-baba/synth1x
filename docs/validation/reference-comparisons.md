@@ -5,6 +5,75 @@ Product requirements and reproducible public tests are defined in the
 [test input description](../contracts/validation.md). No original instrument is needed to build
 or run the portable suite.
 
+## 2,000 patches at C4
+
+We compared the [Synth1X renderer at 58409bf](https://github.com/yasuyuki-baba/synth1x/commit/58409bfc27ff0d15dcbe103d7dd6d1ef4cee6a6c)
+with the Synth1 v1.13 beta 3 Windows x64 DLL under Wine. The portable
+Synth1X build ran on Linux x86-64 in Release mode at 1× oversampling.
+
+The [Synth1GAN collection](https://github.com/jskripchuk/Synth1GAN/tree/aae7871758979094e6b8835b7b0d9cf5cebaa363)
+supplied 2,000 distinct patch files. We reused 500 archived Synth1 recordings
+and recorded 1,500 additional patches. For the extension we selected files
+in a deterministic hash order, excluding repeated sets of parameter values
+and restricting titles to printable ASCII of up to 23 characters for the
+reference host. We selected the patches before measuring their errors.
+
+Both engines loaded the same starting patch followed by the test patch,
+processing one quiet block after each load. We played MIDI note 60 at
+velocity 100 for 1.5 seconds and recorded another 2 seconds after note-off.
+The sample rate was 44.1 kHz, the block size was 64 frames and the tempo was
+120 BPM. All 99 controls checked after loading matched on all 2,000 patches.
+
+We divided the RMS of the sample-by-sample stereo difference by the RMS of
+the Synth1 recording over the full 3.5 seconds. This normalized root mean
+square error (NRMSE) includes phase, timing and level differences. We applied
+no gain correction or time alignment. The percentage describes waveform
+error for this note and velocity. It does not predict audibility or cover
+chords, other pitches or higher oversampling settings.
+
+| Patch group | Median NRMSE | 95th percentile | Maximum | Below 0.1% |
+| --- | ---: | ---: | ---: | ---: |
+| Original 500 | 0.00436% | 0.0749% | 0.549% | 484 |
+| Additional 1,500 | 0.00395% | 0.0770% | 3.895% | 1,436 |
+| **All 2,000** | **0.00410%** | **0.0767%** | **3.895%** | **1,920** |
+
+Counting each byte-identical Synth1 recording once left 1,993 waveforms
+and a median error of 0.00411%. Across all 2,000 files, 1,990 were below
+the [0.5% comparison target](../contracts/validation.md#precision-audio-acceptance),
+seven were between 0.5% and 1%, and three exceeded 1%.
+
+### Why the eight largest differences occur
+
+During the amplifier envelope's attack, Synth1X retains the fractional part
+of each target level on a scale from 0 to 2,048. This preserves small changes
+in gain as the note starts. To isolate this calculation, we rendered the same
+patches again in a diagnostic build that truncated only these targets to whole
+numbers. The shipped algorithm retains
+[fractional attack levels](../contracts/audio-rendering.md).
+The README and the table above report the standard renderer.
+
+| Patch | Standard NRMSE | Diagnostic NRMSE |
+| --- | ---: | ---: |
+| Chainsaw | 3.8946% | 0.000407% |
+| DESERT 001 | 3.0044% | 0.000042% |
+| Burning Hats-Arp | 1.3046% | 0.000351% |
+| Quirk-lk | 0.8824% | 0.000152% |
+| Handicap Flute | 0.8703% | 0.000222% |
+| Longrun | 0.8279% | 0.000028% |
+| ALIEN WIND 002 | 0.7132% | 0.000009% |
+| MD Geist | 0.6086% | 0.001163% |
+
+Fresh Synth1 recordings and control snapshots for all eight patches matched
+the first captures byte for byte. Truncating the targets reduced the error
+below 0.0012% in all eight, identifying attack precision as the main cause.
+
+Two examples illustrate how to interpret the percentages. On Chainsaw,
+turning off the Decimator in both engines reduced the standard renderer's
+error from 3.89% to 0.30%. The effect quantizes the incoming signal, so
+a small change in gain can move a sample across a quantization boundary.
+On DESERT 001, the reference was very quiet at −95.9 dBFS RMS. The difference
+was only −126.4 dBFS RMS even though the relative error was 3.00%.
+
 ## Rydeen bank comparison
 
 This run compared all 15 named patches from the official Rydeen bank
