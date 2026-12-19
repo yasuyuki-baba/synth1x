@@ -152,20 +152,23 @@ namespace synth1x::dsp {
         {
             const uint32_t firstStart=osc1.getPhaseFixed27(),secondStart=osc2.getPhaseFixed27();
             const uint32_t firstStep=osc1.getPhaseIncFixed27(),secondStep=osc2.getPhaseIncFixed27();
-            if(mix==0.0f)
-            {
+            const auto secondAt=[&](int i) {return second.at(secondStart+i*secondStep);};
+            const auto firstAt=[&](int i) {return first(i,firstStart+i*firstStep);};
+            // At a zero crossing the muted signal still determines the sign of zero.
+            const auto solo=[&](auto audible,auto muted,float gain) {
                 for(int i=0;i<count;++i)
                 {
-                    const float s1=first(i,firstStart+i*firstStep);
-                    // Preserve the sign of a summed zero at waveform crossings.
-                    output[i]=(s1!=0.0f ? s1 : s1+second.at(secondStart+i*secondStep)*mix)*scale;
+                    const float value=audible(i);
+                    output[i]=(value!=0.0f ? value : value+muted(i)*gain)*scale;
                 }
-            }
+            };
+            if(mix==0.0f)solo(firstAt,secondAt,mix);
+            else if(mix==1.0f)solo(secondAt,firstAt,0.0f);
             else
             {
                 const float vol1=1.0f-mix;
                 for(int i=0;i<count;++i)
-                    output[i]=(first(i,firstStart+i*firstStep)*vol1+second.at(secondStart+i*secondStep)*mix)*scale;
+                    output[i]=(firstAt(i)*vol1+secondAt(i)*mix)*scale;
             }
             osc1.setPhaseFixed27(firstStart+count*firstStep);
             osc2.setPhaseFixed27(secondStart+count*secondStep);

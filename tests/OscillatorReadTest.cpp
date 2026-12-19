@@ -255,20 +255,20 @@ TEST(OscillatorRead, MutedTonalOscillatorKeepsSignedZeroAndPhaseThroughUnmute)
     first.data.assign(2048,-1.f);
     first.data[0]=-0.f;
     bank.setShapeTables(0,std::move(first));
-    for(float stack:{0.f,37.5f})for(uint32_t slave:{0u,0x06000000u})
+    for(bool secondOnly:{false,true})for(float stack:{0.f,37.5f})for(uint32_t slave:{0u,0x06000000u})
     {
         OscillatorSection run,scalar;
         for(auto* osc:{&run,&scalar})
         {
             osc->prepare({48000,64,2});
-            osc->params={0,1};
+            osc->params={secondOnly ? 1 : 0,secondOnly ? 0 : 1};
             osc->stackDial=stack;
-            osc->osc2.setPhaseFixed27(slave);
+            (secondOnly ? osc->osc1 : osc->osc2).setPhaseFixed27(slave);
         }
         OscillatorSection::Input input{.firstFrequency=441,.secondFrequency=997,
             .bank=&bank,.pulseWidthBins=333.75f};
         std::array<float,73> samples;
-        for(float mix:{0.f,.5f,-0.f,1.f})
+        for(float mix:{secondOnly ? 1.f : 0.f,.5f,-0.f,1.f,.5f})
         {
             input.mix=mix;
             run.renderFixedSpan(samples.data(),samples.size(),input);
