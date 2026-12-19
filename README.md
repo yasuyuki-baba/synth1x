@@ -6,7 +6,7 @@
 [![iPlug2](https://img.shields.io/badge/Framework-iPlug2-orange.svg)](https://github.com/iPlug2/iPlug2)
 [![DeepWiki](https://img.shields.io/badge/DeepWiki-synth1x-blue.svg)](https://deepwiki.com/yasuyuki-baba/synth1x)
 
-Synth1X is a virtual analog subtractive synthesizer that loads Synth1 patches.
+Synth1X is a virtual analog synth built to play your Synth1 patches and preserve their original sound.
 
 We played C4 on **2,000 patches** in Synth1X at 1× and in Synth1 v1.13 beta 3.
 The median stereo waveform error was **0.0041%**, and **96%** of patches
