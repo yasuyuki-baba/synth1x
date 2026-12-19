@@ -3,6 +3,7 @@
 #include "ReceiverControls.h"
 #include "OscillatorStack.h"
 #include "SubOscillator.h"
+#include "StereoFloat.h"
 #include "OscillatorSync.h"
 #include "FmPhaseCorrection.h"
 #include "audio/AudioTypes.h"
@@ -120,7 +121,19 @@ namespace synth1x::dsp {
             const auto secondPhase=osc2.phaseRun();
             const auto firstAt=[&](int i) {return reads.first.at(firstPhase(i));};
             const auto secondAt=[&](int i) {return reads.second.at(secondPhase(i));};
-            if(noise)
+            // Only OSC2 zero crossings need the muted Stack sum. Advance all lanes once per span.
+            if(reads.stack && mix==1.f && !noise)
+            {
+                const auto stackAt=[&](int i) {
+                    const auto lanePhase=[&](size_t lane){return stackPhases[lane]+stackIncrements[lane]*i;};
+                    return readStack<false>(reads,0,nullptr,nullptr,firstPhase(i),
+                        subSharedPhase+osc1.getPhaseIncFixed27()*i,input.subOctave<0,lanePhase).main;
+                };
+                mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                    stackPhases[lane]+=stackIncrements[lane]*count;
+            }
+            else if(noise)
             {
                 // Noise clocks even when muted and has no slave phase advance.
                 for(int i=0;i<count;++i)
@@ -139,13 +152,20 @@ namespace synth1x::dsp {
                         return OscillatorStack::read(stackTable,phase);
                     });
                 else
-                    renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
+                    renderStackLanes<true>(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
                         return OscillatorStack::read(stackTable,phase,width);
                     });
                 const float gain=params.osc1Wave==1 ? 0.15f : 0.3f;
                 const auto stackAt=[&](int i) {return output[i]*gain;};
                 mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
             }
+#if SYNTH1X_STEREO_UNFUSED
+            // Inlining both linear reads can change which mix product is fused on FMA targets.
+            else if(reads.first.table && reads.second.table && !reads.first.pulseOffset && !reads.second.pulseOffset)
+                mixFixedSpan(output,count,mix,scale,
+                    [&](int i){return WaveTableRead::linear(reads.first.table,firstPhase(i));},
+                    [&](int i){return WaveTableRead::linear(reads.second.table,secondPhase(i));});
+#endif
             else mixFixedSpan(output,count,mix,scale,firstAt,secondAt);
             osc1.setPhaseFixed27(firstPhase(count));
             if(!noise)osc2.setPhaseFixed27(secondPhase(count));
@@ -232,18 +252,26 @@ namespace synth1x::dsp {
             }
         }
 
-        template<class Read> void renderStackLanes(float* output,int count,uint32_t main,
-                                                  std::array<uint32_t,8>& phases,Read read,bool mainFirst=false) const
+        // Pulse reads several bins per lane. A separate phase loop keeps those updates vectorizable.
+        // For single-bin reads, advance each lane as soon as its sample has been summed.
+        template<bool pulse=false,class Read>
+        void renderStackLanes(float* output,int count,uint32_t main,std::array<uint32_t,8>& phases,
+                              Read read,bool mainFirst=false) const
         {
             auto current=phases;
             const auto step=osc1.getPhaseIncFixed27();
             for(int i=0;i<count;++i)
             {
                 float sum=mainFirst ? read(main)+read(current[0]) : read(current[0])+read(main);
-                for(size_t lane=1;lane<current.size();++lane)sum+=read(current[lane]);
+                if constexpr(!pulse)current[0]+=stackIncrements[0];
+                for(size_t lane=1;lane<current.size();++lane)
+                {
+                    sum+=read(current[lane]);
+                    if constexpr(!pulse)current[lane]+=stackIncrements[lane];
+                }
                 output[i]=sum;
-                // Keep the sum ordered and let the compiler vectorize the phase updates.
-                for(size_t lane=0;lane<current.size();++lane)current[lane]+=stackIncrements[lane];
+                if constexpr(pulse)
+                    for(size_t lane=0;lane<current.size();++lane)current[lane]+=stackIncrements[lane];
                 main+=step;
             }
             phases=current;
@@ -346,29 +374,28 @@ namespace synth1x::dsp {
         StackSample readStack(const FrameReads& reads,int step,const float* fineStack,const float* fineSub,
                               uint32_t firstPhase,uint32_t subPhase,bool down,LanePhase lanePhase) const
         {
-            float sub=0.0f;
-            const auto read=[&](uint32_t phase) {
-                if constexpr(oversampled)
-                    if(step && fineStack)
-                        return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,reads.first.widthCoordinate());
-                return OscillatorStack::read(reads.stack,phase,reads.first.widthCoordinate());
+            // The lower Sub octave adds the root first. Keep the lane order for both sums.
+            const auto sum=[&](auto read,uint32_t root,bool rootFirst) {
+                const uint32_t lane0=lanePhase(0);
+                float value=rootFirst ? read(root)+read(lane0) : read(lane0)+read(root);
+                for(size_t lane=1;lane<stackPhases.size();++lane)value+=read(lanePhase(lane));
+                return value;
             };
-            const auto readSub=[&](uint32_t phase) {
-                phase=SubOscillator::readPhase(phase,down);
-                if constexpr(oversampled)
-                    if(step && fineSub)return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,phase);
-                return OscillatorStack::read(reads.sub,phase);
-            };
+            const auto width=reads.first.widthCoordinate();
+            float main;
+            if(oversampled && step && fineStack)
+                main=sum([&](uint32_t phase){return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,width);},firstPhase,false);
+            else
+                main=sum([&](uint32_t phase){return OscillatorStack::read(reads.stack,phase,width);},firstPhase,false);
 
-            // Preserve the Sub sum order for each octave.
-            const uint32_t lane0=lanePhase(0);
-            float main=read(lane0)+read(firstPhase);
-            if(reads.sub)sub=down ? readSub(subPhase)+readSub(lane0) : readSub(lane0)+readSub(subPhase);
-            for(size_t lane=1;lane<stackPhases.size();++lane)
+            float sub=0.f;
+            if(reads.sub)
             {
-                const uint32_t phase=lanePhase(lane);
-                main+=read(phase);
-                if(reads.sub)sub+=readSub(phase);
+                const auto subAt=[&](uint32_t phase){return SubOscillator::readPhase(phase,down);};
+                if(oversampled && step && fineSub)
+                    sub=sum([&](uint32_t phase){return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,subAt(phase));},subPhase,down);
+                else
+                    sub=sum([&](uint32_t phase){return OscillatorStack::read(reads.sub,subAt(phase));},subPhase,down);
             }
             main*=params.osc1Wave==1 ? 0.15f : 0.3f;
             return {main,sub};
@@ -477,9 +504,16 @@ namespace synth1x::dsp {
 
                 float first;
                 float sub=0.0f;
-                if(stackTable)
+                // Ring still needs OSC1. At zero, its sign can affect the mixed sample.
+                if(stackTable && !input.ring && vol1==0.f && second!=0.f)
+                    first=0.f;
+                else if(stackTable)
                 {
-                    const auto lanePhase=[&](size_t lane) {return stackPhases[lane]+offset(laneAdvance[lane]);};
+                    // Share the signed FM offsets between the main and Sub reads.
+                    std::array<uint32_t,8> phases;
+                    for(size_t lane=0;lane<phases.size();++lane)
+                        phases[lane]=stackPhases[lane]+offset(laneAdvance[lane]);
+                    const auto lanePhase=[&](size_t lane) {return phases[lane];};
                     const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
                         firstPhase,subPhase,down,lanePhase);
                     first=stack.main;
