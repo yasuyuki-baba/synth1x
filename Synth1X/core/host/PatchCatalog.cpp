@@ -176,6 +176,11 @@ std::string PatchCatalog::tagText(const std::vector<std::string>& tags) {
     std::string result;for(const auto& tag:tags){if(!result.empty())result+=", ";result+=tag;}return result;
 }
 
+void analyzeCatalogPatch(CatalogPatch& patch, ProcessorBridge& scratch) {
+    if(scratch.loadPatch(patch.patch.text,patch.error))
+        patch.automaticTags=explainPatchTags(scratch.currentPatchName(),parseContinuousPatch(scratch.savePatch()).values);
+}
+
 bool PatchCatalog::reload(std::string& error) {
     try {
         std::vector<CatalogPatch> next;
@@ -279,8 +284,7 @@ bool PatchCatalog::reload(std::string& error) {
                 patch.automaticTags=found->second.tags;patch.error=found->second.error;++stats.reused;
             }else {
                 ++stats.rebuilt;
-                if(scratch.loadPatch(patch.patch.text,patch.error))
-                    patch.automaticTags=explainPatchTags(scratch.currentPatchName(),parseContinuousPatch(scratch.savePatch()).values);
+                analyzeCatalogPatch(patch,scratch);
             }
             std::ostringstream record;
             record<<std::quoted(patch.id)<<' '<<std::quoted(patch.patch.text)<<' '

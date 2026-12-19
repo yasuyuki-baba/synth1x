@@ -3,13 +3,13 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #import <AppKit/AppKit.h>
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <X11/Xlib.h>
 #include <cstdint>
 #endif
 
 namespace synth1x::editor::native {
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
 namespace {
 // Focus is polled from the UI thread; reuse its own X11 connection.
 struct FocusDisplay {
@@ -31,7 +31,7 @@ bool editorKeyboardHasFocus(void* view) {
     return [NSApp isActive] && [window isKeyWindow] &&
         [responder isKindOfClass:[NSView class]] &&
         (responder==editor || [(NSView*)responder isDescendantOf:editor]);
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
     thread_local FocusDisplay connection;
     auto* display=connection.display;
     if(!display)return false;
