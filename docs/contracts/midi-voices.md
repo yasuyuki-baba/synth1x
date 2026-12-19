@@ -8,6 +8,12 @@ upstream keys separate from generated ARP notes and Voice note flags. Routed
 controller offsets belong to `ControllerRuntime` and callback adaptation; they
 must not enter source getters, mapper caches or saved patch values. Restore the
 mapped render controls at the callback boundary after applying performance offsets.
+The Pan destination applies the resolved dial to the output balance of held and
+subsequent notes, independently of amp velocity sensitivity.
+When the two route offsets for a destination sum to zero, use the exact mapped
+control, including any fractional value. Other destinations retain their offsets.
+A routed ARP Gate edit reschedules the current step at the MIDI event's sample
+offset, including when the new release falls inside the same audio callback.
 The VST3 event input advertises all 16 MIDI channels and maps CC, channel
 pressure and pitch bend on each channel. Process every point in a mapped
 controller queue at its sample offset. For simultaneous points, preserve the
@@ -40,15 +46,23 @@ Preserve upstream LFO key/pedal tracking. Same-timestamp legato Off/On replaceme
 the sounding core through assignment, including partial/full ARP gates, bypass
 binding changes and intervening same-time ordinary controllers. An unmatched
 Note Off is flushed before audio advances; panic messages still take effect.
+For native Mono and Legato input with the arpeggiator bypassed, a run of
+same-timestamp Note Ons starts only the latest held key. Earlier pending
+keys remain available for fallback. When multiple keys are released together,
+remove the released fallback keys before releasing or reassigning the
+sounding voice.
 In Mono mode, full-gate Random ARP preserves overlap across a same-timestamp
 Off/On replacement so Auto Glide can use the preceding note.
-Deterministic LFO waveforms do not by themselves invalidate the running ARP clock.
+Enabling an ordered ARP on an empty keyboard starts its gate and period
+boundaries immediately. These silent boundaries partition shared LFO rate slew
+until the first key starts a new arpeggio. Deterministic LFO waveforms do not
+by themselves invalidate the running ARP clock.
 
 Polyphonic admission collects the keyboard state for one timestamp before
-starting voices. Admit new keys most-recent first, up to the effective physical
-voice count after accounting for Unison groups; older pending keys must not
-consume cores or phase draws. Admit complete groups, or one partial group if
-Unison exceeds the entire physical budget. A repeated
+starting voices. Admit new keys most-recent first, up to the physical voice
+count. Each admitted key claims its requested Unison group from the shared
+pool. When the groups exceed the pool, later assignments can reuse slots
+claimed earlier at the same timestamp, even within a group. A repeated
 pending key retains its latest velocity/order, and a key cancelled before
 admission must not start a voice. Preserve a pending key released under sustain
 until pedal-up. Input traces and upstream keyboard order remain unchanged.
@@ -115,8 +129,8 @@ keeping equal-timestamp event groups intact. Bend advances once per root span
 of at most 32 frames; a large callback must not add an extra step by carrying
 a workspace boundary across an intervening MIDI event.
 
-A MIDI event at the workspace end remains owned by the next region. Its known
-position still caps the preceding projected ARP amplitude-gain horizon.
+A MIDI event at the workspace end remains owned by the next region. The preceding
+amplitude dispatch ends there for both held and arpeggiated notes.
 
 Mono Note Off and pedal-up reselection use the current primary physical owner
 for shared native input, including the first Poly-to-Mono program/state recall.

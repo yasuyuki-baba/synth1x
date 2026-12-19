@@ -1,57 +1,49 @@
-# Mapping, policy and component boundaries
+# Render boundaries
 
-The mapper translates source semantics to render values. Render policy selects
-implementation and receiver composition from named controls and explicit history.
-Per-component adapters provide narrow immutable settings and caller-owned state.
-No decision may depend on patch title, bank identity, ordinal or source hash.
+## Mapping and state
 
-`RenderPolicyInputs` must not import a patch model, SDK parameter object, source
-version or indexed source array. Only loading/host adapters decode serialized
-control indices. Initialize mapped controls, then choose common receiver
-composition or the ordered restrictions for unadmitted random histories.
-Deterministic sources and mapped oscillator envelopes do not require source-format
-admission; random sources require both source admission and valid running history.
-Preserve stack/sub mapping and modulation-control preparation order.
-Common composition selects receivers from destinations and valid history;
-it need not execute fallback guards whose flags would be overwritten. Keep
-resonant-noise reuse and idle filter-reset decisions explicit and shared by both
-paths. Unknown random histories retain the ordered fallback rules.
+Decode file versions and indexed parameters in the [loading adapter](source-conversion.md).
+Render policy uses named controls. Unknown random history limits compatibility
+claims but must not select a different algorithm. Never select behavior by
+patch title, bank, ordinal or source hash.
 
-`render/VoiceConfiguration.h` adapts the render aggregate to oscillator, filter
-and modulation controls. Controllers borrow const LFO views and cannot advance
-clocks or own shared randomness. Engine owns scheduling and shared state; Voice
-owns physical slots and per-core execution. Component headers must compile
-independently without Engine, Voice, patch or the full render aggregate.
+A mapper cache hit requires the same live destination, source values, field
+presence, native context and relevant history. Replacing an object at the same
+address requires an explicit remap. Keep runtime performance offsets out of
+cached source values and [saved state](../contracts/processor-state.md).
 
-Preserve all-core envelope/glide/FM/filter order and each receiver's boundaries.
-See [voice orchestration](voice-orchestration.md)
-and the [audio contract](../contracts/audio-rendering.md). Validate dependency changes
-with `tools/audit_dsp_headers.py`, and behavior with the loading/component suites.
+## Scheduling
 
-Prepared `LfoBlock` storage is separate from the `Lfo` generator; read-only adapters
-include only the data header. `Oscillator` supplies scalar phase/table processing;
-`OscillatorSection` owns oscillator/stack/Sub composition and FM/Sync state. Keep
-these declarations in separate headers without changing their processing order.
-The arpeggiator consumes its narrow `ArpeggiatorSettings` value type rather than
-RenderControls. The header audit checks independent compilation and forbidden
-transitive dependencies for these boundaries as well as the DSP interfaces.
+- Dispatch MIDI before preparing the shared LFO blocks. Only the engine
+  advances the shared clocks and the CRT stream used by LFOs and ARP.
+  See [modulation](../contracts/modulation.md) for draw and reset order.
+- Apply channel pitch bend once per receiver region, independently of LFO
+  activity. Keep routed MIDI pitch separate. Use physical-core portamento
+  for glide and preserve its boundaries even when adjacent pitch values match.
+- Preserve envelope, glide, FM and filter order across cores. Components
+  borrow narrow settings and caller-owned state. Check header isolation with
+  the [DSP header audit](../../tools/audit_dsp_headers.py).
+- Keep per-core placement in the voice and global balance and pan in the
+  [output pipeline](output-pipeline.md). Widen Float32 audio only at the host
+  boundary for double output.
 
-## Render controls and loading-state ownership
+## Compatibility constraints when batching voices
 
-`RenderControls` contains render controls only. Source version, normalized source
-values, omitted-field masks and mapper cache belong to loading/mapping adapters.
-Load-history context is separate from both. Diagnostic `MappedSynthSnapshot`
-objects must never become Engine or Voice parameters.
+Keep each [physical core's history](voice-lifecycle.md) independent. At 1x,
+two prepared filters can share a SIMD operation across notes or Unison lanes.
+Split at a cutoff change on either lane, finish within the MIDI region and
+sum in voice order. An unpaired core must retain the same recurrence.
 
-Mapper cache hits require matching destination, source values, presence, native
-context and relevant history. A different destination forces remapping. Keep the
-destination alive while using the cache; replacing an object in place requires
-explicit remapping or replacing the mapper. Runtime performance offsets do not
-belong in the cache or original source getters.
+Preserve Stack lane order, the sub oscillator's extra phase bit while muted
+and its interpolation rounding. Keep the Sync and noise reset clock separate
+from audible FM phase correction. Noise draws still occur once per host frame
+for a non-Stack OSC2 noise slave.
 
-The bridge publishes/flushes load history before mapping and supplies its validity
-explicitly to policy. Engine applies context at its clock/reload boundaries;
-Voice does not receive a patch document or source version. State serialization
-preserves loading/source metadata, not diagnostic snapshots or running DSP memory.
-See [state](../contracts/processor-state.md), [modulation](../contracts/modulation.md)
-and [loading](../contracts/patch-loading.md) for behavior and regression entry points.
+Ring takes priority over FM audio. Continue updating FM targets and elapsed
+time while holding the physical slew value and remaining length. Resume the
+same slew when Ring turns off. Preserve the distinction between current depth
+and a nonzero target when selecting Ring gain.
+
+See [audio rendering](../contracts/audio-rendering.md) for waveform, gain,
+filter and oversampling behavior and [verification](../validation/coverage.md)
+for regression tests.

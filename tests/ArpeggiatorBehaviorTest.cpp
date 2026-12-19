@@ -130,6 +130,36 @@ TEST(Arpeggiator, ParameterMappingConnectsAllImportedControls)
     EXPECT_EQ(p.arpeggiator.range,2); EXPECT_EQ(p.arpeggiator.beat,14); EXPECT_EQ(p.arpeggiator.gate,96);
 }
 
+TEST(Arpeggiator, EnablingOrderedArpStartsIdleClockBeforeFirstKey)
+{
+    for (int type : {1, 2, 3})
+    {
+        auto settings = defaults();
+        settings.type = type;
+        settings.beat = 11;
+        settings.gate = 11;
+        synth1x::dsp::CrtRandom random;
+        const auto initialState = random.state;
+        synth1x::midi::Arpeggiator arp(random);
+        arp.prepare(48000);
+        // At 120 BPM the eighth-note period is 12000 frames and its gate is 1039.
+        const auto input = held({60}, 13000);
+        std::vector<int> boundaries;
+        Events events;
+        arp.process(input, 0, 14100, settings, 120,
+            [&](const auto& message, int frame) { capture(events, message, frame); },
+            [&](int frame) { boundaries.push_back(frame); });
+
+        EXPECT_EQ(boundaries, (std::vector<int>{0, 1039, 12000}));
+        const auto on = notes(events), off = notes(events, false);
+        ASSERT_EQ(on.size(), 1u);
+        ASSERT_EQ(off.size(), 1u);
+        EXPECT_EQ(std::get<0>(on.front()), 13000);
+        EXPECT_EQ(std::get<0>(off.front()), 14039);
+        EXPECT_EQ(random.state, initialState);
+    }
+}
+
 TEST(Arpeggiator, OrderedFullGateKeepsIdlePeriodsWithoutRandomDraws)
 {
     using synth1x::audio::MidiMessage;

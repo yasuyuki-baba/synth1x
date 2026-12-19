@@ -10,6 +10,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT_HEADERS = (
+    'OversamplingStages.h', 'AudioOversampler.h',
+    'CompressorKernel.h', 'DecimatorKernel.h', 'RingModulatorKernel.h',
     'HistoryQueue.h', 'WaveTableRead.h', 'Oscillator.h', 'OscillatorSection.h', 'LfoBlock.h',
     'StereoBalance.h', 'FractionalDial.h', 'ModulationSettings.h', 'OscillatorControlRenderer.h',
     'FilterControlRenderer.h', 'AmplitudeBlockRenderer.h', 'OscillatorAudioRenderer.h',
@@ -32,6 +34,11 @@ EDITOR_FORBIDDEN = ('/host/', '/SynthEngine.h', '/SynthVoice.h', '/RenderControl
                     '/iPlug2/', '/IPlug/', '/IGraphics/')
 # Each extracted header must compile first, without another header supplying its includes.
 ISOLATED_HEADERS = {
+    'dsp/OversamplingStages.h': ('/AudioOversampler.h', '/SynthVoice.h', '/RenderControls.h'),
+    'dsp/AudioOversampler.h': ('/SynthVoice.h', '/RenderControls.h'),
+    'dsp/CompressorKernel.h': ('/MultiEffect.h', '/SynthVoice.h', '/RenderControls.h'),
+    'dsp/DecimatorKernel.h': ('/MultiEffect.h', '/SynthVoice.h', '/RenderControls.h'),
+    'dsp/RingModulatorKernel.h': ('/MultiEffect.h', '/SynthVoice.h', '/RenderControls.h'),
     'editor/EditorAppearance.h': EDITOR_FORBIDDEN,
     'editor/EditorPalette.h': EDITOR_FORBIDDEN,
     'editor/EditorTypography.h': EDITOR_FORBIDDEN,
@@ -69,7 +76,7 @@ FORBIDDEN = ('/SynthEngine.h', '/SynthVoice.h', '/RenderControls.h', '/patch/',
 
 
 def compile_arguments(build):
-    source = ROOT / 'projects/Synth1X/src/dsp/SharedModulationRuntime.cpp'
+    source = ROOT / 'Synth1X/core/dsp/SharedModulationRuntime.cpp'
     database = build / 'compile_commands.json'
     if database.is_file():
         for entry in json.loads(database.read_text()):
@@ -82,7 +89,7 @@ def compile_arguments(build):
         raise RuntimeError('Use a Ninja build or configure CMAKE_EXPORT_COMPILE_COMMANDS=ON')
     commands = subprocess.check_output(
         ['ninja', '-C', str(build), '-t', 'commands',
-         'CMakeFiles/Synth1XCore.dir/projects/Synth1X/src/dsp/SharedModulationRuntime.cpp.o'], text=True)
+         'CMakeFiles/Synth1XCore.dir/Synth1X/core/dsp/SharedModulationRuntime.cpp.o'], text=True)
     command = next(line for line in commands.splitlines()
                    if ' -c ' in line and str(source) in line)
     args = shlex.split(command)
@@ -113,7 +120,7 @@ def audit(build, compiler):
     with tempfile.TemporaryDirectory(prefix='synth1x-dsp-header-audit-') as temporary:
         component = Path(temporary) / 'components.cpp'
         component.write_text(component_text)
-        command = clean + ['-I' + str(ROOT / 'projects/Synth1X/src'), str(component)]
+        command = clean + ['-I' + str(ROOT / 'Synth1X/core'), str(component)]
         subprocess.run(command + ['-fsyntax-only'], cwd=directory, check=True)
         dependencies = subprocess.check_output(command + ['-MM'], cwd=directory, text=True).replace('\\', '/')
         for forbidden in FORBIDDEN:
@@ -122,7 +129,7 @@ def audit(build, compiler):
         for index,(header,forbidden_paths) in enumerate(ISOLATED_HEADERS.items()):
             isolated = Path(temporary) / f'isolated-{index}.cpp'
             isolated.write_text(f'#include "{header}"\nint main() {{}}\n')
-            isolated_command = clean + ['-I' + str(ROOT / 'projects/Synth1X/src'), str(isolated)]
+            isolated_command = clean + ['-I' + str(ROOT / 'Synth1X/core'), str(isolated)]
             subprocess.run(isolated_command + ['-fsyntax-only'], cwd=directory, check=True)
             dependencies = subprocess.check_output(isolated_command + ['-MM'], cwd=directory, text=True).replace('\\', '/')
             for forbidden in forbidden_paths:
@@ -130,11 +137,11 @@ def audit(build, compiler):
                     raise RuntimeError(f'{header} depends on forbidden boundary: {forbidden}')
         standard = Path(temporary) / 'standard.cpp'
         standard.write_text(standard_text)
-        subprocess.run([compiler, '-std=c++17', '-I' + str(ROOT / 'projects/Synth1X/src'),
+        subprocess.run([compiler, '-std=c++20', '-I' + str(ROOT / 'Synth1X/core'),
                         '-fsyntax-only', str(standard)], check=True)
     return {
-        'component_headers': ['projects/Synth1X/src/dsp/' + name for name in COMPONENT_HEADERS],
-        'standard_library_headers': ['projects/Synth1X/src/dsp/' + name for name in STANDARD_HEADERS],
+        'component_headers': ['Synth1X/core/dsp/' + name for name in COMPONENT_HEADERS],
+        'standard_library_headers': ['Synth1X/core/dsp/' + name for name in STANDARD_HEADERS],
         'no_engine_voice_aggregate_patch_or_apvts_dependencies': True,
         'source_sha256': hashlib.sha256(component_text.encode()).hexdigest(),
         'pure_source_sha256': hashlib.sha256(standard_text.encode()).hexdigest(),

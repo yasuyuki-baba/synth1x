@@ -12,18 +12,17 @@ namespace
 {
     // Small-signal steady-state response, independent of the provisional native
     // cutoff curve. Ratios test filter shape rather than guessed Synth1 gain.
-    double response (int mode, double rate, double frequency, float cutoff = 400.0f,
-                     float amount = 0.0f, float envelope = 0.0f, float tracking = 0.0f)
+    double response (int mode, double rate, double frequency)
     {
         synth1x::dsp::Filter filter;
         filter.prepare ({static_cast<float>(rate), 64, 1});
-        filter.setParams (mode, cutoff, 0.0f, amount, tracking);
+        filter.configure (mode, 0.0f);
         double energy = 0.0;
         const int frames = static_cast<int> (rate / 2);
         for (int frame = 0; frame < frames; ++frame)
         {
             const float input = static_cast<float> (0.001 * std::sin (synth1x::audio::MathConstants<double>::twoPi * frequency * frame / rate));
-            const float output = filter.processSample (input, envelope);
+            const float output = filter.process (input, 400.0f);
             if (frame >= frames / 2) energy += output * output;
         }
         return std::sqrt (energy / (frames - frames / 2)) / (0.001 / std::sqrt (2.0));
@@ -56,14 +55,14 @@ TEST(FilterResponse, ZeroSaturationPreservesLinearInputScaling)
 {
     synth1x::dsp::Filter quiet, loud;
     quiet.prepare ({44100.0, 64, 1}); loud.prepare ({44100.0, 64, 1});
-    quiet.setParams (0, 1023.0f, 0.0f, 0.0f, 0.0f);
-    loud.setParams (0, 1023.0f, 0.0f, 0.0f, 0.0f);
+    quiet.configure (0, 0.0f);
+    loud.configure (0, 0.0f);
     double energy = 0.0, error = 0.0;
     for (int i = 0; i < 22050; ++i)
     {
         const float x = static_cast<float> (std::sin (synth1x::audio::MathConstants<double>::twoPi * 440.0 * i / 44100.0));
-        const float a = quiet.processSample (x * 0.001f, 0.0f) * 1000.0f;
-        const float b = loud.processSample (x, 0.0f);
+        const float a = quiet.process (x * 0.001f, 1023.0f) * 1000.0f;
+        const float b = loud.process (x, 1023.0f);
         energy += b * b; error += (a - b) * (a - b);
     }
     EXPECT_LT(std::sqrt(error / energy), 1e-5);
@@ -86,10 +85,10 @@ TEST(FilterResponse, HighPassAndBandPassRejectDC)
     {
         synth1x::dsp::Filter filter;
         filter.prepare ({48000.0, 64, 1});
-        filter.setParams (mode, 400.0f, 0.0f, 0.0f, 0.0f);
+        filter.configure (mode, 0.0f);
         float output = 0.0f;
         for (int frame = 0; frame < 48000; ++frame)
-            output = filter.processSample (0.001f, 0.0f);
+            output = filter.process (0.001f, 400.0f);
         EXPECT_NEAR(output, 0.0f, 1e-7f) << mode;
     }
 }
@@ -102,17 +101,18 @@ TEST(FilterResponse, SweepsRemainFiniteAndResetClearsHistory)
     {
         synth1x::dsp::Filter filter;
         filter.prepare ({static_cast<float>(rate), 127, 1});
+        filter.configure (mode, resonance);
         for (int frame = 0; frame < 12000; ++frame)
         {
             const float sweep = static_cast<float> (frame % 2048) / 2047.0f;
-            filter.setParams (mode, sweep * 1023.0f, resonance, 1.0f, 0.0f);
-            const float output = filter.processSample (frame % 97 == 0 ? 0.5f : 0.0f, sweep);
+            const float index = std::min (2046.0f * sweep, 1023.0f);
+            const float output = filter.process (frame % 97 == 0 ? 0.5f : 0.0f, index);
             ASSERT_TRUE(std::isfinite (output)) << mode << " " << rate << " " << resonance;
             ASSERT_LT(std::abs(output),10.0f) << mode << " " << rate << " " << resonance;
         }
         filter.reset();
         for (int frame = 0; frame < 32; ++frame)
-            EXPECT_FLOAT_EQ(filter.processSample (0.0f, 0.0f), 0.0f);
+            EXPECT_FLOAT_EQ(filter.process (0.0f, 0.0f), 0.0f);
     }
 }
 
@@ -131,11 +131,11 @@ TEST(FilterResponse, IndexedSpansPreserveFixedSettingsBypassAndRetainedHistory)
             FilterAudioRenderer::configure(candidate,config);
             for(int sample=0;sample<64;++sample)
             {
-                reference.setParams(config.type,0,config.resonance,0,0,config.saturation);
+                reference.configure(config.type,config.resonance,config.saturation);
                 const float signal=sample%17==0 ? .01f : -.0001f;
                 const int index=800-sample*7;
                 const int expectedIndex=span==1 ? 0 : span==3 ? 1023 : index;
-                const float expected=config.bypass ? signal : reference.processNativeIndex(signal,expectedIndex);
+                const float expected=config.bypass ? signal : reference.process(signal,expectedIndex);
                 const float actual=FilterAudioRenderer::process(candidate,config,{signal,static_cast<float>(expectedIndex)});
                 EXPECT_EQ(std::memcmp(&actual,&expected,sizeof(float)),0)<<span<<" "<<sample;
             }
@@ -165,22 +165,32 @@ TEST(FilterResponse, CanonicalCoefficientDomainsRemainStableBelowStandardRates)
     }
 }
 
-TEST(FilterResponse, SampleAndIndexInterfacesUseExactlyTheSameKernels)
+TEST(FilterResponse, EachModeMatchesItsKernelAndLimiter)
 {
     for(double rate:{22050.,44100.,48000.25,96000.})for(int mode=0;mode<5;++mode)
     for(int index:{0,511,1023})for(float resonance:{0.f,112.f/127.f,1.f})
     {
-        synth1x::dsp::Filter sampled,indexed;
-        sampled.prepare({static_cast<float>(rate),64,1});indexed.prepare({static_cast<float>(rate),64,1});
-        sampled.setParams(mode,static_cast<float>(index),resonance,0,0);
-        indexed.setParams(mode,static_cast<float>(index),resonance,0,0);
+        using namespace synth1x::dsp;
+        Filter filter;
+        filter.prepare({static_cast<float>(rate),64,1});
+        filter.configure(mode,resonance);
+        StateVariableFilter svf;
+        Lp24Kernel lp;
+        DiodeKernel diode;
+        FilterLimiter limiter;
+        limiter.prepare(static_cast<float>(rate));
+        lp.prepare(static_cast<int>(rate));
+        svf.configure(static_cast<float>(rate),index,resonance);
+        lp.configure(index,resonance);
+        diode.configure(static_cast<int>(rate),index,resonance);
         for(int frame=0;frame<256;++frame)
         {
             const float input=frame%31==0 ? .25f : 0.f;
-            const float a=sampled.processSample(input,0);
-            const float b=indexed.processNativeIndex(input,index);
-            ASSERT_TRUE(std::isfinite(a));
-            EXPECT_EQ(std::memcmp(&a,&b,sizeof(float)),0);
+            const float raw=mode==1 ? lp.process(input) : mode==4 ? diode.process(input) : svf.process(input,mode);
+            const float expected=limiter.process(raw);
+            const float actual=filter.process(input,index);
+            ASSERT_TRUE(std::isfinite(actual));
+            EXPECT_EQ(std::memcmp(&actual,&expected,sizeof(float)),0);
         }
     }
 }

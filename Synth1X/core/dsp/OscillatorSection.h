@@ -1,0 +1,558 @@
+#pragma once
+#include "Oscillator.h"
+#include "ReceiverControls.h"
+#include "OscillatorStack.h"
+#include "SubOscillator.h"
+#include "StereoFloat.h"
+#include "OscillatorSync.h"
+#include "FmPhaseCorrection.h"
+#include "audio/AudioTypes.h"
+#include <array>
+#include <bit>
+
+namespace synth1x::dsp {
+    class OscillatorSection {
+    public:
+        struct Settings {
+            int osc1Wave{0}, osc2Wave{0};
+        } params;
+
+        uint32_t subSharedPhase {0};
+        float stackDial {0}, cachedStackDial {-1};
+        float stackBase {-1.0f};
+        std::array<float,8> stackFrequencies {};
+        std::array<uint32_t,8> stackPhases {};
+        float sampleRate{44100.0f};
+        Oscillator osc1, osc2;
+
+        struct Input
+        {
+            float firstFrequency {},secondFrequency {};
+            float pulseWidth {0.5f},mix {},fmDepth {};
+            bool sync {},ring {};
+            float subGain {};
+            int subShape {},subOctave {-1};
+            const WaveTableBank* bank {};
+            float pulseWidthBins {-1},firstPitch {},secondPitch {};
+            bool pitchReceiver {},correctFmPhase {},fmTargetActive {};
+        };
+
+        void prepare(const ::synth1x::audio::ProcessSpec& spec) {
+            subRead={};
+            oversampledSlave.reset();
+            sampleRate = spec.sampleRate;
+            osc1.setSampleRate(sampleRate);
+            osc2.setSampleRate(sampleRate);
+        }
+        void reset()
+        {
+            subRead={};
+            osc1.reset();
+            osc2.reset();
+            stackPhases.fill(0);
+            subSharedPhase=0;
+            fmPhase.reset();
+            oversampledSlave.reset();
+        }
+        void resetFmPhase() noexcept { fmPhase.reset(); }
+        void resetPhase(float phase01) {
+            fmPhase.reset();
+            oversampledSlave.reset();
+            osc1.resetPhase(phase01);
+            osc2.resetPhase(phase01);
+        }
+        uint32_t getOsc1Phase() const noexcept { return osc1.getPhaseFixed27(); }
+        std::array<uint32_t,4> readPhaseWords() const noexcept {
+            return {{osc1.getPhaseFixed27(),osc2.getPhaseFixed27(),
+                     osc1.getPhaseIncFixed27(),osc2.getPhaseIncFixed27()}};
+        }
+
+        float resolvePulseWidth(float width,float control) noexcept
+        {
+            // Only value conversion is cached. Phase, receivers and random state
+            // still advance on their original sample/segment boundaries.
+            if(!pulseWidthReady || width!=pulseWidthSource || control!=pulseWidthControl)
+            {
+                pulseWidthBins=ModulationEnvelope::pulseWidthForDial(fractionalDial(width),control);
+                pulseWidthSource=width;pulseWidthControl=control;pulseWidthReady=true;
+            }
+            return pulseWidthBins;
+        }
+
+        float processSample(const Input& input)
+        {
+            float output;
+            renderPreparedFrame<false>(&output,1,input,prepareFrame(input));
+            return output;
+        }
+
+        void processFrame(float* output,int factor,const Input& input)
+        {
+            renderPreparedFrame<true>(output,factor,input,prepareFrame(input));
+        }
+
+        // The caller supplies constant frequencies and width, with zero FM
+        // and no ring. Only the noise slave handles sync in this path.
+        bool supportsFixedSpan(const WaveTableBank* bank,bool sync=false) const noexcept
+        {
+            const bool stack=stackDial>=0.5f && bank;
+            return !fmPhase.hasHistory() && params.osc1Wave!=4 && (!sync || params.osc2Wave==4) &&
+                   (!stack || params.osc2Wave!=4) &&
+                   (!stack || (params.osc1Wave>=0 && params.osc1Wave<=3));
+        }
+
+        enum class RenderPath { frame, independentRun, coupledRun };
+
+        RenderPath selectRenderPath(const WaveTableBank* bank,bool sync,bool ring,bool hasFm) const noexcept
+        {
+            if(!ring && !hasFm && supportsFixedSpan(bank,sync))
+                return RenderPath::independentRun;
+            if(params.osc1Wave==4 || params.osc2Wave==4)
+                return RenderPath::frame;
+            return RenderPath::coupledRun;
+        }
+
+        void renderFixedSpan(float* output,int count,const Input& input)
+        {
+            const bool noise=params.osc2Wave==4;
+            const auto reads=prepareFrame(input,noise);
+            const float mix=input.mix,vol1=1.0f-mix,scale=reads.scale;
+            const auto firstPhase=osc1.phaseRun();
+            const auto secondPhase=osc2.phaseRun();
+            const auto firstAt=[&](int i) {return reads.first.at(firstPhase(i));};
+            const auto secondAt=[&](int i) {return reads.second.at(secondPhase(i));};
+            // Only OSC2 zero crossings need the muted Stack sum. Advance all lanes once per span.
+            if(reads.stack && mix==1.f && !noise)
+            {
+                const auto stackAt=[&](int i) {
+                    const auto lanePhase=[&](size_t lane){return stackPhases[lane]+stackIncrements[lane]*i;};
+                    return readStack<false>(reads,0,nullptr,nullptr,firstPhase(i),
+                        subSharedPhase+osc1.getPhaseIncFixed27()*i,input.subOctave<0,lanePhase).main;
+                };
+                mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                    stackPhases[lane]+=stackIncrements[lane]*count;
+            }
+            else if(noise)
+            {
+                // Noise clocks even when muted and has no slave phase advance.
+                for(int i=0;i<count;++i)
+                {
+                    const float s2=osc2.readSample(4,input.pulseWidth,0,input.bank)*.65f;
+                    output[i]=(firstAt(i)*vol1+s2*mix)*scale;
+                    if(input.sync)osc2.synchronizeNoise(firstPhase(i),firstPhase(i+1));
+                }
+            }
+            else if(const float* stackTable=reads.stack)
+            {
+                const auto width=reads.first.widthCoordinate();
+                // Select the pulse reader once per span, outside the lane loop.
+                if(!width.low)
+                    renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
+                        return OscillatorStack::read(stackTable,phase);
+                    });
+                else
+                    renderStackLanes<true>(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
+                        return OscillatorStack::read(stackTable,phase,width);
+                    });
+                const float gain=params.osc1Wave==1 ? 0.15f : 0.3f;
+                const auto stackAt=[&](int i) {return output[i]*gain;};
+                mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
+            }
+#if SYNTH1X_STEREO_UNFUSED
+            // Inlining both linear reads can change which mix product is fused on FMA targets.
+            else if(reads.first.table && reads.second.table && !reads.first.pulseOffset && !reads.second.pulseOffset)
+                mixFixedSpan(output,count,mix,scale,
+                    [&](int i){return WaveTableRead::linear(reads.first.table,firstPhase(i));},
+                    [&](int i){return WaveTableRead::linear(reads.second.table,secondPhase(i));});
+#endif
+            else mixFixedSpan(output,count,mix,scale,firstAt,secondAt);
+            osc1.setPhaseFixed27(firstPhase(count));
+            if(!noise)osc2.setPhaseFixed27(secondPhase(count));
+            if(input.subGain>0)
+                addFixedSub(output,count,input,reads,vol1,scale);
+            subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
+        }
+
+        // Tonal reads depend on pitch and width. Coupling still uses each
+        // sample's modulator, FM carry and master wrap before advancing phases.
+        void renderCoupledRun(float* output,int count,Input input,const FmControl* fm)
+        {
+            const auto reads=prepareFrame(input);
+            for(int i=0;i<count;++i)
+            {
+                input.fmDepth=fm[i].depth;
+                input.fmTargetActive=fm[i].targetActive;
+                renderPreparedFrame<false>(output+i,1,input,reads);
+            }
+        }
+
+    private:
+        template<class First,class Second>
+        static void mixFixedSpan(float* output,int count,float mix,float scale,First firstAt,Second secondAt)
+        {
+            // At a zero crossing the muted signal still determines the sign of zero.
+            const auto solo=[&](auto audible,auto muted,float gain) {
+                for(int i=0;i<count;++i)
+                {
+                    const float value=audible(i);
+                    output[i]=(value!=0.0f ? value : value+muted(i)*gain)*scale;
+                }
+            };
+            if(mix==0.0f)solo(firstAt,secondAt,mix);
+            else if(mix==1.0f)solo(secondAt,firstAt,0.0f);
+            else
+            {
+                const float vol1=1.0f-mix;
+                for(int i=0;i<count;++i)
+                    output[i]=(firstAt(i)*vol1+secondAt(i)*mix)*scale;
+            }
+        }
+
+        static float resolveFrequencyHz(float base,float pitch,bool modulated)
+        {
+            return std::min(modulated ? ModulationEnvelope::pitchFrequency(base,pitch) : base,22000.0f);
+        }
+
+        const float* selectStackTable(const WaveTableBank& bank,float frequency,
+                                      const Oscillator::WaveRead& first) const
+        {
+            const int wave=params.osc1Wave;
+            if(wave==0 || wave==2)return first.table;
+            if(wave==1)return first.pulseOffset ? first.table : nullptr;
+            if(wave==5)return bank.getNativeTableFor(5,frequency).first;
+            // Sine Stack selects by requested frequency. The ordinary sine
+            // reader uses the frequency reconstructed from its phase increment.
+            return bank.getTableFor(wave,frequency).first;
+        }
+
+        void updateStackFrequencies(float base)
+        {
+            if(stackBase != base || cachedStackDial != stackDial)
+            {
+                stackFrequencies=OscillatorStack::frequencies(base,stackDial);
+                stackIncrementRate=0;
+                stackBase=base;cachedStackDial=stackDial;
+            }
+        }
+
+        void updateStackIncrements(float pitch)
+        {
+            if(stackIncrementRate!=sampleRate || stackIncrementPitch!=pitch)
+            {
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                {
+                    const float frequency=pitch!=0
+                        ? ModulationEnvelope::pitchFrequency(stackFrequencies[lane],pitch)
+                        : std::min(stackFrequencies[lane],22000.0f);
+                    stackIncrements[lane]=compatiblePhaseIncrement(frequency,sampleRate);
+                }
+                stackIncrementRate=sampleRate;
+                stackIncrementPitch=pitch;
+            }
+        }
+
+        // Pulse reads several bins per lane. A separate phase loop keeps those updates vectorizable.
+        // For single-bin reads, advance each lane as soon as its sample has been summed.
+        template<bool pulse=false,class Read>
+        void renderStackLanes(float* output,int count,uint32_t main,std::array<uint32_t,8>& phases,
+                              Read read,bool mainFirst=false) const
+        {
+            auto current=phases;
+            const auto step=osc1.getPhaseIncFixed27();
+            for(int i=0;i<count;++i)
+            {
+                float sum=mainFirst ? read(main)+read(current[0]) : read(current[0])+read(main);
+                if constexpr(!pulse)current[0]+=stackIncrements[0];
+                for(size_t lane=1;lane<current.size();++lane)
+                {
+                    sum+=read(current[lane]);
+                    if constexpr(!pulse)current[lane]+=stackIncrements[lane];
+                }
+                output[i]=sum;
+                if constexpr(pulse)
+                    for(size_t lane=0;lane<current.size();++lane)current[lane]+=stackIncrements[lane];
+                main+=step;
+            }
+            phases=current;
+        }
+
+        const float* selectSubTable(const Input& input,float f1,bool stack)
+        {
+            if(!input.bank || !(input.subGain>0))return nullptr;
+            const bool native=!stack || (input.subShape>=0 && input.subShape<=2);
+            const float hz=f1*(input.subOctave<0 ? 0.5f : 1.0f);
+            return subRead.select(*input.bank,input.subShape,hz,native);
+        }
+
+        struct FrameReads
+        {
+            Oscillator::WaveRead first,second;
+            const float* stack {};
+            const float* sub {};
+            float scale {};
+            bool stackEnabled {};
+        };
+
+        void addFixedSub(float* output,int count,const Input& input,const FrameReads& reads,
+                         float vol1,float scale)
+        {
+            const auto* table=reads.sub;
+            const bool down=input.subOctave<0;
+            uint32_t main=subSharedPhase;
+            if(!reads.stackEnabled)
+            {
+                if(!table)return;
+                for(int i=0;i<count;++i)
+                {
+                    const auto phase=SubOscillator::readPhase(main,down);
+                    const float sub=WaveTableRead::linear<WaveTableRead::FractionScale::afterMultiply>(table,phase);
+                    output[i]+=(sub*(vol1*scale))*input.subGain;
+                    main+=osc1.getPhaseIncFixed27();
+                }
+                return;
+            }
+            if(!reads.stack || !table)
+            {
+                for(int i=0;i<count;++i)output[i]+=(0.0f*vol1*input.subGain)*scale;
+                return;
+            }
+            // Replay the unsigned lane increments from their starting words.
+            // Only the primary render commits lane state.
+            auto phases=stackPhases;
+            for(size_t lane=0;lane<phases.size();++lane)
+                phases[lane]-=stackIncrements[lane]*static_cast<uint32_t>(count);
+            std::array<float,64> sub;
+            for(int pos=0;pos<count;)
+            {
+                const int n=std::min(count-pos,static_cast<int>(sub.size()));
+                renderStackLanes(sub.data(),n,main,phases,[&](uint32_t phase) {
+                    return OscillatorStack::read(table,SubOscillator::readPhase(phase,down));
+                },down);
+                for(int i=0;i<n;++i)output[pos+i]+=((sub[i]*0.3f)*vol1*input.subGain)*scale;
+                main+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(n);
+                pos+=n;
+            }
+        }
+
+        FrameReads prepareFrame(const Input& input,bool deferNoiseRead=false)
+        {
+            const float f1=resolveFrequencyHz(input.firstFrequency,input.firstPitch,input.pitchReceiver);
+            const float f2=resolveFrequencyHz(input.secondFrequency,input.secondPitch,input.pitchReceiver);
+            osc1.updatePhaseIncrement(f1);
+            osc2.updatePhaseIncrement(f2);
+            FrameReads reads;
+            const float bins=input.pulseWidthBins>=0 ? input.pulseWidthBins : resolvePulseWidth(input.pulseWidth,0.0f);
+            // A fixed span clocks the noise generator once per output sample.
+            if(!deferNoiseRead)reads.second=osc2.prepareRead(params.osc2Wave,input.pulseWidth,input.bank,bins);
+            reads.first=osc1.prepareRead(params.osc1Wave,input.pulseWidth,input.bank,bins);
+            reads.scale=SubOscillator::normalizer(input.subGain,input.mix);
+            reads.stackEnabled=stackDial>=0.5f && input.bank;
+            reads.sub=selectSubTable(input,f1,reads.stackEnabled);
+            if(reads.stackEnabled)
+            {
+                updateStackFrequencies(input.firstFrequency);
+                reads.stack=selectStackTable(*input.bank,f1,reads.first);
+                if(reads.stack)updateStackIncrements(input.firstPitch);
+            }
+            return reads;
+        }
+
+        OscillatorSync::SlaveFrame prepareSlaveFrame(const Input& input,int count,
+                                                     const FmPhaseCorrection::Advance& fm)
+        {
+            const auto start=osc1.getPhaseFixed27();
+            const bool fineSync=count>1 && input.sync && params.osc2Wave!=4 && !input.ring &&
+                input.fmDepth==0 && !fmPhase.hasHistory() && fm.referenceOffset==0 && fm.referenceBefore==start;
+            return oversampledSlave.prepare(fineSync,count,start,fm.referenceAfter,
+                osc1.getPhaseIncFixed27(),osc2.getPhaseFixed27(),osc2.getPhaseIncFixed27());
+        }
+
+        struct StackSample { float main,sub; };
+
+        template<bool oversampled,class LanePhase>
+        StackSample readStack(const FrameReads& reads,int step,const float* fineStack,const float* fineSub,
+                              uint32_t firstPhase,uint32_t subPhase,bool down,LanePhase lanePhase) const
+        {
+            // The lower Sub octave adds the root first. Keep the lane order for both sums.
+            const auto sum=[&](auto read,uint32_t root,bool rootFirst) {
+                const uint32_t lane0=lanePhase(0);
+                float value=rootFirst ? read(root)+read(lane0) : read(lane0)+read(root);
+                for(size_t lane=1;lane<stackPhases.size();++lane)value+=read(lanePhase(lane));
+                return value;
+            };
+            const auto width=reads.first.widthCoordinate();
+            float main;
+            if(oversampled && step && fineStack)
+                main=sum([&](uint32_t phase){return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,width);},firstPhase,false);
+            else
+                main=sum([&](uint32_t phase){return OscillatorStack::read(reads.stack,phase,width);},firstPhase,false);
+
+            float sub=0.f;
+            if(reads.sub)
+            {
+                const auto subAt=[&](uint32_t phase){return SubOscillator::readPhase(phase,down);};
+                if(oversampled && step && fineSub)
+                    sub=sum([&](uint32_t phase){return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,subAt(phase));},subPhase,down);
+                else
+                    sub=sum([&](uint32_t phase){return OscillatorStack::read(reads.sub,subAt(phase));},subPhase,down);
+            }
+            main*=params.osc1Wave==1 ? 0.15f : 0.3f;
+            return {main,sub};
+        }
+
+        void advanceFrame(bool sync,const FmPhaseCorrection::Advance& fm)
+        {
+            subSharedPhase+=osc1.getPhaseIncFixed27()+fm.audibleOffset;
+            osc1.advancePhase(fm.audibleOffset);
+            if(params.osc2Wave==4)
+            {
+                if(sync)osc2.synchronizeNoise(fm.referenceBefore,fm.referenceAfter);
+            }
+            else if(sync)
+            {
+                const auto next=OscillatorSync::advance(fm.referenceBefore,osc2.getPhaseFixed27(),
+                    osc1.getPhaseIncFixed27(),osc2.getPhaseIncFixed27(),fm.referenceOffset);
+                osc2.setPhaseFixed27(next.second);
+            }
+            else osc2.advancePhase();
+        }
+
+        template<bool oversampled>
+        void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads)
+        {
+            const int sampleCount=oversampled ? factor : 1;
+            const uint32_t firstStart=osc1.getPhaseFixed27();
+            const auto& secondRead=reads.second;
+            const bool ringUsesFmGain=input.ring && (input.fmDepth!=0 || input.fmTargetActive);
+            const float* fineFirst=nullptr;
+            const float* fineSecond=nullptr;
+            if constexpr(oversampled)
+            {
+                if(!reads.stack)fineFirst=reads.first.fineTable(input.bank,params.osc1Wave);
+                fineSecond=secondRead.fineTable(input.bank,params.osc2Wave);
+            }
+
+            const auto scaleSecond=[&](float value) {
+                if(params.osc2Wave==4 && !ringUsesFmGain)value*=.65f;
+                if(params.osc2Wave==1 && ringUsesFmGain)value*=2.0f;
+                return value;
+            };
+            const uint32_t secondStart=osc2.getPhaseFixed27();
+            const float fmSource=scaleSecond(secondRead.at(secondStart));
+
+            // Native isolated two-tone/noise captures use a linear crossfade.
+            const float vol1 = 1.0f - input.mix;
+            const float vol2 = input.mix;
+            const float scale = reads.scale;
+
+            // Native Windows kernels use MULSS then CVTTSS2SI, not nearest rounding.
+            // VCO dispatch tests Ring (+0x168) before its FM branch. The
+            // audited ring kernel advances both phases without an FM offset.
+            const auto fmAdvance=fmPhase.advance(input.ring ? 0.0f : input.fmDepth,fmSource,
+                osc1.getPhaseIncFixed27(),firstStart,input.correctFmPhase && !input.ring);
+            const uint32_t phaseAdd=fmAdvance.audibleOffset;
+            const int64_t firstAdvance=int64_t(osc1.getPhaseIncFixed27())+static_cast<int32_t>(phaseAdd);
+
+            const auto& firstRead=reads.first;
+            const bool down=input.subOctave<0;
+            const float* stackTable=reads.stack;
+            const float* subTable=reads.sub;
+            const float* fineStack=nullptr;
+            const float* fineSub=nullptr;
+            if constexpr(oversampled)
+            {
+                if(stackTable)
+                    fineStack=input.bank->fineTableFor(params.osc1Wave==1 ? 5 : params.osc1Wave,stackTable);
+                if(subTable)
+                    fineSub=input.bank->fineTableFor(input.subShape,subTable);
+            }
+
+            // Every Stack lane receives the same signed FM offset.
+            std::array<int64_t,8> laneAdvance;
+            if(stackTable)
+            {
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                    laneAdvance[lane]=int64_t(stackIncrements[lane])+static_cast<int32_t>(phaseAdd);
+            }
+            const uint32_t slaveIncrement=osc2.getPhaseIncFixed27();
+            OscillatorSync::SlaveFrame slaveFrame{};
+            if constexpr(oversampled)
+                slaveFrame=prepareSlaveFrame(input,sampleCount,fmAdvance);
+
+            // Oversampling factors are powers of two. Bias negative FM offsets so
+            // the arithmetic shift rounds toward zero, as signed division does.
+            const int shift=std::countr_zero(static_cast<unsigned>(sampleCount));
+            for(int step=0;step<sampleCount;++step)
+            {
+                const auto offset=[&](int64_t delta) {
+                    const auto product=delta*step;
+                    return static_cast<uint32_t>((product+(product<0 ? sampleCount-1 : 0))>>shift);
+                };
+                const uint32_t firstOffset=offset(firstAdvance);
+                const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
+                const uint32_t subPhase=subSharedPhase+firstOffset;
+
+                float second;
+                if constexpr(oversampled)
+                {
+                    const auto phase=slaveFrame.phaseAt(step,offset(slaveIncrement));
+                    if(step==0)second=phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
+                    else second=scaleSecond(secondRead.fineAt(fineSecond,phase));
+                }
+                else second=fmSource;
+
+                float first;
+                float sub=0.0f;
+                // Ring still needs OSC1. At zero, its sign can affect the mixed sample.
+                if(stackTable && !input.ring && vol1==0.f && second!=0.f)
+                    first=0.f;
+                else if(stackTable)
+                {
+                    // Share the signed FM offsets between the main and Sub reads.
+                    std::array<uint32_t,8> phases;
+                    for(size_t lane=0;lane<phases.size();++lane)
+                        phases[lane]=stackPhases[lane]+offset(laneAdvance[lane]);
+                    const auto lanePhase=[&](size_t lane) {return phases[lane];};
+                    const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
+                        firstPhase,subPhase,down,lanePhase);
+                    first=stack.main;
+                    sub=input.ring ? stack.sub : stack.sub*0.3f;
+                }
+                else if constexpr(oversampled)
+                    first=step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
+                else first=firstRead.at(firstPhase);
+
+                float combined=input.ring ? ((second*(vol2*scale))*first+first*(vol1*scale))
+                                          : (first*vol1+second*vol2)*scale;
+                if(input.subGain>0 && reads.stackEnabled)
+                    combined+=(sub*vol1*input.subGain)*scale;
+                else if(subTable)
+                {
+                    const auto phase=SubOscillator::readPhase(subPhase,down);
+                    constexpr auto scaleOrder=WaveTableRead::FractionScale::afterMultiply;
+                    const float value=oversampled && step && fineSub
+                        ? WaveTableRead::linear<scaleOrder,WaveTableBank::fineBits>(fineSub,phase)
+                        : WaveTableRead::linear<scaleOrder>(subTable,phase);
+                    combined+=(value*(vol1*scale))*input.subGain;
+                }
+                output[step]=combined;
+            }
+
+            // Commit phase state once, after all intermediate samples.
+            if(stackTable)
+                for(size_t lane=0;lane<stackPhases.size();++lane)
+                    stackPhases[lane]+=static_cast<uint32_t>(laneAdvance[lane]);
+
+            advanceFrame(input.sync,fmAdvance);
+        }
+
+        FmPhaseCorrection fmPhase;
+        OscillatorSync::OversampledSlave oversampledSlave;
+        std::array<uint32_t,8> stackIncrements {};
+        float stackIncrementRate {},stackIncrementPitch {};
+        SubOscillator::TableCache subRead;
+        float pulseWidthSource{},pulseWidthControl{},pulseWidthBins{};
+        bool pulseWidthReady{};
+    };
+}

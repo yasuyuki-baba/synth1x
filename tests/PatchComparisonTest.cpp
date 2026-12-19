@@ -98,3 +98,53 @@ TEST(PatchComparison, InvalidInactivePayloadAndSelectionRejectTheWholeRecall)
         EXPECT_EQ(restorePresetSession(bad.data(),bad.size(),p,view),-1);EXPECT_EQ(p.saveState(),before);
     }
 }
+
+TEST(PatchComparison, DisabledMidiDestinationsRoundTripInBothSlotsAndLegacySessions)
+{
+    ProcessorBridge source, recalled;
+    PresetBrowserState view, browser;
+    PatchComparison comparison, restored;
+    ASSERT_TRUE(source.setMidiDestination(0,-1));
+    view.capture(source);
+    comparison.reset(source,view);
+    ASSERT_TRUE(source.setMidiDestination(1,-1));
+    view.capture(source);
+    for (bool dual : {false,true})
+    {
+        auto saved=savePresetSession(source,view,dual ? &comparison : nullptr);
+        ASSERT_EQ(restorePresetSession(saved.data(),saved.size(),recalled,browser,&restored),saved.size());
+        EXPECT_EQ(browser.baseline,view.baseline);
+        EXPECT_FALSE(browser.modified(recalled));
+        ASSERT_TRUE(restored.select(1,recalled,browser));
+        EXPECT_FALSE(browser.modified(recalled));
+        EXPECT_EQ(browser.baseline,dual ? comparison.other().identity.baseline : view.baseline);
+    }
+    view.baseline[87]=-0.5;
+    EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize(),browser));
+    view.capture(source);
+    view.baseline[86]=view.baseline[87];
+    EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize(),browser));
+}
+
+TEST(PatchComparison, EscapedPatchTextCanExceedTheSourceLimitInEitherSlot)
+{
+    ProcessorBridge source,recalled;
+    PresetBrowserState view,browser;
+    PatchComparison comparison,restored;
+    std::string error;
+    const std::string text="Large\nver=113\n19,50\n"+std::string(900000,'\n');
+    ASSERT_TRUE(source.loadPatch(text,error))<<error;
+    view.capture(source);
+    comparison.reset(source,view);
+    const auto saved=savePresetSession(source,view,&comparison);
+    ASSERT_GT(source.saveState().size(),4u*1024*1024);
+    ASSERT_EQ(restorePresetSession(saved.data(),saved.size(),recalled,browser,&restored),saved.size());
+    EXPECT_EQ(recalled.saveState(),source.saveState());
+    ASSERT_TRUE(restored.select(1,recalled,browser));
+    EXPECT_EQ(recalled.saveState(),source.saveState());
+    EXPECT_FALSE(source.loadPatch(text+'\0'+"ignored",error));
+    auto malformed=source.saveState();
+    malformed[malformed.size()-2]=0;
+    EXPECT_FALSE(recalled.tryRestoreState(malformed.data(),malformed.size()));
+    EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize()+'\0'+"ignored",browser));
+}

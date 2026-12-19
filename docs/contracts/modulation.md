@@ -106,9 +106,7 @@ admission does not select an alternative tuning or bend transfer.
 [ModulationBehaviorTest.cpp](../../tests/ModulationBehaviorTest.cpp) checks
 waveform bounds, depth/phase, tempo response, key synchronization, disabled shared
 clock advancement and read-only consumer access.
-The tests do not prove all combinations
-of edits, prepares, MIDI traffic or sample rates. [Shared modulation](../architecture/shared-modulation.md)
-defines the component ownership and ordering boundary.
+Coverage is limited to the tested edit sequences, MIDI traffic and sample rates.
 
 [HistoryQueueBehaviorTest.cpp](../../tests/HistoryQueueBehaviorTest.cpp) checks
 queue saturation, wraparound/reuse, concurrent producers and bridge recovery of
@@ -116,14 +114,11 @@ publication after a drain. The realtime suite also checks that draining a satura
 history queue does not use the measured heap allocators.
 
 Amplitude control composition retains each slot's physical held spans. Preserve aligned gain storage, per-core VCA state and
-release/retirement behavior. Sustain-stage VCA gain changes may carry an explicit
-interpolation horizon across buffer fragments for declared gain dispatches and
-generated ARP events. ARP gain spans follow a 64-frame grid anchored to the
-Engine sample position. Known MIDI, ARP and receiver boundaries cap repeated
-spans, including events that emit no note. This gain-only grid does not partition
-or advance shared LFO/ARP clocks. Complete physical receiver dispatches use their actual
-length; do not extend them with an unconditional64-frame horizon. Receiver-provided held spans bound
-that horizon; a call without one declares a complete gain dispatch. Keep amplitude
+release/retirement behavior. An explicitly declared VCA interpolation can continue
+across fragments of that dispatch. The engine's host callbacks, MIDI events,
+generated ARP boundaries and receiver changes delimit complete dispatches.
+Each uses its actual frame count, including callbacks shorter than the prepared
+maximum and the final partial workspace of a long callback. Keep amplitude
 envelope lifetime separate from gain interpolation. Release segments retain their
 remaining natural horizon when a buffer ends inside an explicitly extended
 dispatch; complete native dispatches retain their original progression.
@@ -137,7 +132,8 @@ Engine stores physical pan controls at each MIDI subregion's depth. Output
 consumes each active slot once, using that prepared value and its held span.
 
 All pan LFO inputs use the existing output cubic response, smoothing and
-retained device state after MultiFX/Tone and before wet effects. Voice consumes
+retained device state after MultiFX/Tone and before wet effects. The output
+balance slew retains its 88.2-frame half-life across host sample rates. Voice consumes
 no global pan-LFO offset; its core/unison placement remains separate. Output
 chunks must stay within the current prepared source block, including oversized
 host callbacks. Preserve admitted output-region timing, semantic-silence behavior

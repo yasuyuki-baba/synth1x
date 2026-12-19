@@ -20,6 +20,10 @@ TEST(EditorKeyboard, MatchesCheapSynthKeysAndIgnoresRepeatAndShortcutPresses) {
     }
     const auto count=events.size();
     EXPECT_FALSE(keyboard.key('A',false,true,send));
+    EXPECT_FALSE(keyboard.key('A',false,false,send)); // Repeat after releasing Ctrl.
+    EXPECT_FALSE(keyboard.key('A',true,false,send));
+    EXPECT_FALSE(keyboard.key('S',false,true,send));
+    EXPECT_FALSE(keyboard.key('S',true,true,send));
     EXPECT_FALSE(keyboard.key('Q',false,false,send));
     EXPECT_FALSE(keyboard.key(0x141,false,false,send));
     EXPECT_EQ(events.size(),count);

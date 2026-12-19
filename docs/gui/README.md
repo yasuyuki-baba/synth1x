@@ -21,7 +21,8 @@ selector. Inputs are CC1–CC11, channel aftertouch and pitch bend, stored as th
 original MIDI source words. Destinations are grouped by synthesis/effect section
 to keep menus within the editor; None stays at the root. Destinations retain
 their source parameter IDs; None stores -1. Sensitivity displays signed -100% to +100%, with source dials
-63–64 neutral; numeric entry still edits the original 0–127 source dial. These
+63–64 neutral. Double-clicking either Sensitivity knob sets it to 0% (source dial 64).
+Numeric entry edits the original 0–127 source dial. These
 assignments belong to the sound, rather than a global MIDI Learn map.
 CC7 also controls the instance's output volume independently of the two
 assignments. It starts at 64 and stays separate from the saved Master volume.
@@ -61,7 +62,8 @@ uses the short display name Rnd smooth. Source words and saved controls are unch
 The standard 1280-by-840 view remains supported. Knob label/value bands reserve
 space for the larger text. Panel side padding is 8 units and controls start 38
 units below the panel top. Both LFOs use a selector row followed by Rate, Amount,
-Tempo and Key sync, with full-size Rate/Amount knobs. Chorus uses three full-width
+Tempo and Key sync, with full-size Rate/Amount knobs. Both LFO To selectors label
+the oscillator pulse-width destination "Pulse Width". Chorus uses three full-width
 lower-row columns.
 Use Synth1's original functional groupings as a reference while retaining the
 larger Nord Lead 2-inspired Cutoff and its filter emphasis. Oscillator rows frame
@@ -154,6 +156,14 @@ Ctrl/Command/Alt shortcuts remain available. Text entry releases and suspends PC
 notes. Hiding the keyboard, losing editor focus or closing the editor releases
 PC notes and the mouse key retained by the standard control.
 
+On Linux, the standalone app and X11 plug-in editor receive native key events
+over the editor's own X11 connection. iPlug2 requests detectable auto-repeat
+for that connection and filters legacy release/press repeat pairs before
+key translation. VST3 host-forwarded key callbacks can also reach the shared
+keyboard handler. That API can report repeated presses as key-down events but
+provides no metadata to identify a forwarded release/press pair as repeat.
+Hosts may consume keyboard shortcuts before the plug-in receives them.
+
 The on-screen keyboard uses iPlug2's `IVKeyboardControl` for drawing, hit testing,
 dragging and velocity. Mouse and PC notes enter the framework's
 `SendMidiMsgFromUI()` queue and reach the same `ProcessMidiMsg()` path as host
@@ -189,27 +199,12 @@ reads or invalid source loads preserve valid state. State recall retains source
 text and its patch display name and does not require the source ZIP. UI notifications must not sweep imported
 values through native setters and thereby change loading history.
 
-The SDK-independent presentation headers live in `projects/Synth1X/src/editor`
-under `synth1x::editor`; `src/host` owns the processor/state and catalog boundaries.
-The header audit compiles each presentation header independently and rejects
-dependencies on host/engine objects or iPlug2. `ParameterPresentation` is shared
-with native host parameter registration without depending on ProcessorBridge.
+The plugin owns the catalog, selection and dialog lifetime. Controls borrow
+them. Keep presentation code independent of the SDK and send keyboard input
+to the processor as MIDI.
 
-The native adapter is split by responsibility: `Synth1XEditor.cpp` coordinates
-layout, page visibility and editor lifetime; `editor/EditorControls` owns drawing
-and control input; `editor/Synth1XLibraryEditor.cpp` owns catalog/menu/dialog actions
-and host notification after a successful sound transaction. The native keyboard
-focus helper checks the editor view on Windows/macOS; `ComputerKeyboard` owns the
-SDK-independent PC key map and release behavior. The standard iPlug2 keyboard
-owns mouse interaction; ProcessorBridge receives only MIDI messages. Shared
-native tags and appearance helpers keep layout and library updates consistent. Catalog, selection
-and dialog lifetime remain owned by the plugin wrapper. Controls borrow them. Both native
-build paths consume the same editor source list.
-
-The portable suite checks control placement and bounds in
-[EditorLayoutTest.cpp](../../tests/EditorLayoutTest.cpp). Check label fit, disabled
-controls and scaling in the running editor. For screenshots, follow the
-[native Windows APP capture procedure](../validation/manual-platform.md#native-windows-app-capture).
+Check label fit, disabled controls and scaling in the running editor using
+the [manual platform guide](../validation/manual-platform.md#host-acceptance).
 
 Momentary editor actions use the shared native ActionButtonControl, which starts
 the SDK completion animation before invoking application code. Click feedback

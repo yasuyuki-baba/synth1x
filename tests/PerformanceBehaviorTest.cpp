@@ -187,13 +187,106 @@ TEST(PerformanceBehavior, PerformanceMessagesNeverModifySavedPatchOrSourceGetter
     }
 }
 
+TEST(ControllerBehavior, RoutedPanMatchesStaticBalanceOnHeldAndSubsequentNotes)
+{
+    const std::vector<Event> events{{0,0x90,60,40},{1024,0xb0,1,32},{2048,0xb0,1,127},
+        {3072,0x80,60,0},{3584,0x90,60,90},{4608,0xb0,1,0}};
+    constexpr int frames=6144;
+    const auto patch=hostvalidation::patch()+"30,110\n";
+    for(int depth:{0,127})
+    {
+        const auto routed=render(events,{256},patch+"50,"+std::to_string(depth)+"\n86,45057\n87,90\n",frames);
+        const std::array<int,4> dials{64,depth==127 ? 96 : 31,depth==127 ? 127 : 0,64};
+        const std::array<int,5> boundaries{0,1024,2048,4608,frames};
+        for(size_t i=0;i<dials.size();++i)
+        {
+            const auto fixed=render(events,{256},patch+"87,-1\n90,"+std::to_string(dials[i])+"\n",frames);
+            ASSERT_GT(energy(fixed,boundaries[i],boundaries[i+1]),0);
+            EXPECT_TRUE(std::equal(fixed.begin()+2*boundaries[i],fixed.begin()+2*boundaries[i+1],
+                                   routed.begin()+2*boundaries[i]))<<depth<<" at frame "<<boundaries[i];
+        }
+    }
+}
+
+TEST(ControllerBehavior, RoutedGateShortensTheCurrentArpStepAtTheMidiEvent)
+{
+    const auto patch = hostvalidation::patch() + "59,1\n33,18\n50,0\n89,-1\n91,1\n";
+    for (uint8_t cc : {1, 2})
+    {
+        const auto route = patch + "86," + std::to_string(0xb000 + cc) + "\n";
+        const std::vector<Event> events{{1024,0x90,60,100}, {1060,0xb0,cc,110}};
+        // A 1000-frame step starts at 1024. The wheel takes gate 127 to 16
+        // before its new release point, 125 frames into that step.
+        for (int block : {64, 256})
+        {
+            SCOPED_TRACE(::testing::Message() << "CC" << int(cc) << ", block " << block);
+            const auto routed = render(events, {block}, route + "34,127\n87,34\n", 2048);
+            const auto fixed = render(events, {block}, route + "34,16\n87,-1\n", 2048);
+            ASSERT_GT(energy(fixed, 1060, 1149), 0.01);
+            EXPECT_EQ(routed, fixed);
+        }
+    }
+}
+
+TEST(ControllerBehavior, NeutralRoutesPreserveFractionalLevelAndOtherModulation)
+{
+    auto source = hostvalidation::processor();
+    hostvalidation::load(*source, hostvalidation::patch());
+    auto patch = synth1x::parseContinuousPatch(source->savePatch());
+    patch.values[29] = 0.49f;
+    patch.values[50] = 64;
+    patch.values[51] = 127;
+    patch.values[88] = 0xd000; // Channel aftertouch shares the level destination.
+    patch.values[89] = 29;
+    for (uint8_t cc : {1, 2})
+    {
+        SCOPED_TRACE(::testing::Message() << "CC" << int(cc));
+        patch.values[86] = 0xb000 + cc;
+        const std::vector<Event> events{{0,0x90,60,100}, {203,0xb0,cc,127}, {701,0xd0,63,0},
+                                        {1001,0xb0,cc,32}, {1313,0xd0,0,0}, {1900,0xb0,cc,0}};
+        patch.values[87] = -1;
+        const auto reference = render(events, {256}, synth1x::formatContinuousPatch(patch), 2560);
+        patch.values[87] = 29;
+        const auto routed = render(events, {256}, synth1x::formatContinuousPatch(patch), 2560);
+        EXPECT_EQ(routed, reference);
+        EXPECT_GT(energy(routed, 350, 600), 0);
+        EXPECT_GT(energy(routed, 800, 1000), 100 * energy(routed, 350, 600));
+
+        // A neutral level event must also leave modulation of a different destination intact.
+        patch.values[89] = 90; // Aftertouch pans right while the wheel is moving.
+        const auto panned = render(events, {256}, synth1x::formatContinuousPatch(patch), 2560);
+        patch.values[87] = -1;
+        EXPECT_EQ(panned, render(events, {256}, synth1x::formatContinuousPatch(patch), 2560));
+        patch.values[89] = 29;
+    }
+}
+
+TEST(ControllerBehavior, OppositeOffsetsRestoreTheFractionalLevelBeforeTheNextNote)
+{
+    auto source = hostvalidation::processor();
+    hostvalidation::load(*source, hostvalidation::patch());
+    auto patch = synth1x::parseContinuousPatch(source->savePatch());
+    patch.values[29] = 0.49f;
+    patch.values[86] = 0xb001;
+    patch.values[88] = 0xb002;
+    patch.values[50] = 127;
+    patch.values[51] = 0;
+    const std::vector<Event> events{{32,0xb0,1,100}, {66,0xb0,2,100}, {113,0x90,60,100}};
+    patch.values[87] = patch.values[89] = -1;
+    const auto dry = render(events, {256}, synth1x::formatContinuousPatch(patch), 1024);
+    ASSERT_GT(energy(dry, 113, 256), 0);
+    patch.values[87] = patch.values[89] = 29;
+    const auto cancelled = render(events, {256}, synth1x::formatContinuousPatch(patch), 1024);
+    EXPECT_EQ(cancelled, dry);
+}
+
 TEST(ControllerBehavior, RoutesSumBeforeClampingAndSelectiveResetPreservesOtherInputs)
 {
     using namespace synth1x::midi;
     ControllerRuntime runtime;
     const std::array<ControllerRoute,2> routes{{{45057,19,64,0,127,1},
                                                {57344,19,64,0,127,-1}}};
-    const auto ignore=[](int,int){};
+    const auto ignore=[](const ControllerRoute&,std::optional<int>){};
     runtime.message(0xb0,1,127,routes,ignore);
     EXPECT_EQ(runtime.dial(0,routes),127);
     runtime.message(0xe0,0,96,routes,ignore); // Half positive bend subtracts 64.
@@ -203,13 +296,13 @@ TEST(ControllerBehavior, RoutesSumBeforeClampingAndSelectiveResetPreservesOtherI
     runtime.message(0xb0,1,0,routes,ignore);
     EXPECT_EQ(runtime.dial(0,routes),0);
     runtime.reset({false,true});
-    EXPECT_EQ(runtime.dial(0,routes),64);
+    EXPECT_EQ(runtime.dial(0,routes),std::nullopt);
     runtime.message(0xb0,1,64,routes,ignore);
     const auto wheel=runtime.inputs[0];
     runtime.reset({false,true});
     EXPECT_EQ(runtime.inputs[0],wheel);
     runtime.reset();
-    EXPECT_EQ(runtime.dial(0,routes),64);
+    EXPECT_EQ(runtime.dial(0,routes),std::nullopt);
 }
 
 TEST(PerformanceBehavior, BendUsesOneReceiverWithChannelIsolationAndNativeOmniIngress)
@@ -376,6 +469,33 @@ TEST(PerformanceBehavior, SameTimeLegatoReplacementRetainsPhysicalAmplitudePhase
     EXPECT_EQ(actual[10],expected[10]);EXPECT_EQ(actual[11],expected[11]);EXPECT_EQ(actual[12],expected[12]);
 }
 
+TEST(PerformanceBehavior, NativeMonoChordStartsOnlyTheLatestPendingKey)
+{
+    for(int mode:{1,2})
+    {
+        const auto patch=hostvalidation::patch(1,mode)+"39,64\n90,0\n";
+        for(const auto& keys:{std::array<int,3>{48,60,67},std::array<int,3>{67,60,48}})
+        {
+            const auto single=render({{13,144,static_cast<uint8_t>(keys[2]),100}},{64},patch,512);
+            const std::vector<Event> chord{{13,144,static_cast<uint8_t>(keys[0]),80},
+                {13,144,static_cast<uint8_t>(keys[1]),90},
+                {13,144,static_cast<uint8_t>(keys[2]),100}};
+            EXPECT_EQ(render(chord,{64},patch,512),single);
+            auto released=chord;
+            released.push_back({255,128,static_cast<uint8_t>(keys[2]),0});
+            released.push_back({255,128,static_cast<uint8_t>(keys[1]),0});
+            released.push_back({255,128,static_cast<uint8_t>(keys[0]),0});
+            EXPECT_EQ(render(released,{64},patch,512),render({
+                {13,144,static_cast<uint8_t>(keys[2]),100},
+                {255,128,static_cast<uint8_t>(keys[2]),0}},{64},patch,512));
+            auto cancelled=chord;
+            cancelled.push_back({13,128,static_cast<uint8_t>(keys[2]),0});
+            EXPECT_EQ(render(cancelled,{64},patch,512),
+                render({{13,144,static_cast<uint8_t>(keys[1]),90}},{64},patch,512));
+        }
+    }
+}
+
 TEST(PerformanceBehavior, PolyphonicChordAssignsRecentKeysToFirstPhysicalCores)
 {
     for(const auto& keys:{std::array<int,3>{48,60,67},std::array<int,3>{67,48,60},std::array<int,3>{67,60,48}})
@@ -515,7 +635,22 @@ TEST(PerformanceBehavior, LargeBendCallbackMatchesItsExplicitMidiRegions)
     EXPECT_EQ(render(events,{257},patch,257),render(events,{60,197},patch,257));
 }
 
-TEST(PerformanceBehavior, UpcomingMidiBoundsProjectedArpeggioGainAtRegionEnd)
+TEST(PerformanceBehavior, FirstArpeggioStepFollowsActualHostCallbackLengths)
+{
+    const auto held=hostvalidation::patch()+"27,0\n";
+    const auto arpeggio=held+"59,1\n31,2\n32,0\n33,11\n34,64\n";
+    const std::vector<Event> events{{13,144,60,100}};
+    // The entire excerpt precedes the first gate. A generated note and an
+    // ordinary note at the same offset therefore share every VCA dispatch.
+    for(const auto& sizes : std::vector<std::vector<int>>{{32},{64},{96},{128},{192},{256},{511},{17,256,32}})
+    {
+        const auto expected=render(events,sizes,held,856);
+        ASSERT_GT(energy(expected,13,300),0.001);
+        EXPECT_EQ(render(events,sizes,arpeggio,856),expected)<<sizes.front();
+    }
+}
+
+TEST(PerformanceBehavior, UpcomingMidiBoundsArpeggioGainAtRegionEnd)
 {
     const auto plain=hostvalidation::patch();
     const auto arpeggio=plain+"59,1\n31,2\n32,0\n33,11\n34,127\n";
@@ -765,29 +900,43 @@ TEST(PerformanceBehavior, IdleLanesFreezeAndLeaveTheSurvivingVoiceBeforeReuse)
     }
 }
 
-TEST(PerformanceBehavior, UnisonAdmissionKeepsNewestNotesWithinPhysicalBudget)
+TEST(PerformanceBehavior, PolyphonicUnisonReusesPhysicalSlotsWithinOneTimestamp)
 {
-    for(int unison:{2,3,8})for(int budget:{4,5,32})for(int frames:{64,127})
+    // Each row starts from an empty pool. Key numbers are in MIDI delivery order.
+    struct Case
     {
-        SCOPED_TRACE(::testing::Message()<<unison<<" / "<<budget<<" / "<<frames);
-        auto p=hostvalidation::processor();
-        hostvalidation::load(*p,hostvalidation::patch(unison)+"94,"+std::to_string(budget)+"\n");
-        p->prepare(48000,frames);
-        for(int key=48;key<72;++key)ASSERT_TRUE(p->enqueueMidi(13,144,key,100));
+        int unison, budget;
+        std::vector<int> keys, expectedSlots;
+    };
+    for(const Case& row : std::vector<Case>{
+        {2,4,{48,50,52,53,55},{52,52,50,50}},
+        {3,5,{60,64,67},{64,60,60,60,64}},
+        {8,5,{60,64,67},{60,60,60,60,60}},
+        {8,16,{60,64,67},{60,60,60,60,60,60,60,60,64,64,64,64,64,64,64,64}},
+        {2,5,{60,64},{64,64,60,60,-1}},
+    })
+    for(int frames:{64,127})
+    {
+        SCOPED_TRACE(::testing::Message()<<row.unison<<" / "<<row.budget<<" / "<<frames);
+        auto processor=hostvalidation::processor();
+        hostvalidation::load(*processor,hostvalidation::patch(row.unison)+"94,"+std::to_string(row.budget)+"\n");
+        processor->prepare(48000,frames);
+        for(int key:row.keys)ASSERT_TRUE(processor->enqueueMidi(13,144,key,100));
         std::vector<float> left(frames),right(frames);
-        ASSERT_TRUE(p->process(left.data(),right.data(),frames,120));
-        std::set<int> actual,expected;
-        const int admitted=std::max(1,budget/unison);
-        for(int key=72-admitted;key<72;++key)expected.insert(key);
-        int cores=0;
+        ASSERT_TRUE(processor->process(left.data(),right.data(),frames,120));
+        std::vector<int> actual(row.budget,-1);
         for(int voice=0;voice<32;++voice)for(int lane=0;lane<8;++lane)
         {
             std::array<uint32_t,16> words{};
-            if(synth1x::readRenderingCoreWords(*p,voice,lane,words) && words[0])
-            {actual.insert(static_cast<int>(words[1]));++cores;}
+            if(synth1x::readRenderingCoreWords(*processor,voice,lane,words) && words[0])
+            {
+                const auto slot=words[15];
+                ASSERT_LT(slot,actual.size());
+                EXPECT_EQ(actual[slot],-1);
+                actual[slot]=static_cast<int>(words[1]);
+            }
         }
-        EXPECT_EQ(actual,expected);
-        EXPECT_EQ(cores,std::min(budget,admitted*unison));
+        EXPECT_EQ(actual,row.expectedSlots);
     }
 }
 

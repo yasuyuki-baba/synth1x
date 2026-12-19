@@ -1,6 +1,7 @@
 # Build directories
 build/
 build_x86/
+/dist/
 bin/
 cmake-build-*/
 build-probe/
@@ -33,8 +34,8 @@ __pycache__/
 *.bak
 
 # License notices shipped with native editor assets
-!projects/Synth1X/resources/IPLUG2-LICENSE.txt
-!projects/Synth1X/resources/fonts/LICENSE.txt
+!Synth1X/resources/*-LICENSE.txt
+!Synth1X/resources/fonts/LICENSE.txt
 
 # Local native capture process logs
 docs/gui/*.log

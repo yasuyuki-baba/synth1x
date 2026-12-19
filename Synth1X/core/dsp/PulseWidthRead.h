@@ -1,0 +1,49 @@
+#pragma once
+#include <algorithm>
+#include <cstdint>
+
+namespace synth1x::dsp
+{
+    // Read the same pulse-offset coordinate for integral and fractional widths.
+    // The caller supplies table reads and retains its lane summation order.
+    struct PulseWidthRead
+    {
+        struct Coordinate
+        {
+            uint32_t low;
+            float fraction;
+
+            // Ordinary oscillators halve each saw difference before blending.
+            // Stack applies its gain after summing all lanes.
+            template<bool halfAmplitude,class Read>
+            float fromSaw(float origin,Read shifted) const noexcept
+            {
+                return at<halfAmplitude>([&](uint32_t offset) {
+                    const float value=origin-shifted(offset);
+                    if constexpr(halfAmplitude)return .5f*value;
+                    return value;
+                });
+            }
+
+            template<bool skipIntegral=false,class Sample> float at(Sample sample) const noexcept
+            {
+                const float first=sample(low);
+                if constexpr(skipIntegral)
+                    if(fraction==0.0f && first!=0.0f)return first;
+                return first+(sample(low+1)-first)*fraction;
+            }
+        };
+
+        static Coordinate prepare(float bins) noexcept
+        {
+            bins=std::clamp(bins,10.0f,2037.0f);
+            const auto low=static_cast<uint32_t>(bins);
+            return {low,bins-low};
+        }
+
+        template<class Sample> static float interpolate(float bins,Sample sample) noexcept
+        {
+            return prepare(bins).at(sample);
+        }
+    };
+}

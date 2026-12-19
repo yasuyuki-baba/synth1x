@@ -6,16 +6,21 @@
 [![iPlug2](https://img.shields.io/badge/Framework-iPlug2-orange.svg)](https://github.com/iPlug2/iPlug2)
 [![DeepWiki](https://img.shields.io/badge/DeepWiki-synth1x-blue.svg)](https://deepwiki.com/yasuyuki-baba/synth1x)
 
-Synth1X is a free, open-source virtual analog subtractive synthesizer with
-Synth1-compatible patch loading. Shape sounds in a single panel and organize
-them in a searchable library with tags and favorites. Synth1X starts with Init
-and an empty library. Add your own `.sy1` files or browse patches directly in
-ZIP, RAR and 7z banks.
+Synth1X is a virtual analog subtractive synthesizer that loads Synth1 patches.
 
-We've tested Synth1X against Synth1 using a large and varied collection of
-patches. We compare how the two synths load each sound and how their waveforms
-match at different pitches.
-For one example, see the [Rydeen audio comparison](#synth1-audio-comparison).
+We played C4 on **2,000 patches** in Synth1X at 1× and in Synth1 v1.13 beta 3.
+The median stereo waveform error was **0.0041%**, and **96%** of patches
+had less than 0.1% error. See the [audio comparison](#synth1-audio-comparison)
+for the full range of results and what accounts for the largest differences.
+
+- Loads Synth1 patches (`.sy1`).
+- Browse ZIP, RAR, and 7z banks directly in a searchable library with tags
+  and favorites.
+- Runs on Windows, macOS (Apple Silicon), and Linux (experimental) as VST3,
+  CLAP, or standalone. AUv2 is available on macOS.
+- Free and open source under [GPL-3.0-or-later](LICENSE).
+
+Synth1X starts with Init and an empty library. No patches are bundled.
 
 ![Synth1X editor showing the Init patch](docs/images/synth1x.png)
 
@@ -92,10 +97,30 @@ See the [migration guide](MIGRATION.md) before upgrading.
 
 ## Synth1 audio comparison
 
-All 15 patches in the official Rydeen bank were rendered with Synth1 and
-Synth1X at C2, C4 and C6. Across the 45 comparisons, the largest normalized
-stereo waveform error (NRMSE) was **0.027%**. Even in that case, the difference
-signal had about **1/3,700** of the Synth1 reference's RMS amplitude, or
+### 2,000 patches at C4
+
+We measured the difference between Synth1X and Synth1 v1.13 beta 3 over
+each 3.5-second recording, including the release. The error is the RMS
+level of the stereo difference divided by the RMS level of the Synth1
+recording. We left the volume and timing unchanged. All 99 controls we
+checked matched on every patch.
+
+![Stereo waveform error for 2,000 patches in ascending order. The median was 0.0041%, the 95th percentile was 0.0767% and the maximum was 3.89%.](docs/images/patch-comparison-2000.png)
+
+The vertical axis uses a logarithmic scale. Each step up means ten times
+the error. Three patches exceeded 1% error. Synth1X keeps fractional volume
+levels as a note fades in. Small differences at this stage can grow when
+an effect such as the Decimator processes the sound.
+
+[Measurement details and analysis of the eight largest differences](docs/validation/reference-comparisons.md#2000-patches-at-c4)
+
+### Rydeen bank at three pitches
+
+In a separate test, we rendered all 15 patches in the official Rydeen bank
+with Synth1 and Synth1X v0.2.0 at C2, C4 and C6. Across the 45 comparisons,
+the largest normalized stereo waveform error (NRMSE) was **0.027%**.
+Even in that case, the difference signal had about **1/3,700** of the
+Synth1 reference's RMS amplitude, or
 **71 dB below** the reference RMS. The 99 compared patch controls matched in
 every run.
 
@@ -105,7 +130,7 @@ Each dot is one patch at one pitch. The panels share a logarithmic scale, with
 smaller errors toward the left. The dashed line marks the project's
 [0.5% comparison target](docs/contracts/validation.md#precision-audio-acceptance).
 
-### Waveform excerpts
+#### Waveform excerpts
 
 ![Separate Synth1 v1.13 beta 3, Synth1X and difference waveforms for Rydeen melo A2 at C4 and Rydeen Strings 1 at C2.](docs/images/rydeen-waveforms.png)
 
@@ -114,6 +139,29 @@ with the largest RMS difference in the left channel. All three traces in each
 column share the same amplitude scale. The bottom row shows the difference
 between Synth1X and Synth1. The NRMSE labels use the full stereo renders.
 [Results and test conditions](docs/validation/reference-comparisons.md#rydeen-bank-comparison)
+
+## Oversampling
+
+Synth1X offers 2×, 4×, 8× and 16× oversampling in addition to its 1× mode.
+Hard sync can generate harmonics above half the output sample rate. These
+can fold back into the audible range as unwanted tones, a form of digital
+distortion called aliasing. Oversampling runs the synth at a higher internal
+sample rate and filters out high frequencies before converting back to the
+output rate, reducing that foldback.
+
+The difference can be easier to hear on high notes with hard sync or
+strong FM, which can generate substantial high-frequency energy. Mellow
+low notes or patches with a low filter cutoff may sound similar across
+settings.
+
+Higher oversampling settings increase CPU load because the synth processes
+more samples. Try playing the same phrase at 1× and 4×, then choose the
+lowest setting that gives you the sound you want.
+
+![Spectra of the same C6 hard-sync note at 1×, 4× and 16×. Harmonic peaks remain visible at every setting, and the peaks between them fall as oversampling increases.](docs/images/oversampling-spectrum.png)
+
+In this example, the ratio of energy between harmonics to energy at the
+harmonics fell by **26 dB at 4×** and **38 dB at 16×** compared with 1×. [Test conditions](docs/validation/reference-comparisons.md#oversampling-example)
 
 ## Development
 
@@ -133,7 +181,12 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
 PURPOSE. See [LICENSE](LICENSE) for the complete terms.
 
-Third-party components and fonts retain their own licenses and notices. This grant
+The editor embeds Liberation Sans and Liberation Mono under the
+[SIL Open Font License 1.1](Synth1X/resources/fonts/LICENSE.txt).
+Native packages include their copyright notices and license in
+`notices/fonts-LICENSE.txt`.
+
+Third-party components retain their own licenses and notices. This grant
 does not establish redistribution rights for separately authored user patches
 or historical assets; see the
 [distribution requirements](docs/publication/README.md).

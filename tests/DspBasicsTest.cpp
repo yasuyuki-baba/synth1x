@@ -1,3 +1,7 @@
+#include "dsp/RandomLfo.h"
+#include "dsp/BiasedOverdriveKernel.h"
+#include "dsp/OverdriveKernel.h"
+#include "dsp/LfoClock.h"
 #include "support/MidiMessages.h"
 #include <gtest/gtest.h>
 #include "dsp/Oscillator.h"
@@ -8,7 +12,9 @@
 #include "support/PooledTestVoice.h"
 #include "SynthEngine.h"
 #include "dsp/VoiceTuning.h"
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <bit>
 #include <cmath>
 #include <vector>
@@ -27,6 +33,117 @@ synth1x::WaveTableBank sineBank()
 }
 }
 
+#if SYNTH1X_DIODE_PAIR
+TEST(FilterBehavior, UnisonPairsMatchScalarAudioAndHistory)
+{
+    using namespace synth1x;
+    const auto bank=sineBank();
+    for(int mode=0;mode<5;++mode)for(int factor:{1,2,4,8,16})
+    {
+        if(!dsp::Filter::supportsPairedMode(mode))continue;
+        SCOPED_TRACE(mode);
+        SCOPED_TRACE(factor);
+        RenderControls params;
+        params.osc1WaveIndex=params.osc2WaveIndex=1.f;
+        params.filterType=mode;
+        params.cutoffIndex=630.f;
+        params.resonanceNorm=.6f;
+        params.filterEnvAmount=.45f;
+        params.filterSaturation=.25f;
+        params.unisonVoices=3;
+        params.unisonDetune=.35f;
+        params.unisonPan=.75f;
+        params.playMode=1;
+        auto a=std::make_unique<test::VoiceStorage>();
+        auto b=std::make_unique<test::VoiceStorage>();
+        SynthVoice scalar(params,a->phase,a->pool),paired(params,b->phase,b->pool);
+        for(auto* storage:{a.get(),b.get()})storage->pool.setAudioFactor(44100,factor);
+        for(auto* voice:{&scalar,&paired})
+        {
+            voice->prepare(44100);
+            voice->setWaveTableBank(&bank);
+            voice->startNote(60,.9f,nullptr,8192);
+        }
+        constexpr int frames=73;
+        for(int count:{3,2,1,3})
+        {
+            params.polyphony=count;
+            std::array<float,2*frames*16> expected{},actual{};
+            float* reference[]{expected.data(),expected.data()+frames*factor};
+            float* candidate[]{actual.data(),actual.data()+frames*factor};
+            audio::AudioBuffer<float> scalarOutput(reference,2,frames),pairedOutput(candidate,2,frames);
+            scalar.setAudioOutput(factor,reference[0],reference[1]);
+            paired.setAudioOutput(factor,candidate[0],candidate[1]);
+            scalar.renderNextBlock(scalarOutput,0,frames);
+            paired.renderPairedFilterBlock(pairedOutput,0,frames);
+            ASSERT_TRUE(std::any_of(expected.begin(),expected.end(),[](float x){return x!=0.f;}));
+            ASSERT_EQ(std::memcmp(actual.data(),expected.data(),2*frames*factor*sizeof(float)),0)<<count;
+            for(int i=0;i<params.unisonVoices;++i)
+            {
+                std::array<uint32_t,22> left{},right{};
+                ASSERT_TRUE(scalar.readRenderingCoreFloatWords(i,left));
+                ASSERT_TRUE(paired.readRenderingCoreFloatWords(i,right));
+                EXPECT_EQ(left,right);
+            }
+        }
+    }
+}
+
+TEST(FilterBehavior, OversampledChordsMatchImmediateRendering)
+{
+    using namespace synth1x;
+    const auto bank=sineBank();
+    for(int mode=0;mode<5;++mode)for(int factor:{2,4,8,16})
+    {
+        if(!dsp::Filter::supportsPairedMode(mode))continue;
+        SCOPED_TRACE(mode);
+        SCOPED_TRACE(factor);
+        const auto render=[&](bool paired) {
+            RenderControls params;
+            params.osc1WaveIndex=params.osc2WaveIndex=1.f;
+            params.filterType=mode;
+            params.cutoffIndex=630.f;
+            params.filterEnvAmount=.45f;
+            params.resonanceNorm=.6f;
+            params.filterSaturation=.25f;
+            params.unisonVoices=1;
+            auto storage=std::make_unique<test::VoiceStorage>();
+            storage->pool.setAudioFactor(44100,factor);
+            dsp::CrtRandom random;
+            auto dispatcher=std::make_unique<VoiceDispatcher>(random);
+            // Without dispatcher controls, the same voices render immediately.
+            if(paired)dispatcher->params=&params;
+            dispatcher->arpeggiator.prepare(44100);
+            constexpr int frames=256+73;
+            std::vector<float> samples(2*frames*factor);
+            std::array<SynthVoice*,5> voices;
+            for(auto& voice:voices)
+            {
+                voice=new SynthVoice(params,storage->phase,storage->pool);
+                dispatcher->addVoice(voice);
+                voice->prepare(44100);
+                voice->setWaveTableBank(&bank);
+                voice->setAudioOutput(factor,samples.data(),samples.data()+frames*factor);
+            }
+            audio::AudioBuffer<float> output(2,frames);
+            audio::MidiBuffer midi;
+            // A full pair across an idle slot and an unpaired final note.
+            for(int i:{0,2,3})voices[i]->startNote(55+3*i,.8f,nullptr,8192);
+            dispatcher->renderRegion(output,midi,0,256);
+            // A held multi-core note cannot complete the next pair.
+            params.unisonVoices=2;
+            voices[4]->startNote(72,.6f,nullptr,8192);
+            params.unisonVoices=1;
+            dispatcher->renderRegion(output,midi,256,73);
+            return samples;
+        };
+        const auto expected=render(false),actual=render(true);
+        ASSERT_TRUE(std::any_of(expected.begin(),expected.end(),[](float x){return x!=0.f;}));
+        EXPECT_EQ(std::memcmp(expected.data(),actual.data(),expected.size()*sizeof(float)),0);
+    }
+}
+#endif
+
 TEST(OscillatorBehavior, GeneratedSineHasRequestedPitchAcrossRates)
 {
     const auto bank=sineBank();
@@ -40,7 +157,7 @@ TEST(OscillatorBehavior, GeneratedSineHasRequestedPitchAcrossRates)
         float previous=0;
         for(int i=0;i<static_cast<int>(rate/2);++i)
         {
-            const float value=oscillator.renderSample(3,.5f,0,&bank);
+            const float value=oscillator.readSample(3,.5f,0,&bank);
             ASSERT_TRUE(std::isfinite(value));
             if(previous<0 && value>=0) crossings.push_back(i-value/(value-previous));
             previous=value; oscillator.advancePhase();
@@ -60,12 +177,12 @@ TEST(OscillatorBehavior, OctaveFrequencyDoublesPitchAndResetRestoresPhase)
     EXPECT_NEAR(float(high.getPhaseIncFixed27())/low.getPhaseIncFixed27(),2,1e-5f);
     std::vector<float> first;
     for(int i=0;i<257;++i)
-    { first.push_back(low.renderSample(3,.5f,0,&bank)); low.advancePhase(); }
+    { first.push_back(low.readSample(3,.5f,0,&bank)); low.advancePhase(); }
     ASSERT_NE(low.getPhaseFixed27(),0u);
     low.reset();
     EXPECT_EQ(low.getPhaseFixed27(),0u);
     for(float expected:first)
-    { EXPECT_EQ(low.renderSample(3,.5f,0,&bank),expected); low.advancePhase(); }
+    { EXPECT_EQ(low.readSample(3,.5f,0,&bank),expected); low.advancePhase(); }
 }
 
 TEST(OscillatorBehavior, UnchangedPitchUsesTheNewSampleRateWithoutResettingPhase)
@@ -455,4 +572,59 @@ TEST(AmplitudeBehavior, AttackDurationEditsRetainProgressAndFractionalLevel)
     EXPECT_EQ(envelope.getCounter(),60);
     EXPECT_DOUBLE_EQ(envelope.getLevel(),2048.0f*60/200);
     EXPECT_NE(envelope.getLevel(),std::trunc(envelope.getLevel()));
+}
+
+TEST(DspBoundaries, BiasedOverdriveStaysFiniteAtLowWetRates)
+{
+    for(int rate : {10000,16000,20000,20517,20518,22050})
+    {
+        synth1x::dsp::BiasedOverdriveKernel drive;
+        drive.prepare(rate,false);
+        for(int i=0;i<rate*2;++i)
+            ASSERT_TRUE(std::isfinite(drive.process(.25f*std::sin(i*.13f),0))) << rate << " Hz, frame " << i;
+    }
+}
+
+TEST(DspBoundaries, RandomRampClockRetainsAtLeastOneInterval)
+{
+    synth1x::dsp::LfoClock clock;
+    clock.setSampleRate(1);
+    clock.setRate(127);
+    clock.advance(64);
+    ASSERT_GE(clock.period,2);
+    EXPECT_LT(clock.phaseIndex(),2048);
+}
+
+TEST(DspBoundaries, SlowSyncKeepsRandomRampArithmeticInRange)
+{
+    synth1x::dsp::LfoClock clock;
+    clock.setSampleRate(384000);
+    clock.setSynchronizedRate(0,0.00001f);
+    clock.advance(512);
+    ASSERT_GT(clock.period,100000000);
+    const synth1x::dsp::RandomLfo ramp{0,127};
+    const auto [value,span]=ramp.query(4,0,127,clock.period/2,clock.period,1);
+    EXPECT_EQ(value,63.f);
+    EXPECT_GT(span,1);
+}
+
+TEST(DspBoundaries, OverdrivePostFiltersStayFiniteAtLowRates)
+{
+    for(int rate : {10000,16000,22050,24000,32000})
+        for(int type : {0,1,2})
+            for(float tone : {110.f,127.f})
+            {
+                SCOPED_TRACE(::testing::Message()<<rate<<" Hz, type "<<type<<", tone "<<tone);
+                synth1x::dsp::OverdriveKernel drive;
+                drive.prepare(rate);
+                drive.setDials(64,tone,100);
+                for(int i=0;i<4096;i+=64)
+                {
+                    float left[64],right[64];
+                    for(int j=0;j<64;++j)left[j]=right[j]=.25f*std::sin((i+j)*.13f);
+                    drive.process(type,left,right,64,false);
+                    for(int j=0;j<64;++j)
+                        ASSERT_TRUE(std::isfinite(left[j]) && std::isfinite(right[j]));
+                }
+            }
 }

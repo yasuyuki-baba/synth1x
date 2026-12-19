@@ -63,7 +63,7 @@ TEST(StateRepresentation, LegacyNumberSpellingsRemainReadableAndInvalidNumbersAr
         restored.restoreState(bytes.data(),static_cast<int>(bytes.size()));
         EXPECT_EQ(restored.saveState(),expected)<<value;
     }
-    for(const auto* value:{"0.625junk","nan","inf","0,625","0.625 "})
+    for(const auto* value:{"0.625junk","nan","inf","1e100","-1e100","0,625","0.625 "})
     {
         auto xml=stateinspection::document(expected);
         xml->RootElement()->LastChildElement()->SetAttribute("value",value);

@@ -42,15 +42,15 @@ LeakSanitizer requires an environment without ptrace attachment.
 
 ## SDK parameter check
 
-An optional check uses the actual pinned iPlug2 parameter class to verify integer
+Linux native CI runs NativeParameterSetup. This check uses the actual pinned iPlug2 parameter class to verify integer
 versus continuous host registration, sparse choice names, full source ranges and
 MIDI source words. It needs the public `iPlug2` submodule but no plugin SDK, GUI or
 audio device. On Linux with a C++20 compiler, run from the repository root:
 
 ```sh
 mkdir -p build/parameter-sdk
-c++ -std=c++20 -DNDEBUG -I iPlug2/IPlug -I iPlug2/WDL -I projects/Synth1X \
-  tests/sdk/ParameterSetupTest.cpp iPlug2/IPlug/IPlugParameter.cpp -pthread \
+c++ -std=c++20 -DNDEBUG -I modules/iPlug2/IPlug -I modules/iPlug2/WDL -I Synth1X \
+  tests/sdk/ParameterSetupTest.cpp modules/iPlug2/IPlug/IPlugParameter.cpp -pthread \
   -o build/parameter-sdk/ParameterSetupTest
 build/parameter-sdk/ParameterSetupTest
 ```

@@ -1,8 +1,12 @@
 #include <gtest/gtest.h>
-#include "dsp/Filter.h"
+#include "dsp/FilterAudioRenderer.h"
+
 #include <bit>
 #include <cstdint>
 #include <cmath>
+
+using synth1x::dsp::FilterAudioRenderer;
+using synth1x::dsp::FilterAudioSettings;
 
 TEST(FilterPath, SelectedCompatibleKernelKeepsTheSameStateAcrossResonance112)
 {
@@ -15,9 +19,11 @@ TEST(FilterPath, SelectedCompatibleKernelKeepsTheSameStateAcrossResonance112)
             const float dial=110.+static_cast<double>(frame%512)/128.;
             const float envelope=static_cast<float>(std::sin(frame*.031))*.25f;
             const float input=static_cast<float>(std::sin(frame*.07))*.01f;
-            for(auto* filter:{&selected,&reference})filter->setParams(mode,400.25,dial/127.,.25,.5,.125);
+            const FilterAudioSettings settings{mode,dial/127.f,.125f};
+            FilterAudioRenderer::configure(selected,settings);
+            reference.configure(mode,dial/127.f,.125f);
             const float index=std::clamp(400.25f+1023.f*envelope*.25f+.5f,0.f,1023.f);
-            EXPECT_EQ(selected.processSample(input,envelope),reference.processNativeIndex(input,index));
+            EXPECT_EQ(FilterAudioRenderer::process(selected,settings,{input,index}),reference.process(input,index));
             if(frame%64==63){selected.finishNativeBlock();reference.finishNativeBlock();}
         }
         EXPECT_EQ(selected.readNativeMemory(),reference.readNativeMemory());
@@ -29,18 +35,18 @@ TEST(FilterPath, CompatibleResonanceEditsAreContinuousAround112)
     for(double rate:{44100.,48000.,96000.})for(int mode=0;mode<=4;++mode)
     {
         synth1x::dsp::Filter seed;seed.prepare({static_cast<float>(rate),64,1});
-        seed.setParams(mode,400.25,112./127,0,0,0);
-        for(int frame=0;frame<64;++frame)seed.processSample(frame==0 ? .5 : 0.,0);
+        seed.configure(mode,112./127);
+        for(int frame=0;frame<64;++frame)seed.process(frame==0 ? .5 : 0.,400.25f);
         auto exact=seed,lower=seed,upper=seed;
-        lower.setParams(mode,400.25,111.9999/127,0,0,0);
-        upper.setParams(mode,400.25,112.0001/127,0,0,0);
-        const double expected=exact.processSample(.01,0);
-        EXPECT_NEAR(lower.processSample(.01,0),expected,.00001);
-        EXPECT_NEAR(upper.processSample(.01,0),expected,.00001);
+        lower.configure(mode,111.9999/127);
+        upper.configure(mode,112.0001/127);
+        const double expected=exact.process(.01,400.25f);
+        EXPECT_NEAR(lower.process(.01,400.25f),expected,.00001);
+        EXPECT_NEAR(upper.process(.01,400.25f),expected,.00001);
     }
 }
 
-TEST(FilterPath, CoordinateAdaptersShareOneHistoryAcrossParameterChanges)
+TEST(FilterPath, RendererAndDirectCallsShareHistoryAcrossParameterChanges)
 {
     for(int mode=0;mode<=4;++mode)
     {
@@ -48,16 +54,18 @@ TEST(FilterPath, CoordinateAdaptersShareOneHistoryAcrossParameterChanges)
         alternating.prepare({44100,64,1});reference.prepare({44100,64,1});
         for(int frame=0;frame<1024;++frame)
         {
-            const double cutoff=400.25+(frame%64)*.125;
-            const double resonance=(frame%128)/127.;
-            for(auto* filter:{&alternating,&reference})filter->setParams(mode,cutoff,resonance,0,0);
-            const double input=frame%37==0 ? .01 : 0.;
-            const double actual=frame%2 ? alternating.processNativeIndex(input,cutoff) : alternating.processSample(input,0);
-            EXPECT_EQ(actual,reference.processNativeIndex(input,cutoff));
+            const float cutoff=400.25f+(frame%64)*.125f;
+            const float resonance=(frame%128)/127.f;
+            const FilterAudioSettings settings{mode,resonance};
+            FilterAudioRenderer::configure(alternating,settings);
+            reference.configure(mode,resonance);
+            const float input=frame%37==0 ? .01f : 0.f;
+            const double actual=frame%2 ? alternating.process(input,cutoff) : FilterAudioRenderer::process(alternating,settings,{input,cutoff});
+            EXPECT_EQ(actual,reference.process(input,cutoff));
         }
         EXPECT_EQ(alternating.readNativeMemory(),reference.readNativeMemory());
         alternating.reset();
-        for(int frame=0;frame<64;++frame)EXPECT_EQ(alternating.processSample(0,0),0);
+        for(int frame=0;frame<64;++frame)EXPECT_EQ(alternating.process(0,0),0);
     }
 }
 
@@ -67,17 +75,17 @@ TEST(FilterPath, LowRateCutoffSweepsStayFiniteWithoutChangingKernels)
     for(double resonance:{0.,.5,1.})
     {
         synth1x::dsp::Filter filter;filter.prepare({static_cast<float>(rate),64,1});
+        filter.configure(mode,resonance);
         for(int frame=0;frame<12000;++frame)
         {
             const double index=(frame%2048)*(1023./2047.);
-            filter.setParams(mode,index,resonance,0,0);
-            const double output=filter.processSample(frame%97==0 ? .5 : 0.,0);
+            const double output=filter.process(frame%97==0 ? .5 : 0.,index);
             ASSERT_TRUE(std::isfinite(output)) << rate << " " << mode << " " << resonance;
             ASSERT_LT(std::abs(output),10.) << rate << " " << mode << " " << resonance;
             if(frame%64==63)filter.finishNativeBlock();
         }
         filter.reset();
-        for(int frame=0;frame<64;++frame)EXPECT_EQ(filter.processSample(0,0),0);
+        for(int frame=0;frame<64;++frame)EXPECT_EQ(filter.process(0,0),0);
     }
 }
 

@@ -17,10 +17,11 @@
 
 ## Product and architecture
 
-- Keep product code in `projects/Synth1X`, the portable core independent of SDK
-  headers, and JUCE out of the build graph. Pin the iPlug2 submodule and lock
-  entry together. Support external `IPLUG2_DIR` overrides, target-scoped compiler
-  requirements and SDK-free builds. Keep offline tools independently selectable.
+- Keep product code in `Synth1X`, SDK-independent code in `Synth1X/core`,
+  and native editor code in `Synth1X/editor`. Keep JUCE out of the build graph.
+  Pin the iPlug2 submodule and lock entry together. Support external
+  `IPLUG2_DIR` overrides, target-scoped compiler requirements and SDK-free
+  builds. Keep offline tools independently selectable.
   CMake must not fetch native SDKs. Follow the [desktop build guide](docs/desktop-build.md)
   for platform targets, arm64-only macOS releases and tag-derived version metadata.
 - Use PascalCase for portable C++ files and types. Use Settings, Controls, Input,
@@ -31,9 +32,7 @@
   The [render boundaries](docs/architecture/render-boundaries.md) define the
   controls DSP components can consume. Preserve ownership across
   [voice lifetime](docs/architecture/voice-lifecycle.md),
-  [tuning and dispatch](docs/architecture/voice-orchestration.md),
-  [voice DSP](docs/architecture/voice-audio-components.md),
-  [shared modulation](docs/architecture/shared-modulation.md) and
+  [shared modulation](docs/contracts/modulation.md) and
   [output processing](docs/architecture/output-pipeline.md).
 - Keep portable presentation independent of host and engine headers. For editor
   changes follow the [GUI contract](docs/gui/README.md),

@@ -10,7 +10,7 @@ git clone --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git
 (cd build/emsdk && ./emsdk install 4.0.23 && ./emsdk activate 4.0.23)
 source build/emsdk/emsdk_env.sh
 
-emcmake cmake -S iPlug2/Examples/IPlugEffect -B build/web/sample -G Ninja \
+emcmake cmake -S modules/iPlug2/Examples/IPlugEffect -B build/web/sample -G Ninja \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build/web/sample --target IPlugEffect-wasm-dist
 
@@ -23,7 +23,7 @@ cmake --build build/web/synth --target Synth1X-wasm-dist
 Serve the distribution over local HTTP, not `file:`:
 
 ```sh
-python3 projects/Synth1X/web/serve.py build/web/synth/out/Synth1X
+python3 Synth1X/web/serve.py build/web/synth/out/Synth1X
 ```
 
 Open `http://127.0.0.1:18765/`. The on-screen keyboard is visible on load.

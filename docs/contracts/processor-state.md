@@ -1,10 +1,24 @@
 # Processor and state contract
 
+## Session boundaries
+
+Host state operations use a published browser snapshot. The editor consumes a
+restored snapshot on layout or idle. A session mutex protects the snapshot and
+A/B changes outside the audio and MIDI callbacks.
+
+Each source and display name is limited to 4 MiB before XML escaping. Allow
+up to six encoded bytes per input byte plus 64 KiB for processor metadata.
+Each slot has a separate 32 MiB browser budget. Standalone files use the
+same two-slot limits as host sessions.
+
 ## Required behavior
 
 `ProcessorBridge` is the SDK-independent host boundary. Parameter IDs, ordering,
 ranges and default values are stable contracts. Continuous GUI controls retain
 fractional host values; selectors and switches use discrete source values.
+The CLAP wrapper declares the host-visible values of the bundled Init patch as
+parameter defaults. These defaults are set when the instance is created and
+remain stable across later edits and state recalls.
 Version 3 processor states render continuous controls without the Synth1 integer
 patch conversion. Versions 1 and 2 retain the legacy integer mapping. Validate saved values
 by stable parameter ID rather than XML child order or numeric text spelling.

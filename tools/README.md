@@ -1,7 +1,7 @@
 # Product development tools
 
 These tools use the portable core and do not require an original Synth1 DLL or
-compatibility checkout. Native APP capture is an optional Wine GUI workflow.
+compatibility checkout.
 
 | Task | Entry point |
 | --- | --- |
@@ -12,14 +12,12 @@ compatibility checkout. Native APP capture is an optional Wine GUI workflow.
 | Compare WAVs for diagnostics | [CompareWaves](compare_waves.cpp) |
 | Audit DSP, voice, editor and state header compilation/dependency boundaries | audit_dsp_headers.py; GNU-style GNU/Clang Ninja/Makefile builds also provide CTest `HeaderBoundaryAudit` and target `Synth1XHeaderAudit` |
 | Check portable C++ file/type names and setting suffixes | `python3 tools/lint_naming.py` or CMake target `Synth1XNamingLint` |
-| Prepare native SDKs and package builds | `prepare_native_sdks.py` and `package_native.py`. See [CI commands and package formats](../docs/ci.md#local-equivalents). |
+| Prepare native SDKs and package builds | `prepare_native_sdks.py` and `Synth1X/scripts/package_native.py`. See [CI commands and package formats](../docs/ci.md#local-equivalents). |
 
 Use the [reference comparison procedure](../docs/validation/reference-comparisons.md) for a
 self-authored input example, exact MIDI timeline format, loading-probe file layout
 and byte-for-byte before/after checks. The loading probe is a case-based tool, not
 a single-patch command; its mode determines which values it reports.
-
-For screenshots of the running editor, follow the [platform guide](../docs/validation/manual-platform.md#native-windows-app-capture).
 
 `measurement_common.py` supplies standard-library WAV decoding, hashes, raw stereo
 errors and logged subprocess I/O. Its tests are part of the portable suite.
@@ -82,7 +80,11 @@ record compiler/binary/CPU/run context and compare like-for-like conditions.
 cmake --preset core
 cmake --build build/core --target Synth1XHostBenchmark
 ./build/core/Synth1XHostBenchmark build/core/host-benchmark.csv 128
+./build/core/Synth1XHostBenchmark build/core/single-16x.csv 384 --case 44100 64 1 1 dry --rounds 3 --oversampling 16
 ```
+
+The `oversampling` column records the selected factor (default 1). Compare
+`audio_hash` on steady callbacks before comparing timings.
 
 On Windows, invoke `build/core/Synth1XHostBenchmark.exe` instead. The CSV path
 must not exist; choose a fresh filename for each run.
@@ -120,7 +122,7 @@ their order. Historical eleven-column captures contain that old flag at index5.
 
 Run `python3 tools/generate_oscillator_constants.py` to regenerate the tracked
 waveform, MIDI/pitch, scaled-exponential and control/phase-word headers under
-`projects/Synth1X/src/dsp`. The generator evaluates the source-defined calibration
+`Synth1X/core/dsp`. The generator evaluates the source-defined calibration
 formulas offline; the renderer uses Float32 words and integer phase/frame metadata.
 No runtime double renderer or precision-mode selection is involved. Review formula
 changes independently from generated data, and validate audio/timing compatibility

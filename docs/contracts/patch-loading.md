@@ -63,7 +63,9 @@ Accept nested ZIP collections containing up to 65,536 patches. Ignore macOS
 patches. Preserve natural path ordering and allow selection and state recall of
 every accepted ordinal. Compressed input and total expanded patch bytes remain
 limited to 64 MiB, with at most 4 MiB per patch; exceeding a limit rejects the
-whole bank without replacing the current library.
+whole bank without replacing the current library. Retained archive filenames
+have an independent 64 MiB budget. For RAR and 7z, validate the expanded sizes
+of ignored entries too, since solid archives may decompress them to reach a patch.
 
 ## Verification
 

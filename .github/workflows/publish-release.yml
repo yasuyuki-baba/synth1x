@@ -64,7 +64,17 @@ jobs:
           mv Synth1X-linux/Synth1X-linux.tar.gz .
           mv Synth1X-windows/Synth1X-windows.zip .
           mv Synth1X-macos/Synth1X-macos.tar.gz .
-          sha256sum Synth1X-linux.tar.gz Synth1X-windows.zip Synth1X-macos.tar.gz > SHA256SUMS
+          assets=(Synth1X-linux.tar.gz Synth1X-windows.zip Synth1X-macos.tar.gz)
+          windows_installer=Synth1X-windows/Synth1X-windows-setup.exe
+          macos_installer=Synth1X-macos/Synth1X-macos.dmg
+          # Older tag runs contain only the manual installation archives.
+          if [[ -e "$windows_installer" || -e "$macos_installer" ]]; then
+            test -s "$windows_installer"
+            test -s "$macos_installer"
+            mv "$windows_installer" "$macos_installer" .
+            assets+=(Synth1X-windows-setup.exe Synth1X-macos.dmg)
+          fi
+          sha256sum "${assets[@]}" > SHA256SUMS
           cat > release-notes.md <<'NOTES'
           Synth1X native packages for Linux (x86_64, Ubuntu 24.04 or compatible), Windows (x64) and macOS (Apple Silicon, arm64).
 
@@ -84,16 +94,24 @@ jobs:
           See [installation instructions](https://github.com/yasuyuki-baba/synth1x/blob/main/INSTALL.md)
           for product locations and unsigned-build prompts. The same guide is included in each package.
 
-          Extract the native package before installing. No preset banks are included;
+          Extract a manual installation archive before installing. No preset banks are included;
           add your own Synth1 `.sy1` patches or ZIP banks through the patch library.
           Build identity and dependency revisions are included in `dependencies.json`.
           NOTES
+          if [[ -f Synth1X-windows-setup.exe ]]; then
+            cat >> release-notes.md <<'NOTES'
+
+          Windows also offers `Synth1X-windows-setup.exe`. On macOS, open
+          `Synth1X-macos.dmg` and run the `Synth1X.pkg` inside it. Both installers
+          let you choose the formats to install.
+          NOTES
+          fi
           if gh release view "$TAG" --repo "$GH_REPO" > /dev/null 2>&1; then
-            gh release upload "$TAG" Synth1X-linux.tar.gz Synth1X-windows.zip Synth1X-macos.tar.gz SHA256SUMS --repo "$GH_REPO" --clobber
+            gh release upload "$TAG" "${assets[@]}" SHA256SUMS --repo "$GH_REPO" --clobber
           else
             extra=()
             if [[ "$TAG" == *-* ]]; then extra+=(--prerelease); fi
-            gh release create "$TAG" Synth1X-linux.tar.gz Synth1X-windows.zip Synth1X-macos.tar.gz SHA256SUMS \
+            gh release create "$TAG" "${assets[@]}" SHA256SUMS \
               --repo "$GH_REPO" --verify-tag --title "Synth1X $TAG" \
               --notes-file release-notes.md "${extra[@]}"
           fi

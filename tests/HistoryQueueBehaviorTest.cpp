@@ -118,3 +118,30 @@ TEST(HistoryQueue, ConcurrentPublishersPreserveEveryAcceptedEventAndPerProducerO
     EXPECT_GT(received,0);
     EXPECT_EQ(queue.droppedEvents(),static_cast<unsigned>(2*events-received));
 }
+
+TEST(HistoryQueue, OverlappingPatchLoadsNeverPublishMixedNativeControls)
+{
+    synth1x::host::ProcessorBridge processor;
+    processor.prepare(44100,64);
+    std::array<float,64> left{},right{};
+    std::string error;
+    const std::string a="A\nver=113\n19,20\n29,90\n";
+    const std::string b="B\nver=113\n19,90\n29,20\n";
+    ASSERT_TRUE(processor.loadPatch(a,error));
+    ASSERT_TRUE(processor.process(left.data(),right.data(),64,120));
+    std::barrier start(2);
+    std::thread writer([&] {
+        start.arrive_and_wait();
+        for(int i=0;i<512;++i)
+            ASSERT_TRUE(processor.loadPatch(i%2 ? a : b,error));
+    });
+    start.arrive_and_wait();
+    for(int i=0;i<512;++i)
+    {
+        EXPECT_TRUE(processor.process(left.data(),right.data(),64,120));
+        std::array<int,99> controls{};
+        EXPECT_TRUE(processor.readNativeControls(controls));
+        EXPECT_TRUE((controls[19]==20 && controls[29]==90) || (controls[19]==90 && controls[29]==20));
+    }
+    writer.join();
+}

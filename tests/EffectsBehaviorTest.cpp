@@ -181,6 +181,56 @@ TEST(EffectsBehavior, WetPairResetAndPrepareRestoreFreshImpulseResponse)
     }
 }
 
+#if SYNTH1X_STEREO_SIMD
+TEST(EffectsBehavior, BiasedOverdriveKeepsScalarHistoryAcrossStereoBlocks)
+{
+    using namespace synth1x::dsp;
+    BiasedOverdriveKernel scalar,paired;
+    for(int rate:{44100,96000,705600})
+    {
+        scalar.prepare(rate,rate!=44100);
+        paired.prepare(rate,rate!=44100);
+        for(int frames:{1,73,256})
+        {
+            auto state=paired.stereoState();
+            for(int i=0;i<frames;++i)
+            {
+                const float left=(i%13-6)*.375f,right=(i%7-3)*.75f;
+                const auto result=paired.process(StereoFloat(left,right),state).read();
+                EXPECT_EQ(std::bit_cast<uint32_t>(result[0]),std::bit_cast<uint32_t>(scalar.process(left,0)));
+                EXPECT_EQ(std::bit_cast<uint32_t>(result[1]),std::bit_cast<uint32_t>(scalar.process(right,1)));
+            }
+            paired.saveStereoState(state);
+            EXPECT_EQ(paired.process(-.25f,0),scalar.process(-.25f,0));
+        }
+    }
+}
+#endif
+
+TEST(EffectsBehavior, PhaserMatchesIndependentChannelsAcrossStageAndRoutingChanges)
+{
+    synth1x::dsp::Phaser stereo,left,right;
+    for(auto* phaser:{&stereo,&left,&right})phaser->prepare(48000);
+    for(int pairs:{6,1,4,2,6})
+    {
+        for(auto* phaser:{&stereo,&left,&right})phaser->setDials(78,61,98,pairs);
+        constexpr int frames=73;
+        std::array<float,frames> a,b;
+        for(int i=0;i<frames;++i)
+        {
+            a[i]=(i%13-6)*.125f;
+            b[i]=(i%7-3)*.25f;
+        }
+        const bool mono=pairs==1;
+        auto expectedLeft=a,expectedRight=mono ? a : b;
+        left.process(expectedLeft.data(),nullptr,frames);
+        right.process(expectedRight.data(),nullptr,frames);
+        stereo.process(a.data(),mono ? nullptr : b.data(),frames);
+        EXPECT_EQ(a,expectedLeft);
+        if(!mono)EXPECT_EQ(b,expectedRight);
+    }
+}
+
 TEST(EffectsBehavior, PhaserKeepsChannelHistorySeparateAndColdPrepareClearsIt)
 {
     for(float rate:{44100.f,96000.f}) for(int pairs:{1,6})
@@ -370,10 +420,33 @@ TEST(EffectsBehavior, FullAmplitudeLfoKnotPausesWetClockAfterTheWholeGainRamp)
     }
 }
 
-TEST(Effects, StereoAnalogDriveMatchesTwoIndependentChannels)
+TEST(Effects, DigitalDrivePreservesFoldBoundaries)
 {
     using synth1x::dsp::OverdriveKernel;
-    for(int rate:{48000,96000})for(int type:{0,1})
+    // Check both sides of the waveform corners and the large-input fallback.
+    const auto check=[](float value) {
+        float expected=value;
+        if(value>.7f || value<-.7f)
+            expected=std::abs(std::abs(std::fmod(value-.7f,.7f*4.f))-.7f*2.f)-.7f;
+        EXPECT_EQ(std::bit_cast<uint32_t>(OverdriveKernel::foldDigital(value)),
+                  std::bit_cast<uint32_t>(expected)) << value;
+    };
+    for(float sign:{-1.f,1.f})
+    {
+        check(sign*0.f);
+        for(float edge:{.7f,2.1f,3.5f,1.4f*4096+.7f,0x1p24f,0x1p30f})
+        {
+            check(sign*std::nextafter(edge,0.f));
+            check(sign*edge);
+            check(sign*std::nextafter(edge,edge*2));
+        }
+    }
+}
+
+TEST(Effects, StereoDriveMatchesTwoIndependentChannels)
+{
+    using synth1x::dsp::OverdriveKernel;
+    for(int rate:{48000,96000})for(int type:{0,1,2})
     {
         OverdriveKernel stereo,monoLeft,monoRight;
         for(auto* kernel:{&stereo,&monoLeft,&monoRight})kernel->prepare(rate);

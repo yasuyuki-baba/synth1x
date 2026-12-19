@@ -39,9 +39,9 @@ ctest --test-dir build/tests --output-on-failure
 Local builds receive a dated development version. Release builds derive their
 version from the Git tag; see [build versions](docs/desktop-build.md#build-versions).
 
-Native products use the pinned `iPlug2/` submodule and additional SDK revisions
+Native products use the pinned `modules/iPlug2/` submodule and additional SDK revisions
 in [dependencies.lock.json](dependencies.lock.json). Run
-`git submodule sync -- iPlug2` before `git submodule update --init iPlug2`, then follow the
+`git submodule sync -- modules/iPlug2` before `git submodule update --init modules/iPlug2`, then follow the
 [desktop build guide](docs/desktop-build.md). External `IPLUG2_DIR` checkouts
 remain supported; CMake does not fetch or update SDKs. All platforms use the same
 pinned development branch of iPlug2; see the build guide for Linux requirements.

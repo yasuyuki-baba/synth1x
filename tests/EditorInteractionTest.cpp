@@ -143,10 +143,16 @@ TEST(EditorInteraction, HostAutomationAndStateRecallReachChoiceAndNumericPresent
     ProcessorBridge processor,restored;
     submitSource(processor,64,4); // Chorus menu ordinal 2 is source word 4.
     submitSource(processor,9,-12);
+    for (int destination : {41,46})
+        submitSource(processor,destination,5);
+    submitSource(processor,71,2); // Mod Env has its own destination list.
     const auto saved=processor.saveState();
     restored.restoreState(saved.data(),static_cast<int>(saved.size()));
     EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,64),editorChoices(64)),"4x");
     EXPECT_EQ(editorValueDisplay(9,sourceValue(restored,9)),"-12");
+    for (int destination : {41,46})
+        EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,destination),editorChoices(destination)),"Pulse Width");
+    EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,71),editorChoices(71)),"Width");
     submitSource(restored,64,2);
     EXPECT_EQ(editorChoiceDisplay(false,sourceValue(restored,64),editorChoices(64)),"2x");
     EXPECT_EQ(editorChoiceDisplay(false,127,editorChoices(64)),"Custom");
@@ -441,6 +447,39 @@ TEST(EditorInteraction, MidiSensitivityShowsSignedDepthAndKeepsItsNeutralBandAnd
         EXPECT_EQ(editorValueDisplay(index,127),"+100%");
         EXPECT_EQ(editorValueDisplay(index,64.5),"+1%");
     }
+}
+
+TEST(EditorInteraction, DoubleClickResetsOnlyTheSelectedMidiSensitivityToNeutral)
+{
+    ProcessorBridge processor;
+    std::string error;
+    ASSERT_TRUE(processor.loadPatch("Routes\nver=113\n50,127\n51,127\n86,45057\n87,19\n88,45058\n89,29\n",error))<<error;
+    processor.prepare(48000,64);
+    std::array<float,64> left{},right{};
+    for (int slot : {0,1})
+    {
+        const int parameter=50+slot;
+        const auto reset=editorKnobDoubleClickSource(parameter);
+        ASSERT_TRUE(reset);
+        EXPECT_EQ(*reset,64);
+        EXPECT_EQ(processor.parameter(parameter).defaultNormalized,0);
+        submitSource(processor,51-slot,127);
+        for (int start : {0,127})
+        {
+            submitSource(processor,parameter,start);
+            EXPECT_NE(editorValueDisplay(parameter,sourceValue(processor,parameter)),"0%");
+            submitSource(processor,parameter,*reset);
+            EXPECT_EQ(editorValueDisplay(parameter,sourceValue(processor,parameter)),"0%");
+            ASSERT_TRUE(processor.process(left.data(),right.data(),64,120));
+            const auto& routes=processor.engineForInspection().getRenderHistory().controllerRoutes;
+            EXPECT_EQ(routes[slot].sensitivity,0);
+            EXPECT_EQ(routes[1-slot].sensitivity,1);
+            EXPECT_EQ(routes[0].source,45057); EXPECT_EQ(routes[0].destination,19);
+            EXPECT_EQ(routes[1].source,45058); EXPECT_EQ(routes[1].destination,29);
+        }
+    }
+    EXPECT_FALSE(editorKnobDoubleClickSource(49));
+    EXPECT_FALSE(editorKnobDoubleClickSource(52));
 }
 
 TEST(EditorInteraction, BendRangeMenuKeepsHostRangeAndRecalledOutOfMenuValues)

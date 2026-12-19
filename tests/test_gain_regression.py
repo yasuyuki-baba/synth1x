@@ -230,9 +230,8 @@ class TestSynth1XProbeOutput(unittest.TestCase):
         must be used → gain = 0.590 → audible output.
         Before the fix, the default was 0 → gain = 0 → silence.
         """
-        init_sy1 = os.path.join(REPO_ROOT, "resources", "init.sy1")
-        if not os.path.isfile(init_sy1):
-            self.skipTest(f"init.sy1 not found at {init_sy1!r}")
+        init_sy1 = os.path.join(REPO_ROOT, "Synth1X", "resources", "init.sy1")
+        self.assertTrue(os.path.isfile(init_sy1), f"init.sy1 not found at {init_sy1!r}")
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             out = f.name

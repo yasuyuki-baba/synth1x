@@ -49,7 +49,7 @@ function(synth1x_configure_version source_dir output_dir)
     configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/BuildVersion.h.in"
         "${output_dir}/BuildVersion.h" @ONLY)
     foreach(format AU CLAP VST3 macOS)
-        configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../projects/Synth1X/resources/Synth1X-${format}-Info.plist.in"
+        configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../Synth1X/resources/Synth1X-${format}-Info.plist.in"
             "${output_dir}/Synth1X-${format}-Info.plist" @ONLY)
     endforeach()
     foreach(value SYNTH1X_BUILD_VERSION SYNTH1X_NUMERIC_VERSION SYNTH1X_FILE_VERSION
