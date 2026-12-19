@@ -210,19 +210,27 @@ namespace synth1x::dsp
             // even when its new gain and every rendered sample are zero.
             silent=false;
             if(!heldMute)observeEffectClock(target);
-            if(lastLevel!=target)
+            if(lastLevel!=target)startRamp(target,horizon>0 ? horizon : count);
+            renderRamp(output,count);
+            lastLevel=target;
+        }
+
+        void startRamp(float target,int frames) noexcept
+        {
+            targetGain=static_cast<float>(target)*gainFirst;
+            targetGain*=gainScale;
+            targetGain*=1.0f/2048.0f;
+            if (modulation1!=0 || modulation2!=0)
             {
-                targetGain=static_cast<float>(target)*gainFirst;
-                targetGain*=gainScale;
-                targetGain*=1.0f/2048.0f;
-                if (modulation1!=0 || modulation2!=0)
-                {
-                    const float ratio=static_cast<float>((2048-modulation1)*(2048-modulation2))*(1.0f/4194304.0f);
-                    targetGain=ratio*targetGain;
-                }
-                rampRemaining=horizon>0 ? horizon : count;
-                rampDelta=(targetGain-currentGain)/static_cast<float>(rampRemaining);
+                const float ratio=static_cast<float>((2048-modulation1)*(2048-modulation2))*(1.0f/4194304.0f);
+                targetGain=ratio*targetGain;
             }
+            rampRemaining=frames;
+            rampDelta=(targetGain-currentGain)/static_cast<float>(rampRemaining);
+        }
+
+        void renderRamp(float* output,int count) noexcept
+        {
             const int total=count;
             count=std::min(count,rampRemaining);
             const float delta=rampDelta;
@@ -249,7 +257,6 @@ namespace synth1x::dsp
             for (; i < count; ++i) { currentGain += delta; output[i] = currentGain; }
             rampRemaining-=count;
             std::fill(output+count,output+total,targetGain);
-            lastLevel = target;
         }
 
         void observeEffectClock(float target) noexcept
