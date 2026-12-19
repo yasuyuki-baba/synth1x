@@ -14,8 +14,7 @@
 
 namespace synth1x::dsp
 {
-    // One filter family for every source route. Coordinate adapters share the
-    // same compatible mode kernels, limiter and saturation state.
+    // The voice resolves modulation and tracking into a cutoff index per sample.
     class Filter
     {
     public:
@@ -36,14 +35,10 @@ namespace synth1x::dsp
             nativeDiode.reset();
             nativeLimiter.reset();
         }
-        void setParams (int type, float cutoff, float resonance, float amount,
-                        float tracking, float drive = 0.0f) noexcept
+        void configure (int type, float resonance, float drive = 0.0f) noexcept
         {
             mode = static_cast<Mode> (std::clamp (type, 0, 4));
-            cutoffIndex = std::clamp (cutoff, 0.0f, 1023.0f);
             resonanceNorm = std::clamp (resonance, 0.0f, 1.0f);
-            envelopeAmount = std::clamp (amount, -1.0f, 1.0f);
-            keyboardTracking = tracking;
             const float newSaturation = std::clamp (drive, 0.0f, 1.0f);
             if (newSaturation != saturation)
             {
@@ -58,7 +53,7 @@ namespace synth1x::dsp
             std::array<float,17> values{nativeStateVariable.getLow(),nativeStateVariable.getBand(),nativeLimiter.value()};
             nativeLp24.copyState(values.data()+3);return values;
         }
-        float processNativeIndex (float input,float index) noexcept
+        float process (float input,float index) noexcept
         {
             const bool bypass = offline::bypassFilter();
             if(bypass)return input;
@@ -130,16 +125,6 @@ namespace synth1x::dsp
         }
 
 #endif
-        float processSample (float input, float envelope) noexcept
-        {
-            const bool bypass = offline::bypassFilter();
-            if (bypass) return input;
-            // Native LP24 inversions give 127/64 serialized cutoff steps per
-            // signed amount step at full envelope, independently of base cutoff.
-            const float index = std::clamp (cutoffIndex + 1023.0f
-                * envelope * envelopeAmount + keyboardTracking, 0.0f, 1023.0f);
-            return processNativeIndex(input,index);
-        }
     private:
         float finishSample(float filtered) noexcept
         {
@@ -148,8 +133,8 @@ namespace synth1x::dsp
         }
         Mode mode {Mode::LP12};
         float sampleRate {44100.0f};
-        float cutoffIndex {1023.0f}, resonanceNorm {0.0f};
-        float envelopeAmount {0.0f}, keyboardTracking {0.0f}, saturation {0.0f}, saturationCurve {0.0f};
+        float resonanceNorm {0.0f};
+        float saturation {0.0f}, saturationCurve {0.0f};
         StateVariableFilter nativeStateVariable;
         Lp24Kernel nativeLp24;
         DiodeKernel nativeDiode;

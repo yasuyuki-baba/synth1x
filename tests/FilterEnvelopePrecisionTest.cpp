@@ -96,6 +96,21 @@ TEST(FilterEnvelopePrecision, CommonConfiguratorPreservesIntegralSourceNormaliza
         }
 }
 
+TEST(FilterEnvelopePrecision, FractionalPeakAndSustainPreserveClippingAtEachKnot)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelopeSettings settings;
+    settings.cutoffIndex=511.5f;
+    settings.amount=32.5f/64.0f;
+    settings.sustain=0.5f;
+    const auto levels=VoiceEnvelopeConfigurator::filterValues({settings,48,127,0.25f,44100.f});
+    // Cutoffs 511, 512 and 513 have weights 3/8, 4/8 and 1/8.
+    // Clipping before interpolation gives peaks 512.5, 512, 511
+    // and independently truncated sustain levels 255.75, 255.5, 255.
+    EXPECT_EQ(levels.peak,512.0625f);
+    EXPECT_EQ(levels.sustain,255.53125f);
+}
+
 TEST(FilterEnvelopePrecision, RetriggerKeepsRealLevelAndUsesDiscreteRestartAnchor)
 {
     for(bool release:{false,true})for(float peak:{103.f,103.25f})

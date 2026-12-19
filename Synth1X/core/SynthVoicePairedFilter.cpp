@@ -47,7 +47,7 @@ namespace synth1x
             {
                 auto* frame=first.highRate+i*factor;
                 for(int j=0;j<factor;++j)
-                    frame[j]=first.core->filter.processNativeIndex(frame[j],first.cutoff[i]);
+                    frame[j]=first.core->filter.process(frame[j],first.cutoff[i]);
                 first.mixOversampledFrame(i,start);
             }
             first.finish();
@@ -64,7 +64,7 @@ namespace synth1x
             {
                 float sample=span.samples[i];
                 if constexpr(!filtered)
-                    sample=span.core->filter.processNativeIndex(sample,span.cutoff[i]);
+                    sample=span.core->filter.process(sample,span.cutoff[i]);
                 float left,right;
                 span.voice->amplifier.processSample(sample*span.amplitude[i],1.0f,span.balance,left,right);
                 // Match the scalar voice's accumulation into a zero-initialized sum.

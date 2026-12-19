@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include "dsp/AmplitudeEnvelope.h"
 #include "dsp/ReleaseRamp.h"
-#include "dsp/Filter.h"
+#include "dsp/FilterAudioRenderer.h"
 #include "dsp/FrequencyModulation.h"
 #include <array>
 #include <cmath>
@@ -72,16 +72,17 @@ TEST(ContinuousLevel, StaticFilterPassesFractionalCutoffToTheExistingNativeKerne
         SCOPED_TRACE(mode);
         synth1x::dsp::Filter wrapped,direct,neighbor;
         for(auto* filter:{&wrapped,&direct,&neighbor})filter->prepare({44100,64,2});
-        wrapped.setParams(mode,512.25f,.25f,0,0,0);
-        direct.setParams(mode,512.25f,.25f,0,0,0);
-        neighbor.setParams(mode,512.5f,.25f,0,0,0);
+        const synth1x::dsp::FilterAudioSettings settings{mode,.25f};
+        synth1x::dsp::FilterAudioRenderer::configure(wrapped,settings);
+        direct.configure(mode,.25f);
+        neighbor.configure(mode,.25f);
         bool differs=false;
         for(int i=0;i<512;++i)
         {
             const float input=i==0 ? 1.0f : 0.0f;
-            const float actual=wrapped.processSample(input,0);
-            const float expected=direct.processNativeIndex(input,512.25);
-            const float other=neighbor.processSample(input,0);
+            const float actual=synth1x::dsp::FilterAudioRenderer::process(wrapped,settings,{input,512.25f});
+            const float expected=direct.process(input,512.25);
+            const float other=neighbor.process(input,512.5f);
             EXPECT_TRUE(std::isfinite(actual));EXPECT_TRUE(std::isfinite(other));
             EXPECT_FLOAT_EQ(actual,expected);differs|=actual!=other;
         }
