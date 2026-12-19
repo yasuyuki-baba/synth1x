@@ -52,9 +52,17 @@ public:
         // Split the odd taps at the ring boundary, retaining coefficient order.
         const int firstEnd=std::min(65,(index & ~1)+3);
         int i=1;
+        // Clang can split multiply-adds in the unrolled body but fuse the
+        // remainder. Keep rounding independent of the ring cursor after silence.
+#if defined(__clang__) && !SYNTH1X_STEREO_UNFUSED
+#pragma clang loop unroll(disable)
+#endif
         for(;i<firstEnd;i+=2,index-=2)
             result+=Sample(h[i])*history[index];
         index+=65;
+#if defined(__clang__) && !SYNTH1X_STEREO_UNFUSED
+#pragma clang loop unroll(disable)
+#endif
         for(;i<65;i+=2,index-=2)
             result+=Sample(h[i])*history[index];
         return result;
