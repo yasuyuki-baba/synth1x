@@ -167,6 +167,39 @@ namespace synth1x::dsp
             const float b=tap(next,channel);
             return a+(b-a)*fraction;
         }
+        void advanceSlew() noexcept
+        {
+            // The target-relative state keeps shrinking even when an
+            // absolute-frame increment would round back to itself.
+            distanceLeft-=distanceLeft*static_cast<double>(slewCoefficient);
+            distanceRight-=distanceRight*static_cast<double>(slewCoefficient);
+            if(std::abs(distanceLeft)<.1f)distanceLeft=0;
+            if(std::abs(distanceRight)<.1f)distanceRight=0;
+            currentLeft=targetLeft+distanceLeft;currentRight=targetRight+distanceRight;
+            if(distanceLeft==0 && distanceRight==0)slewing=false;
+        }
+
+        std::array<float,2> readTaps(bool integral) const noexcept
+        {
+            if(integral)return {tap((write-left)&mask,0),tap((write-right)&mask,1)};
+            return {continuousTap(write-currentLeft,0),continuousTap(write-currentRight,1)};
+        }
+
+        void writeFeedback(const float* input,const std::array<float,2>& taps) noexcept
+        {
+            if(kind==2)
+            {
+                const float mono=(input[1]+input[0])*.5f;
+                ring[write]=mono+taps[1]*feedbackGain;
+                ring[second+write]=taps[0];
+                return;
+            }
+            const int firstChannel=kind==0 ? 0 : 1;
+            const int secondChannel=1-firstChannel;
+            ring[2*write]=input[firstChannel]+taps[firstChannel]*feedbackGain;
+            ring[2*write+1]=input[secondChannel]+taps[secondChannel]*feedbackGain;
+        }
+
         void processFrames(float* dry,float* send,int frames) noexcept
         {
             auto lastIn=previousInput,lastOut=previousOutput;
@@ -174,19 +207,8 @@ namespace synth1x::dsp
             const bool integral=!slewing && currentLeft==left && currentRight==right;
             for(int i=0;i<frames;++i)
             {
-                if(slewing)
-                {
-                    // The target-relative state keeps shrinking even when an
-                    // absolute-frame increment would round back to itself.
-                    distanceLeft-=distanceLeft*static_cast<double>(slewCoefficient);
-                    distanceRight-=distanceRight*static_cast<double>(slewCoefficient);
-                    if(std::abs(distanceLeft)<.1f)distanceLeft=0;
-                    if(std::abs(distanceRight)<.1f)distanceRight=0;
-                    currentLeft=targetLeft+distanceLeft;currentRight=targetRight+distanceRight;
-                    if(distanceLeft==0 && distanceRight==0)slewing=false;
-                }
-                float taps[]{integral ? tap((write-left)&mask,0) : continuousTap(write-currentLeft,0),
-                             integral ? tap((write-right)&mask,1) : continuousTap(write-currentRight,1)};
+                if(slewing)advanceSlew();
+                auto taps=readTaps(integral);
                 if(!toneBypassed)for(int channel=0;channel<2;++channel)
                 {
                     const float input=taps[channel];
@@ -194,16 +216,7 @@ namespace synth1x::dsp
                     lastIn[channel]=input;lastOut[channel]=output;taps[channel]=output;
                 }
                 const int at=2*i;
-                if(kind==2)
-                {
-                    const float input=(dry[at+1]+dry[at])*.5f;
-                    ring[write]=input+taps[1]*feedbackGain;ring[second+write]=taps[0];
-                }
-                else
-                {
-                    ring[2*write]=dry[at+(kind==0 ? 0 : 1)]+taps[kind==0 ? 0 : 1]*feedbackGain;
-                    ring[2*write+1]=dry[at+(kind==0 ? 1 : 0)]+taps[kind==0 ? 1 : 0]*feedbackGain;
-                }
+                writeFeedback(dry+at,taps);
                 dry[at]*=dryGain;dry[at+1]*=dryGain;
                 send[at]=taps[0]*wetGain;send[at+1]=taps[1]*wetGain;
                 write=(write+1)&mask;

@@ -96,9 +96,6 @@ namespace synth1x::dsp
         // separate delay contribution: ring input = send + dry * chorus level.
         void process(float* dry,const float* send,int frames,int* silent=nullptr) noexcept
         {
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
             const bool upstreamSilent=silent && *silent;
             if(!enabled)
             {
@@ -118,18 +115,7 @@ namespace synth1x::dsp
             else silentFrames=0;
             if(upstreamSilent)std::fill_n(dry,frames*2,1.0e-9f);
             if(silent)*silent=0;
-            // Write contiguous stereo spans on each side of a ring wrap.
-            for(int i=0;i<frames;)
-            {
-                const int at=(write+i)&mask;
-                const int count=std::min(frames-i,capacity-at);
-                auto* dest=ring.get()+2*at;
-                if(send)
-                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet+send[2*i+j];
-                else
-                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet;
-                i+=count;
-            }
+            writeInput(dry,send,frames);
             if(fourPoint)renderTaps<true>(dry,frames);
             else renderTaps<false>(dry,frames);
         }
@@ -149,6 +135,58 @@ namespace synth1x::dsp
         float getPhaseSin() const noexcept {return phaseSin;}
         float getPhaseCos() const noexcept {return phaseCos;}
     private:
+        void writeInput(const float* dry,const float* send,int frames) noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            // Write contiguous stereo spans on each side of a ring wrap.
+            for(int i=0;i<frames;)
+            {
+                const int at=(write+i)&mask;
+                const int count=std::min(frames-i,capacity-at);
+                auto* dest=ring.get()+2*at;
+                if(send)
+                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet+send[2*i+j];
+                else
+                    for(int j=0;j<2*count;++j)dest[j]=dry[2*i+j]*wet;
+                i+=count;
+            }
+        }
+
+        struct TapOffsets { float base,left,right; };
+
+        TapOffsets advanceModulation() noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const float step=static_cast<float>(coefficient);
+            phaseSin-=step*phaseCos;
+            phaseCos+=phaseSin*step;
+            const float base=-(delayExtent-delayFrames);
+            const float left=base+phaseExtent*phaseSin;
+            return {base,left,type==1 ? left : base+phaseExtent*phaseCos};
+        }
+
+        template<bool useFourPoint>
+        void mixFourVoices(float* dry,TapOffsets offset,float left,float right) const noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+            const float mirrorLeft=continuousTap<useFourPoint>(2.0f*offset.base-offset.left,0);
+            const float mirrorRight=continuousTap<useFourPoint>(2.0f*offset.base-offset.right,1);
+            const float leftCross=left*.1f+mirrorLeft*.9f;
+            float leftMix=left*.9f+mirrorLeft*.1f;
+            leftMix+=right*.7f;
+            leftMix=mirrorRight*.3f+leftMix;
+            float rightMix=right*.3f+leftCross;
+            rightMix+=mirrorRight*.7f;
+            dry[0]=leftMix+dry[0];
+            dry[1]=rightMix+dry[1];
+        }
+
         template<bool useFourPoint>
         void renderTaps(float* dry,int frames) noexcept
         {
@@ -158,25 +196,16 @@ namespace synth1x::dsp
             if(phaseCos>initialCosine){phaseSin=0;phaseCos=initialCosine;}
             for(int i=0;i<frames;++i)
             {
-                const float clockCoefficient=static_cast<float>(coefficient);
-                phaseSin-=clockCoefficient*phaseCos;
-                phaseCos+=phaseSin*clockCoefficient;
-                const float baseOffset=-(delayExtent-delayFrames);
-                const float leftOffset=baseOffset+phaseExtent*phaseSin;
-                const float rightOffset=type==1 ? leftOffset : baseOffset+phaseExtent*phaseCos;
-                const float left=continuousTap<useFourPoint>(leftOffset,0);
-                const float right=continuousTap<useFourPoint>(rightOffset,1);
-                if(type==4)
+                const auto offset=advanceModulation();
+                const float left=continuousTap<useFourPoint>(offset.left,0);
+                const float right=continuousTap<useFourPoint>(offset.right,1);
+                if(type==4)mixFourVoices<useFourPoint>(dry+2*i,offset,left,right);
+                else
                 {
-                    const float mirrorLeft=continuousTap<useFourPoint>(2.0f*baseOffset-leftOffset,0);
-                    const float mirrorRight=continuousTap<useFourPoint>(2.0f*baseOffset-rightOffset,1);
-                    const float leftCross=left*.1f+mirrorLeft*.9f;
-                    float leftMix=left*.9f+mirrorLeft*.1f;leftMix+=right*.7f;
-                    leftMix=mirrorRight*.3f+leftMix;
-                    float rightMix=right*.3f+leftCross;rightMix+=mirrorRight*.7f;
-                    dry[2*i]=leftMix+dry[2*i];dry[2*i+1]=rightMix+dry[2*i+1];
+                    dry[2*i]+=left;
+                    dry[2*i+1]+=right;
                 }
-                else {dry[2*i]+=left;dry[2*i+1]+=right;}
+                // Feedback always uses the original pair, before the mirror taps.
                 ring[2*write]+=left*feedbackGain;ring[2*write+1]+=right*feedbackGain;
                 write=(write+1)&mask;read=(read+1)&mask;
             }
