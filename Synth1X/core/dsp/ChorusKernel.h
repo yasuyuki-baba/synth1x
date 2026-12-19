@@ -211,7 +211,15 @@ namespace synth1x::dsp
         {
             // Keep the fractional offset independent of the integer ring cursor.
             // Adding the cursor first discards low fractional bits in Float32.
+#if defined(__SSE2__) && !defined(__SSE4_1__)
+            // SSE2 lacks a floor instruction. Correct truncation for negative
+            // fractions within the bounded ring. Keep native floor on FMA targets
+            // where changing this expression can affect interpolation rounding.
+            const int truncated=static_cast<int>(offset);
+            const int whole=truncated-(offset<truncated);
+#else
             const float whole=std::floor(offset);
+#endif
             const float fraction=offset-whole;
             const int index=(read+static_cast<int>(whole))&mask,next=(index+1)&mask;
             const float a=ring[2*index+channel],b=ring[2*next+channel];
