@@ -7,6 +7,7 @@
 #include "FmPhaseCorrection.h"
 #include "audio/AudioTypes.h"
 #include <array>
+#include <bit>
 
 namespace synth1x::dsp {
     class OscillatorSection {
@@ -382,10 +383,14 @@ namespace synth1x::dsp {
                 slaveFrame=oversampledSlave.prepare(useFineSync,sampleCount,firstStart,fmAdvance.referenceAfter,
                     osc1.getPhaseIncFixed27(),secondStart,slaveIncrement);
             }
+            // Oversampling factors are powers of two. Bias negative FM offsets so
+            // the arithmetic shift rounds toward zero, as signed division does.
+            const int shift=std::countr_zero(static_cast<unsigned>(sampleCount));
             for(int step=0;step<sampleCount;++step)
             {
                 const auto offset=[&](int64_t delta) {
-                    return step==0 ? 0u : static_cast<uint32_t>(delta*step/sampleCount);
+                    const auto product=delta*step;
+                    return static_cast<uint32_t>((product+(product<0 ? sampleCount-1 : 0))>>shift);
                 };
                 const uint32_t firstOffset=offset(firstAdvance);
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;

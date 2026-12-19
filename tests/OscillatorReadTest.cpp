@@ -813,6 +813,30 @@ TEST(OscillatorRead, FineTonalSyncResetsAtTheMasterCrossingAndCarriesTheSlavePha
     }
 }
 
+TEST(OscillatorRead, NegativeFmOffsetsTruncateTowardZero)
+{
+    auto bank=generatedBank();
+    synth1x::ShapeTables ramp;
+    ramp.infos.push_back({0,2048,100000});
+    ramp.data.resize(2048);
+    ramp.data[1]=1.f;
+    bank.setShapeTables(3,std::move(ramp));
+    for(int factor:{2,4,8,16})
+    {
+        synth1x::dsp::OscillatorSection oscillator;
+        oscillator.prepare({48000,64,2});
+        oscillator.params={3,0};
+        oscillator.osc1.setPhaseFixed27(32);
+        oscillator.osc2.setPhaseFixed27(0);
+        // 375 Hz advances 2^20 phase units. The saw starts at -1, giving a net advance of -17.
+        std::array<float,16> samples{};
+        oscillator.processFrame(samples.data(),factor,{.firstFrequency=375,.secondFrequency=440,
+            .fmDepth=1048593,.bank=&bank});
+        for(int i=0;i<factor;++i)
+            EXPECT_EQ(samples[i],(32-17*i/factor)/65536.f);
+    }
+}
+
 TEST(OscillatorRead, FineFrameFollowsSignedFmAdvanceIncludingMoreThanHalfACycle)
 {
     // Constant owned modulator tables make the signed FM advance independent
