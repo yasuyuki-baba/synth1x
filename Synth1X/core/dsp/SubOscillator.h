@@ -1,4 +1,5 @@
 #pragma once
+#include "WaveTableBank.h"
 #include <algorithm>
 #include <cstdint>
 
@@ -6,6 +7,29 @@ namespace synth1x::dsp
 {
     struct SubOscillator
     {
+        struct TableCache
+        {
+            const WaveTableBank* bank {};
+            uint64_t revision {};
+            float frequency {};
+            int shape {};
+            bool native {};
+            const float* table {};
+
+            const float* select(const WaveTableBank& source,int newShape,float hz,bool useNative)
+            {
+                if(bank!=&source || revision!=source.tableRevision() || shape!=newShape
+                    || frequency!=hz || native!=useNative)
+                {
+                    table=useNative ? source.getNativeTableFor(newShape,hz).first
+                                    : source.getTableFor(newShape,hz).first;
+                    bank=&source;revision=source.tableRevision();shape=newShape;
+                    frequency=hz;native=useNative;
+                }
+                return table;
+            }
+        };
+
         // Win64 0x2943b, followed by 0x3e540. Preserve the serialized knob.
         static float level(int dial) noexcept
         {

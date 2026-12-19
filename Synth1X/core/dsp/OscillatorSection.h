@@ -12,14 +12,47 @@
 namespace synth1x::dsp {
     class OscillatorSection {
     public:
+        struct Settings {
+            int osc1Wave{0}, osc2Wave{0};
+        } params;
+
+        uint32_t subSharedPhase {0};
+        float stackDial {0}, cachedStackDial {-1};
+        float stackBase {-1.0f};
+        std::array<float,8> stackFrequencies {};
+        std::array<uint32_t,8> stackPhases {};
+        float sampleRate{44100.0f};
+        Oscillator osc1, osc2;
+
+        struct Input
+        {
+            float firstFrequency {},secondFrequency {};
+            float pulseWidth {0.5f},mix {},fmDepth {};
+            bool sync {},ring {};
+            float subGain {};
+            int subShape {},subOctave {-1};
+            const WaveTableBank* bank {};
+            float pulseWidthBins {-1},firstPitch {},secondPitch {};
+            bool pitchReceiver {},correctFmPhase {},fmTargetActive {};
+        };
+
         void prepare(const ::synth1x::audio::ProcessSpec& spec) {
-            subRead.bank=nullptr;
+            subRead={};
             oversampledSlave.reset();
             sampleRate = spec.sampleRate;
             osc1.setSampleRate(sampleRate);
             osc2.setSampleRate(sampleRate);
         }
-        void reset() { subRead.bank=nullptr; osc1.reset(); osc2.reset(); stackPhases.fill(0); subSharedPhase=0; fmPhase.reset(); oversampledSlave.reset(); }
+        void reset()
+        {
+            subRead={};
+            osc1.reset();
+            osc2.reset();
+            stackPhases.fill(0);
+            subSharedPhase=0;
+            fmPhase.reset();
+            oversampledSlave.reset();
+        }
         void resetFmPhase() noexcept { fmPhase.reset(); }
         void resetPhase(float phase01) {
             fmPhase.reset();
@@ -45,28 +78,16 @@ namespace synth1x::dsp {
             return pulseWidthBins;
         }
 
-        struct Input
-        {
-            float firstFrequency {},secondFrequency {};
-            float pulseWidth {0.5f},mix {},fmDepth {};
-            bool sync {},ring {};
-            float subGain {};
-            int subShape {},subOctave {-1};
-            const WaveTableBank* bank {};
-            float pulseWidthBins {-1},firstPitch {},secondPitch {};
-            bool pitchReceiver {},correctFmPhase {},fmTargetActive {};
-        };
-
         float processSample(const Input& input)
         {
             float output;
-            renderFrame<false>(&output,1,input);
+            renderPreparedFrame<false>(&output,1,input,prepareFrame(input));
             return output;
         }
 
         void processFrame(float* output,int factor,const Input& input)
         {
-            renderFrame<true>(output,factor,input);
+            renderPreparedFrame<true>(output,factor,input,prepareFrame(input));
         }
 
         // The caller supplies constant frequencies and width, with zero FM
@@ -309,10 +330,65 @@ namespace synth1x::dsp {
             return reads;
         }
 
-        template<bool oversampled>
-        void renderFrame(float* output,int factor,const Input& input)
+        OscillatorSync::SlaveFrame prepareSlaveFrame(const Input& input,int count,
+                                                     const FmPhaseCorrection::Advance& fm)
         {
-            renderPreparedFrame<oversampled>(output,factor,input,prepareFrame(input));
+            const auto start=osc1.getPhaseFixed27();
+            const bool fineSync=count>1 && input.sync && params.osc2Wave!=4 && !input.ring &&
+                input.fmDepth==0 && !fmPhase.hasHistory() && fm.referenceOffset==0 && fm.referenceBefore==start;
+            return oversampledSlave.prepare(fineSync,count,start,fm.referenceAfter,
+                osc1.getPhaseIncFixed27(),osc2.getPhaseFixed27(),osc2.getPhaseIncFixed27());
+        }
+
+        struct StackSample { float main,sub; };
+
+        template<bool oversampled,class LanePhase>
+        StackSample readStack(const FrameReads& reads,int step,const float* fineStack,const float* fineSub,
+                              uint32_t firstPhase,uint32_t subPhase,bool down,LanePhase lanePhase) const
+        {
+            float sub=0.0f;
+            const auto read=[&](uint32_t phase) {
+                if constexpr(oversampled)
+                    if(step && fineStack)
+                        return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,reads.first.widthCoordinate());
+                return OscillatorStack::read(reads.stack,phase,reads.first.widthCoordinate());
+            };
+            const auto readSub=[&](uint32_t phase) {
+                phase=SubOscillator::readPhase(phase,down);
+                if constexpr(oversampled)
+                    if(step && fineSub)return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,phase);
+                return OscillatorStack::read(reads.sub,phase);
+            };
+
+            // Preserve the Sub sum order for each octave.
+            const uint32_t lane0=lanePhase(0);
+            float main=read(lane0)+read(firstPhase);
+            if(reads.sub)sub=down ? readSub(subPhase)+readSub(lane0) : readSub(lane0)+readSub(subPhase);
+            for(size_t lane=1;lane<stackPhases.size();++lane)
+            {
+                const uint32_t phase=lanePhase(lane);
+                main+=read(phase);
+                if(reads.sub)sub+=readSub(phase);
+            }
+            main*=params.osc1Wave==1 ? 0.15f : 0.3f;
+            return {main,sub};
+        }
+
+        void advanceFrame(bool sync,const FmPhaseCorrection::Advance& fm)
+        {
+            subSharedPhase+=osc1.getPhaseIncFixed27()+fm.audibleOffset;
+            osc1.advancePhase(fm.audibleOffset);
+            if(params.osc2Wave==4)
+            {
+                if(sync)osc2.synchronizeNoise(fm.referenceBefore,fm.referenceAfter);
+            }
+            else if(sync)
+            {
+                const auto next=OscillatorSync::advance(fm.referenceBefore,osc2.getPhaseFixed27(),
+                    osc1.getPhaseIncFixed27(),osc2.getPhaseIncFixed27(),fm.referenceOffset);
+                osc2.setPhaseFixed27(next.second);
+            }
+            else osc2.advancePhase();
         }
 
         template<bool oversampled>
@@ -329,6 +405,7 @@ namespace synth1x::dsp {
                 if(!reads.stack)fineFirst=reads.first.fineTable(input.bank,params.osc1Wave);
                 fineSecond=secondRead.fineTable(input.bank,params.osc2Wave);
             }
+
             const auto scaleSecond=[&](float value) {
                 if(params.osc2Wave==4 && !ringUsesFmGain)value*=.65f;
                 if(params.osc2Wave==1 && ringUsesFmGain)value*=2.0f;
@@ -349,6 +426,7 @@ namespace synth1x::dsp {
                 osc1.getPhaseIncFixed27(),firstStart,input.correctFmPhase && !input.ring);
             const uint32_t phaseAdd=fmAdvance.audibleOffset;
             const int64_t firstAdvance=int64_t(osc1.getPhaseIncFixed27())+static_cast<int32_t>(phaseAdd);
+
             const auto& firstRead=reads.first;
             const bool down=input.subOctave<0;
             const float* stackTable=reads.stack;
@@ -362,8 +440,8 @@ namespace synth1x::dsp {
                 if(subTable)
                     fineSub=input.bank->fineTableFor(input.subShape,subTable);
             }
-            // FM, sync and noise advance once. Fine reads share the resolved
-            // tables and follow the signed advance up to the next host boundary.
+
+            // Every Stack lane receives the same signed FM offset.
             std::array<int64_t,8> laneAdvance;
             if(stackTable)
             {
@@ -373,13 +451,8 @@ namespace synth1x::dsp {
             const uint32_t slaveIncrement=osc2.getPhaseIncFixed27();
             OscillatorSync::SlaveFrame slaveFrame{};
             if constexpr(oversampled)
-            {
-                const bool useFineSync=sampleCount>1 && input.sync && params.osc2Wave!=4 && !input.ring &&
-                    input.fmDepth==0 && !fmPhase.hasHistory() &&
-                    fmAdvance.referenceOffset==0 && fmAdvance.referenceBefore==firstStart;
-                slaveFrame=oversampledSlave.prepare(useFineSync,sampleCount,firstStart,fmAdvance.referenceAfter,
-                    osc1.getPhaseIncFixed27(),secondStart,slaveIncrement);
-            }
+                slaveFrame=prepareSlaveFrame(input,sampleCount,fmAdvance);
+
             // Oversampling factors are powers of two. Bias negative FM offsets so
             // the arithmetic shift rounds toward zero, as signed division does.
             const int shift=std::countr_zero(static_cast<unsigned>(sampleCount));
@@ -392,47 +465,32 @@ namespace synth1x::dsp {
                 const uint32_t firstOffset=offset(firstAdvance);
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
                 const uint32_t subPhase=subSharedPhase+firstOffset;
-                float s2;
+
+                float second;
                 if constexpr(oversampled)
                 {
                     const auto phase=slaveFrame.phaseAt(step,offset(slaveIncrement));
-                    if(step==0)s2=phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
-                    else s2=scaleSecond(secondRead.fineAt(fineSecond,phase));
+                    if(step==0)second=phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
+                    else second=scaleSecond(secondRead.fineAt(fineSecond,phase));
                 }
-                else s2=fmSource;
-                float s1;
+                else second=fmSource;
+
+                float first;
                 float sub=0.0f;
                 if(stackTable)
                 {
-                    const auto read=[&](uint32_t phase) {
-                        if constexpr(oversampled)
-                            if(step && fineStack)
-                                return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,firstRead.widthCoordinate());
-                        return OscillatorStack::read(stackTable,phase,firstRead.widthCoordinate());
-                    };
-                    const auto readSub=[&](uint32_t phase) {
-                        phase=SubOscillator::readPhase(phase,down);
-                        if constexpr(oversampled)
-                            if(step && fineSub)return OscillatorStack::read<WaveTableBank::fineBits>(fineSub,phase);
-                        return OscillatorStack::read(subTable,phase);
-                    };
-                    const uint32_t lane0=stackPhases[0]+offset(laneAdvance[0]);
-                    s1=read(lane0)+read(firstPhase);
-                    if(subTable)sub=down ? readSub(subPhase)+readSub(lane0) : readSub(lane0)+readSub(subPhase);
-                    for(size_t lane=1;lane<stackPhases.size();++lane)
-                    {
-                        const uint32_t phase=stackPhases[lane]+offset(laneAdvance[lane]);
-                        s1+=read(phase);
-                        if(subTable)sub+=readSub(phase);
-                    }
-                    s1*=params.osc1Wave==1 ? 0.15f : 0.3f;
-                    if(!input.ring)sub*=0.3f;
+                    const auto lanePhase=[&](size_t lane) {return stackPhases[lane]+offset(laneAdvance[lane]);};
+                    const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
+                        firstPhase,subPhase,down,lanePhase);
+                    first=stack.main;
+                    sub=input.ring ? stack.sub : stack.sub*0.3f;
                 }
                 else if constexpr(oversampled)
-                    s1=step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
-                else s1=firstRead.at(firstPhase);
-                float combined=input.ring ? ((s2*(vol2*scale))*s1+s1*(vol1*scale))
-                                          : (s1*vol1+s2*vol2)*scale;
+                    first=step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
+                else first=firstRead.at(firstPhase);
+
+                float combined=input.ring ? ((second*(vol2*scale))*first+first*(vol1*scale))
+                                          : (first*vol1+second*vol2)*scale;
                 if(input.subGain>0 && reads.stackEnabled)
                     combined+=(sub*vol1*input.subGain)*scale;
                 else if(subTable)
@@ -446,61 +504,20 @@ namespace synth1x::dsp {
                 }
                 output[step]=combined;
             }
+
+            // Commit phase state once, after all intermediate samples.
             if(stackTable)
                 for(size_t lane=0;lane<stackPhases.size();++lane)
                     stackPhases[lane]+=static_cast<uint32_t>(laneAdvance[lane]);
 
-            subSharedPhase+=osc1.getPhaseIncFixed27()+phaseAdd;
-            osc1.advancePhase(phaseAdd);
-            if (params.osc2Wave == 4) {
-                if(input.sync)osc2.synchronizeNoise(fmAdvance.referenceBefore,fmAdvance.referenceAfter);
-            } else if (input.sync) {
-                const auto next=OscillatorSync::advance(fmAdvance.referenceBefore,osc2.getPhaseFixed27(),
-                    osc1.getPhaseIncFixed27(),osc2.getPhaseIncFixed27(),fmAdvance.referenceOffset);
-                osc2.setPhaseFixed27(next.second);
-            } else {
-                osc2.advancePhase();
-            }
+            advanceFrame(input.sync,fmAdvance);
         }
 
-    public:
-        struct Settings {
-            int osc1Wave{0}, osc2Wave{0};
-        } params;
-        uint32_t subSharedPhase {0};
-        float stackDial {0}, cachedStackDial {-1};
-        float stackBase {-1.0f};
-        std::array<float,8> stackFrequencies {};
-        std::array<uint32_t,8> stackPhases {};
-        float sampleRate{44100.0f};
-        Oscillator osc1, osc2;
         FmPhaseCorrection fmPhase;
-    private:
         OscillatorSync::OversampledSlave oversampledSlave;
         std::array<uint32_t,8> stackIncrements {};
         float stackIncrementRate {},stackIncrementPitch {};
-        struct SubTableRead
-        {
-            const WaveTableBank* bank {};
-            uint64_t revision {};
-            float frequency {};
-            int shape {};
-            bool native {};
-            const float* table {};
-
-            const float* select(const WaveTableBank& source,int newShape,float hz,bool useNative)
-            {
-                if(bank!=&source || revision!=source.tableRevision() || shape!=newShape
-                    || frequency!=hz || native!=useNative)
-                {
-                    table=useNative ? source.getNativeTableFor(newShape,hz).first
-                                    : source.getTableFor(newShape,hz).first;
-                    bank=&source;revision=source.tableRevision();shape=newShape;
-                    frequency=hz;native=useNative;
-                }
-                return table;
-            }
-        } subRead;
+        SubOscillator::TableCache subRead;
         float pulseWidthSource{},pulseWidthControl{},pulseWidthBins{};
         bool pulseWidthReady{};
     };
