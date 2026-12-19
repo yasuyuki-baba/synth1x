@@ -84,7 +84,8 @@ namespace synth1x::dsp
 #if SYNTH1X_STEREO_SIMD
             if(right && right!=left && (type==0 || type==1))
             {
-                processAnalogStereo(type,left,right,count,silent);
+                if(type==0)processAnalogStereo<true>(left,right,count,silent);
+                else processAnalogStereo<false>(left,right,count,silent);
                 return false;
             }
 #endif
@@ -146,23 +147,23 @@ namespace synth1x::dsp
             }
         };
 
-        void processAnalogStereo(int type,float* left,float* right,int count,bool silent) noexcept
+        template<bool biased>
+        void processAnalogStereo(float* left,float* right,int count,bool silent) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
             StereoBiquad low(filters[0]),high(filters[1]);
             const StereoFloat drivePair(drive),gainPair(level*normalization);
+            auto state=overdriveOne.stereoState();
             const float biasedGain=level*normalizationOne;
             for(int i=0;i<count;++i)
             {
                 const float l=silent ? 0.0f : left[i],r=silent ? 0.0f : right[i];
                 StereoFloat shaped;
-                if(type==0)
+                if constexpr(biased)
                 {
-                    const float first=overdriveOne.process(l*drive,0)*biasedGain;
-                    const float second=overdriveOne.process(r*drive,1)*biasedGain;
-                    shaped=StereoFloat(first,second);
+                    shaped=overdriveOne.process(StereoFloat(l,r)*drivePair,state)*biasedGain;
                 }
                 else
                 {
@@ -173,6 +174,7 @@ namespace synth1x::dsp
                 left[i]=output[0];
                 right[i]=output[1];
             }
+            if constexpr(biased)overdriveOne.saveStereoState(state);
             low.save(filters[0]);high.save(filters[1]);
         }
 #endif

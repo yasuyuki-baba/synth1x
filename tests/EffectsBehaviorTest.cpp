@@ -181,6 +181,32 @@ TEST(EffectsBehavior, WetPairResetAndPrepareRestoreFreshImpulseResponse)
     }
 }
 
+#if SYNTH1X_STEREO_SIMD
+TEST(EffectsBehavior, BiasedOverdriveKeepsScalarHistoryAcrossStereoBlocks)
+{
+    using namespace synth1x::dsp;
+    BiasedOverdriveKernel scalar,paired;
+    for(int rate:{44100,96000,705600})
+    {
+        scalar.prepare(rate,rate!=44100);
+        paired.prepare(rate,rate!=44100);
+        for(int frames:{1,73,256})
+        {
+            auto state=paired.stereoState();
+            for(int i=0;i<frames;++i)
+            {
+                const float left=(i%13-6)*.375f,right=(i%7-3)*.75f;
+                const auto result=paired.process(StereoFloat(left,right),state).read();
+                EXPECT_EQ(std::bit_cast<uint32_t>(result[0]),std::bit_cast<uint32_t>(scalar.process(left,0)));
+                EXPECT_EQ(std::bit_cast<uint32_t>(result[1]),std::bit_cast<uint32_t>(scalar.process(right,1)));
+            }
+            paired.saveStereoState(state);
+            EXPECT_EQ(paired.process(-.25f,0),scalar.process(-.25f,0));
+        }
+    }
+}
+#endif
+
 TEST(EffectsBehavior, PhaserKeepsChannelHistorySeparateAndColdPrepareClearsIt)
 {
     for(float rate:{44100.f,96000.f}) for(int pairs:{1,6})
