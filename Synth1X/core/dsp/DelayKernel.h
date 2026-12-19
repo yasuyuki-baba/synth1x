@@ -150,6 +150,10 @@ namespace synth1x::dsp
                 currentLeft=targetLeft;currentRight=targetRight;distanceLeft=distanceRight=0;
             }
         }
+        float tap(int at,int channel) const noexcept
+        {
+            return kind==2 ? ring[(channel==0 ? 0 : second)+at] : ring[2*at+channel];
+        }
         float continuousTap(double position,int channel) const noexcept
         {
             // Bounded delay coordinates are less than one ring away from write.
@@ -158,13 +162,16 @@ namespace synth1x::dsp
             // Negative positions near zero can round to the ring length.
             const int at=whole&mask,next=(at+1)&mask;
             const float fraction=static_cast<float>(position-whole);
-            const float a=kind==2 ? ring[(channel==0 ? 0 : second)+at] : ring[2*at+channel];
+            const float a=tap(at,channel);
             if(fraction==0)return a;
-            const float b=kind==2 ? ring[(channel==0 ? 0 : second)+next] : ring[2*next+channel];
+            const float b=tap(next,channel);
             return a+(b-a)*fraction;
         }
         void processFrames(float* dry,float* send,int frames) noexcept
         {
+            auto lastIn=previousInput,lastOut=previousOutput;
+            // Settled integer targets need only a wrapped ring index.
+            const bool integral=!slewing && currentLeft==left && currentRight==right;
             for(int i=0;i<frames;++i)
             {
                 if(slewing)
@@ -178,12 +185,13 @@ namespace synth1x::dsp
                     currentLeft=targetLeft+distanceLeft;currentRight=targetRight+distanceRight;
                     if(distanceLeft==0 && distanceRight==0)slewing=false;
                 }
-                float taps[]{continuousTap(write-currentLeft,0),continuousTap(write-currentRight,1)};
+                float taps[]{integral ? tap((write-left)&mask,0) : continuousTap(write-currentLeft,0),
+                             integral ? tap((write-right)&mask,1) : continuousTap(write-currentRight,1)};
                 if(!toneBypassed)for(int channel=0;channel<2;++channel)
                 {
                     const float input=taps[channel];
-                    const float output=input*toneB0+previousInput[channel]*toneB1+previousOutput[channel]*toneFeedback;
-                    previousInput[channel]=input;previousOutput[channel]=output;taps[channel]=output;
+                    const float output=input*toneB0+lastIn[channel]*toneB1+lastOut[channel]*toneFeedback;
+                    lastIn[channel]=input;lastOut[channel]=output;taps[channel]=output;
                 }
                 const int at=2*i;
                 if(kind==2)
@@ -200,6 +208,7 @@ namespace synth1x::dsp
                 send[at]=taps[0]*wetGain;send[at+1]=taps[1]*wetGain;
                 write=(write+1)&mask;
             }
+            previousInput=lastIn;previousOutput=lastOut;
         }
         static int wrap32(uint32_t bits) noexcept
         {
