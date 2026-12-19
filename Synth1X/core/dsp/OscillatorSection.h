@@ -24,8 +24,8 @@ namespace synth1x::dsp {
         void resetPhase(float phase01) {
             fmPhase.reset();
             oversampledSlave.reset();
-            osc1.resetPhase(phase01, params.osc1Wave);
-            osc2.resetPhase(phase01, params.osc2Wave);
+            osc1.resetPhase(phase01);
+            osc2.resetPhase(phase01);
         }
         uint32_t getOsc1Phase() const noexcept { return osc1.getPhaseFixed27(); }
         std::array<uint32_t,4> readPhaseWords() const noexcept {
@@ -92,28 +92,26 @@ namespace synth1x::dsp {
 
         void renderFixedSpan(float* output,int count,const Input& input)
         {
-            const auto reads=prepareFrame(input,params.osc2Wave==4);
-            const auto& first=reads.first;
+            const bool noise=params.osc2Wave==4;
+            const auto reads=prepareFrame(input,noise);
             const float mix=input.mix,vol1=1.0f-mix,scale=reads.scale;
-            if(params.osc2Wave==4)
+            const auto firstPhase=osc1.phaseRun();
+            const auto secondPhase=osc2.phaseRun();
+            const auto firstAt=[&](int i) {return reads.first.at(firstPhase(i));};
+            const auto secondAt=[&](int i) {return reads.second.at(secondPhase(i));};
+            if(noise)
             {
+                // Noise clocks even when muted and has no slave phase advance.
                 for(int i=0;i<count;++i)
                 {
-                    const uint32_t master=osc1.getPhaseFixed27();
                     const float s2=osc2.readSample(4,input.pulseWidth,0,input.bank)*.65f;
-                    output[i]=(first.at(master)*vol1+s2*mix)*scale;
-                    osc1.advancePhase();
-                    if(input.sync)osc2.synchronizeNoise(master,osc1.getPhaseFixed27());
+                    output[i]=(firstAt(i)*vol1+s2*mix)*scale;
+                    if(input.sync)osc2.synchronizeNoise(firstPhase(i),firstPhase(i+1));
                 }
-                if(input.subGain>0)
-                    addFixedSub(output,count,input,reads,vol1,scale);
-                subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
-                return;
             }
-            const float* stackTable=reads.stack;
-            if(stackTable)
+            else if(const float* stackTable=reads.stack)
             {
-                const auto width=first.widthCoordinate();
+                const auto width=reads.first.widthCoordinate();
                 // Select the pulse reader once per span, outside the lane loop.
                 if(!width.low)
                     renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
@@ -124,9 +122,12 @@ namespace synth1x::dsp {
                         return OscillatorStack::read(stackTable,phase,width);
                     });
                 const float gain=params.osc1Wave==1 ? 0.15f : 0.3f;
-                mixFixedSpan(output,count,reads.second,mix,scale,[&](int i,uint32_t) {return output[i]*gain;});
+                const auto stackAt=[&](int i) {return output[i]*gain;};
+                mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
             }
-            else mixFixedSpan(output,count,reads.second,mix,scale,[&](int,uint32_t phase) {return first.at(phase);});
+            else mixFixedSpan(output,count,mix,scale,firstAt,secondAt);
+            osc1.setPhaseFixed27(firstPhase(count));
+            if(!noise)osc2.setPhaseFixed27(secondPhase(count));
             if(input.subGain>0)
                 addFixedSub(output,count,input,reads,vol1,scale);
             subSharedPhase+=osc1.getPhaseIncFixed27()*static_cast<uint32_t>(count);
@@ -146,14 +147,9 @@ namespace synth1x::dsp {
         }
 
     private:
-        template<class First>
-        void mixFixedSpan(float* output,int count,const Oscillator::WaveRead& second,
-                          float mix,float scale,First first)
+        template<class First,class Second>
+        static void mixFixedSpan(float* output,int count,float mix,float scale,First firstAt,Second secondAt)
         {
-            const uint32_t firstStart=osc1.getPhaseFixed27(),secondStart=osc2.getPhaseFixed27();
-            const uint32_t firstStep=osc1.getPhaseIncFixed27(),secondStep=osc2.getPhaseIncFixed27();
-            const auto secondAt=[&](int i) {return second.at(secondStart+i*secondStep);};
-            const auto firstAt=[&](int i) {return first(i,firstStart+i*firstStep);};
             // At a zero crossing the muted signal still determines the sign of zero.
             const auto solo=[&](auto audible,auto muted,float gain) {
                 for(int i=0;i<count;++i)
@@ -170,8 +166,6 @@ namespace synth1x::dsp {
                 for(int i=0;i<count;++i)
                     output[i]=(firstAt(i)*vol1+secondAt(i)*mix)*scale;
             }
-            osc1.setPhaseFixed27(firstStart+count*firstStep);
-            osc2.setPhaseFixed27(secondStart+count*secondStep);
         }
 
         static float resolveFrequencyHz(float base,float pitch,bool modulated)
@@ -457,7 +451,7 @@ namespace synth1x::dsp {
                     stackPhases[lane]+=static_cast<uint32_t>(laneAdvance[lane]);
 
             subSharedPhase+=osc1.getPhaseIncFixed27()+phaseAdd;
-            osc1.advancePhaseFixedWithOffset(phaseAdd);
+            osc1.advancePhase(phaseAdd);
             if (params.osc2Wave == 4) {
                 if(input.sync)osc2.synchronizeNoise(fmAdvance.referenceBefore,fmAdvance.referenceAfter);
             } else if (input.sync) {
