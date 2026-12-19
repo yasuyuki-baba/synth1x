@@ -123,6 +123,7 @@ namespace synth1x
 
         friend class VoiceCorePool;
         static int mapWave(float norm) noexcept;
+        struct RenderSpan;
         enum class FilterRender { Immediate, PairedCores, DeferredNote };
         template<FilterRender filterRender>
         void renderBlock(audio::AudioBuffer<float>& outputBuffer,int startSample,int numSamples
