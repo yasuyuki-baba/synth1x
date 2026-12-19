@@ -6,16 +6,25 @@
 [![iPlug2](https://img.shields.io/badge/Framework-iPlug2-orange.svg)](https://github.com/iPlug2/iPlug2)
 [![DeepWiki](https://img.shields.io/badge/DeepWiki-synth1x-blue.svg)](https://deepwiki.com/yasuyuki-baba/synth1x)
 
-Synth1X is a free, open-source virtual analog subtractive synthesizer with
-Synth1-compatible patch loading. Shape sounds in a single panel and organize
-them in a searchable library with tags and favorites. Synth1X starts with Init
-and an empty library. Add your own `.sy1` files or browse patches directly in
-ZIP, RAR and 7z banks.
+Synth1X is a virtual analog subtractive synthesizer that loads Synth1 patches.
 
-We've tested Synth1X against Synth1 using a large and varied collection of
-patches. We compare how the two synths load each sound and how their waveforms
-match at different pitches.
-For one example, see the [Rydeen audio comparison](#synth1-audio-comparison).
+In a test of the Synth1X v0.2.0 renderer against Synth1 v1.13 beta 3, we
+rendered all 15 patches in the official Rydeen bank at C2, C4, and C6.
+Across 45 comparisons, the maximum normalized stereo waveform error (NRMSE)
+was **0.027%**. In that worst case, the difference signal's RMS amplitude was
+about 1/3,700 of the Synth1 reference RMS, or 71 dB below it.
+See [Synth1 audio comparison](#synth1-audio-comparison) for the results and test
+conditions.
+
+- Loads Synth1 patches (`.sy1`), with waveform agreement measured against
+  Synth1 in the comparison above.
+- Browse ZIP, RAR, and 7z banks directly in a searchable library with tags
+  and favorites.
+- Runs on Windows, macOS (Apple Silicon), and Linux (experimental) as VST3,
+  CLAP, or standalone. AUv2 is available on macOS.
+- Free and open source under [GPL-3.0-or-later](LICENSE).
+
+Synth1X starts with Init and an empty library. No patches are bundled.
 
 ![Synth1X editor showing the Init patch](docs/images/synth1x.png)
 
