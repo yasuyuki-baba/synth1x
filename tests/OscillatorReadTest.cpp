@@ -183,14 +183,15 @@ TEST(OscillatorRead, FixedSpanPreservesScalarSamplesAndPhaseIntoFm)
         std::array<float,73> samples;
         ASSERT_TRUE(block.supportsFixedSpan(&bank));
         for(float width:{-1.f,10.f,333.75f,2037.f})for(int octave:{-1,0})
-        for(float level:{0.f,.375f,0.f})
+        for(int count:{1,7,32,73})for(float level:{0.f,.375f,0.f})
         {
             input.pulseWidthBins=width;
             input.subGain=level;
             input.subShape=second;
             input.subOctave=octave;
-            block.renderFixedSpan(samples.data(),samples.size(),input);
-            for(float sample:samples)EXPECT_EQ(sample,scalar.processSample(input));
+            block.renderFixedSpan(samples.data(),count,input);
+            for(int i=0;i<count;++i)
+                EXPECT_EQ(std::bit_cast<uint32_t>(samples[i]),std::bit_cast<uint32_t>(scalar.processSample(input)));
             EXPECT_EQ(block.readPhaseWords(),scalar.readPhaseWords());
             EXPECT_EQ(block.stackPhases,scalar.stackPhases);
             EXPECT_EQ(block.subSharedPhase,scalar.subSharedPhase);

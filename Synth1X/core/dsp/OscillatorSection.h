@@ -113,9 +113,15 @@ namespace synth1x::dsp {
             if(stackTable)
             {
                 const auto width=first.widthCoordinate();
-                renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
-                    return OscillatorStack::read(stackTable,phase,width);
-                });
+                // Select the pulse reader once per span, outside the lane loop.
+                if(!width.low)
+                    renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
+                        return OscillatorStack::read(stackTable,phase);
+                    });
+                else
+                    renderStackLanes(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
+                        return OscillatorStack::read(stackTable,phase,width);
+                    });
                 const float gain=params.osc1Wave==1 ? 0.15f : 0.3f;
                 mixFixedSpan(output,count,reads.second,mix,scale,[&](int i,uint32_t) {return output[i]*gain;});
             }
@@ -210,24 +216,18 @@ namespace synth1x::dsp {
         template<class Read> void renderStackLanes(float* output,int count,uint32_t main,
                                                   std::array<uint32_t,8>& phases,Read read,bool mainFirst=false) const
         {
-            uint32_t phase=phases[0];
+            auto current=phases;
+            const auto step=osc1.getPhaseIncFixed27();
             for(int i=0;i<count;++i)
             {
-                output[i]=mainFirst ? read(main)+read(phase) : read(phase)+read(main);
-                phase+=stackIncrements[0];
-                main+=osc1.getPhaseIncFixed27();
+                float sum=mainFirst ? read(main)+read(current[0]) : read(current[0])+read(main);
+                for(size_t lane=1;lane<current.size();++lane)sum+=read(current[lane]);
+                output[i]=sum;
+                // Keep the sum ordered and let the compiler vectorize the phase updates.
+                for(size_t lane=0;lane<current.size();++lane)current[lane]+=stackIncrements[lane];
+                main+=step;
             }
-            phases[0]=phase;
-            for(size_t lane=1;lane<phases.size();++lane)
-            {
-                phase=phases[lane];
-                for(int i=0;i<count;++i)
-                {
-                    output[i]+=read(phase);
-                    phase+=stackIncrements[lane];
-                }
-                phases[lane]=phase;
-            }
+            phases=current;
         }
 
         const float* selectSubTable(const Input& input,float f1,bool stack)
