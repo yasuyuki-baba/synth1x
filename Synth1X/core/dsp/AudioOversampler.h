@@ -52,51 +52,31 @@ public:
         // Split the odd taps at the ring boundary, retaining coefficient order.
         const int firstEnd=std::min(65,(index & ~1)+3);
         int i=1;
+        // Clang can split multiply-adds in the unrolled body but fuse the
+        // remainder. Keep rounding independent of the ring cursor after silence.
+#if defined(__clang__) && !SYNTH1X_STEREO_UNFUSED
+#pragma clang loop unroll(disable)
+#endif
         for(;i<firstEnd;i+=2,index-=2)
             result+=Sample(h[i])*history[index];
         index+=65;
+#if defined(__clang__) && !SYNTH1X_STEREO_UNFUSED
+#pragma clang loop unroll(disable)
+#endif
         for(;i<65;i+=2,index-=2)
             result+=Sample(h[i])*history[index];
         return result;
     }
-    std::array<Sample,2> processAdjacentOutputs(const Sample* input) noexcept
+    Sample decimate(Sample even,Sample odd) noexcept
     {
-#if SYNTH1X_STEREO_UNFUSED && defined(__clang__)
-#pragma clang fp contract(off)
-#endif
-        const auto wrap=[](int index) noexcept {return index>=65 ? index-65 : index;};
-        // The third push replaces the first output's oldest odd tap.
-        const auto oldest=history[wrap(head+3)];
-        push(input[0]);
-        push(input[1]);
-        push(input[2]);
-
-        const auto& h=coefficients();
-        const Sample center=h[32];
-        Sample first=center*history[wrap(head+31)];
-        Sample second=center*history[wrap(head+33)];
-        // The second output's odd reads are shifted by one tap. Each read
-        // supplies the first output now and the second output on the next tap.
-        auto later=history[wrap(head+64)];
-        int index=wrap(head+62);
-        const int firstEnd=std::min(63,(index & ~1)+3);
-        int i=1;
-        const auto accumulate=[&](int tap,int position) {
-            const auto earlier=history[position];
-            const Sample weight=h[tap];
-            first+=weight*earlier;
-            second+=weight*later;
-            later=earlier;
-        };
-        for(;i<firstEnd;i+=2,index-=2)accumulate(i,index);
-        index+=65;
-        for(;i<63;i+=2,index-=2)accumulate(i,index);
-        const Sample last=h[63];
-        first+=last*oldest;
-        second+=last*later;
-        push(input[3]);
-        return {first,second};
+        // Phase zero keeps the delay an integral number of host frames.
+        push(even);
+        const Sample output=value();
+        push(odd);
+        return output;
     }
+    std::array<Sample,2> processAdjacentOutputs(const Sample* input) noexcept
+    { return {decimate(input[0],input[1]),decimate(input[2],input[3])}; }
     static const std::array<float,65>& coefficients() noexcept { return oversamplingCoefficients(); }
 private:
     std::array<Sample,65> history{};
@@ -160,6 +140,41 @@ private:
     int head=taps-1;
 };
 
+#if SYNTH1X_STEREO_UNFUSED
+// A half-band filter has one nonzero even tap (32). Delay the even
+// frames by eight groups of four and keep only odd frames in the FIR.
+class StereoDecimationStage
+{
+public:
+    void reset() noexcept { *this=StereoDecimationStage{}; }
+    std::array<StereoFloat,2> processAdjacentOutputs(const StereoFloat* input) noexcept
+    {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+        const auto& h=oversamplingCoefficients();
+        const int center=(head/2)%8;
+        auto output=even[center].scaled(h[32]);
+        even[center]={input[0],input[2]};
+
+        // At tap 1 the outputs at frames 0 and 2 read frames -1 and 1.
+        // Mirror the ring for a contiguous 32-tap read across the wrap.
+        head=(head+30)&31;
+        odd[head+1]=odd[head+33]={previous,input[1]};
+        for(int i=0;i<32;++i)
+            output+=odd[head+1+i].scaled(h[2*i+1]);
+        odd[head]=odd[head+32]={input[1],input[3]};
+        previous=input[3];
+        return output.split();
+    }
+private:
+    std::array<StereoFramePair,64> odd{};
+    std::array<StereoFramePair,8> even{};
+    StereoFloat previous;
+    int head=0;
+};
+#endif
+
 template<class Sample,bool extended=false>
 class OversamplingDownsampler
 {
@@ -175,6 +190,7 @@ public:
     void reset() noexcept
     {
         for(auto& stage:stages)stage.reset();
+        last.reset();
         if constexpr(extended)finalStage.reset();
     }
     Sample process(const std::array<Sample,16>& input) noexcept
@@ -182,38 +198,28 @@ public:
         if(factor==1)return input[0];
         auto values=input;
         int count=factor;
-        for(int stage=0;count>1;++stage,count/=2)
+        for(int stage=0;count>=4;++stage,count/=2)
         {
-            if constexpr(extended)
-                if(count==2 && finalStage.enabled)return finalStage.process(values[0],values[1]);
-#if SYNTH1X_STEREO_UNFUSED
-            if constexpr(std::is_same_v<Sample,StereoFloat>)
+            for(int i=0;i<count/2;i+=2)
             {
-                if(count>=4)
-                {
-                    for(int i=0;i<count/2;i+=2)
-                    {
-                        const auto pair=stages[stage].processAdjacentOutputs(values.data()+i*2);
-                        values[i]=pair[0];
-                        values[i+1]=pair[1];
-                    }
-                    continue;
-                }
-            }
-#endif
-            for(int i=0;i<count/2;++i)
-            {
-                // Phase zero keeps the total delay an integral host-frame count.
-                stages[stage].push(values[i*2]);
-                const Sample output=stages[stage].value();
-                stages[stage].push(values[i*2+1]);values[i]=output;
+                const auto pair=stages[stage].processAdjacentOutputs(values.data()+i*2);
+                values[i]=pair[0];
+                values[i+1]=pair[1];
             }
         }
-        return values[0];
+        if constexpr(extended)
+            if(finalStage.enabled)return finalStage.process(values[0],values[1]);
+        return last.decimate(values[0],values[1]);
     }
 private:
+#if SYNTH1X_STEREO_UNFUSED
+    using Stage=std::conditional_t<std::is_same_v<Sample,StereoFloat>,StereoDecimationStage,OversamplingFir<Sample>>;
+#else
+    using Stage=OversamplingFir<Sample>;
+#endif
     int factor=1;
-    std::array<OversamplingFir<Sample>,4> stages;
+    std::array<Stage,3> stages;
+    OversamplingFir<Sample> last;
     struct NoExtendedStage {};
     [[no_unique_address]] std::conditional_t<extended,ExtendedFinalStage<Sample>,NoExtendedStage> finalStage;
 };

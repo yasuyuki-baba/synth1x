@@ -80,7 +80,11 @@ record compiler/binary/CPU/run context and compare like-for-like conditions.
 cmake --preset core
 cmake --build build/core --target Synth1XHostBenchmark
 ./build/core/Synth1XHostBenchmark build/core/host-benchmark.csv 128
+./build/core/Synth1XHostBenchmark build/core/single-16x.csv 384 --case 44100 64 1 1 dry --rounds 3 --oversampling 16
 ```
+
+The `oversampling` column records the selected factor (default 1). Compare
+`audio_hash` on steady callbacks before comparing timings.
 
 On Windows, invoke `build/core/Synth1XHostBenchmark.exe` instead. The CSV path
 must not exist; choose a fresh filename for each run.

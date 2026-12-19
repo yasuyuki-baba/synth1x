@@ -114,6 +114,37 @@ namespace synth1x::dsp
         { return {_mm_cvtss_f32(value),_mm_cvtss_f32(_mm_shuffle_ps(value,value,1))}; }
 #endif
         StereoFloat& operator+=(StereoFloat other) { return *this=*this+other; }
+        friend class StereoFramePair;
     };
+
+#if SYNTH1X_STEREO_UNFUSED
+    // L0, R0, L1, R1. Each lane retains its own scalar accumulation order.
+    class StereoFramePair
+    {
+#if defined(__aarch64__) || defined(_M_ARM64)
+        float32x4_t value{};
+    public:
+        StereoFramePair()=default;
+        StereoFramePair(StereoFloat first,StereoFloat second)
+            : value(vcombine_f32(first.value,second.value)) {}
+        StereoFramePair scaled(float weight) const
+        { StereoFramePair result; result.value=vmulq_n_f32(value,weight); return result; }
+        void operator+=(StereoFramePair term) { value=vaddq_f32(value,term.value); }
+        std::array<StereoFloat,2> split() const
+        { return {StereoFloat(vget_low_f32(value)),StereoFloat(vget_high_f32(value))}; }
+#else
+        __m128 value{};
+    public:
+        StereoFramePair()=default;
+        StereoFramePair(StereoFloat first,StereoFloat second)
+            : value(_mm_movelh_ps(first.value,second.value)) {}
+        StereoFramePair scaled(float weight) const
+        { StereoFramePair result; result.value=_mm_mul_ps(_mm_set1_ps(weight),value); return result; }
+        void operator+=(StereoFramePair term) { value=_mm_add_ps(value,term.value); }
+        std::array<StereoFloat,2> split() const
+        { return {StereoFloat(value),StereoFloat(_mm_movehl_ps(value,value))}; }
+#endif
+    };
+#endif
 }
 #endif
