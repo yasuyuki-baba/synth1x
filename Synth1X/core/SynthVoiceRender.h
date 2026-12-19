@@ -182,18 +182,22 @@ namespace synth1x
 #if SYNTH1X_DIODE_PAIR
         if constexpr(filterRender==FilterRender::DeferredNote)
         {
-            if(activeCoreCount()==1 && fixedSpan[0])
+            if(activeCoreCount()!=1 || !renderCore[0] || (audioFactor==1 && !fixedSpan[0]))
+                finishDeferredFilters(outputBuffer,startSample,numSamples,*pending);
+            else if(audioFactor==1 || !pending->voice)
             {
                 deferred->voice=this;
                 deferred->core=cores[0];
                 deferred->balance=coreBalances[0];
                 deferred->gain=params.masterVolume;
-                std::copy_n(oscillatorSamples[0].data(),numSamples,deferred->samples.data());
                 std::copy_n(nativeCutoffIndices[0].data(),numSamples,deferred->cutoff.data());
                 std::copy_n(amplitudeGains[0].data()+gainOffset,numSamples,deferred->amplitude.data());
-                return;
+                if(audioFactor==1)
+                {
+                    std::copy_n(oscillatorSamples[0].data(),numSamples,deferred->samples.data());
+                    return;
+                }
             }
-            finishDeferredFilters(outputBuffer,startSample,numSamples,*pending);
         }
 #endif
         const float overallGain=bypassEnv ? sy1AmpGain*params.masterVolume*velocityGain : params.masterVolume;
@@ -301,6 +305,15 @@ namespace synth1x
                     0};
             };
 
+#if SYNTH1X_DIODE_PAIR
+            if constexpr(filterRender==FilterRender::DeferredNote)
+                if(deferred->voice)
+                {
+                    dsp::OscillatorAudioRenderer::process(cores[0]->oscillator,
+                        oscillatorAudio,inputFor(0),lfoView,i,waveTableBankPtr,deferred->highRate+i*audioFactor,audioFactor);
+                    continue;
+                }
+#endif
             for (int v = 0; v < activeCoreCount(); ++v)
             {
                 if (!renderCore[v]) continue;
@@ -338,6 +351,18 @@ namespace synth1x
                     std::array<float,16> first;
                     render(v,first.data());
 #if SYNTH1X_DIODE_PAIR
+                    if constexpr(filterRender==FilterRender::DeferredNote)
+                    {
+                        if(pending->voice)
+                        {
+                            pending->core->filter.renderPairRun(cores[v]->filter,pending->highRate+i*factor,
+                                first.data(),factor,pending->cutoff[i],nativeCutoffIndices[v][i]);
+                            // Accumulate each note separately to preserve the output rounding order.
+                            pending->mixOversampledFrame(i,startSample);
+                            mix(v,first.data(),true);
+                            continue;
+                        }
+                    }
                     if constexpr(filterRender==FilterRender::PairedCores)
                     {
                         // Filter adjacent active cores together and sum them in voice order.
@@ -380,6 +405,13 @@ namespace synth1x
             // headroom instead of introducing per-voice hard distortion.
             writeFrame(i,combinedL,combinedR);
         }
+#if SYNTH1X_DIODE_PAIR
+        if constexpr(filterRender==FilterRender::DeferredNote)
+        {
+            if(deferred->voice)return;
+            if(pending->voice)pending->finish();
+        }
+#endif
         finishVoiceSpan(renderCore,bypassEnv);
     }
 

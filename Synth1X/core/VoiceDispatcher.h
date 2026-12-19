@@ -81,6 +81,8 @@ namespace synth1x
         std::array<SynthVoice*, 16> monoVoices {};
         uint64_t noteOrder = 0;
         mutable int lastAllocatedVoice = -1;
+        // Only the first note of a pair needs storage. The second is consumed frame by frame.
+        std::array<float,256*16> pendingOscillator;
         int nativeWorkspaceOrigin {};
         int channelVolume {64};
         // Only the prefix counted by renderRegion belongs to the current MIDI timestamp.

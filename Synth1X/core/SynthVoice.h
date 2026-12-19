@@ -111,6 +111,9 @@ namespace synth1x
             dsp::StereoBalance balance;
             float gain{};
             std::array<float,256> samples,cutoff,amplitude;
+            float* highRate{};
+            void mixOversampledFrame(int frame,int start);
+            void finish();
         };
         void renderOrDeferFilter(audio::AudioBuffer<float>& output,int start,int count,
                                  DeferredFilter& pending,DeferredFilter& next);

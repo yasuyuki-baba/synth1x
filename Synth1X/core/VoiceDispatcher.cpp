@@ -335,7 +335,17 @@ namespace synth1x
                 voice->setRenderWorkspaceOrigin(nativeWorkspaceOrigin);
                 voice->beginOutputObservation();
 #if SYNTH1X_DIODE_PAIR
-                if(crossNote)
+                // Skip idle slots once. Only stage oversampled audio if a partner follows.
+                bool defer=crossNote;
+                if(defer && voice->audioFactor>1 && !pending->voice)
+                {
+                    while(allVoicesAreSynth && i+1<getNumVoices()
+                        && static_cast<SynthVoice*>(getVoice(i+1))->getLifecyclePhase()==dsp::VoiceLifecycle::Phase::Idle)
+                        ++i;
+                    defer=allVoicesAreSynth && i+1<getNumVoices();
+                    next->highRate=pendingOscillator.data();
+                }
+                if(defer)
                 {
                     // Complete each pair in this receiver span and keep its original mix order.
                     voice->renderOrDeferFilter(output,start,count,*pending,*next);

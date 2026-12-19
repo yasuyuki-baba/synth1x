@@ -88,6 +88,60 @@ TEST(FilterBehavior, UnisonPairsMatchScalarAudioAndHistory)
         }
     }
 }
+
+TEST(FilterBehavior, OversampledChordsMatchImmediateRendering)
+{
+    using namespace synth1x;
+    const auto bank=sineBank();
+    for(int mode=0;mode<5;++mode)for(int factor:{2,4,8,16})
+    {
+        if(!dsp::Filter::supportsPairedMode(mode))continue;
+        SCOPED_TRACE(mode);
+        SCOPED_TRACE(factor);
+        const auto render=[&](bool paired) {
+            RenderControls params;
+            params.osc1WaveIndex=params.osc2WaveIndex=1.f;
+            params.filterType=mode;
+            params.cutoffIndex=630.f;
+            params.filterEnvAmount=.45f;
+            params.resonanceNorm=.6f;
+            params.filterSaturation=.25f;
+            params.unisonVoices=1;
+            auto storage=std::make_unique<test::VoiceStorage>();
+            storage->pool.setAudioFactor(44100,factor);
+            dsp::CrtRandom random;
+            auto dispatcher=std::make_unique<VoiceDispatcher>(random);
+            // Without dispatcher controls, the same voices render immediately.
+            if(paired)dispatcher->params=&params;
+            dispatcher->arpeggiator.prepare(44100);
+            constexpr int frames=256+73;
+            std::vector<float> samples(2*frames*factor);
+            std::array<SynthVoice*,5> voices;
+            for(auto& voice:voices)
+            {
+                voice=new SynthVoice(params,storage->phase,storage->pool);
+                dispatcher->addVoice(voice);
+                voice->prepare(44100);
+                voice->setWaveTableBank(&bank);
+                voice->setAudioOutput(factor,samples.data(),samples.data()+frames*factor);
+            }
+            audio::AudioBuffer<float> output(2,frames);
+            audio::MidiBuffer midi;
+            // A full pair across an idle slot and an unpaired final note.
+            for(int i:{0,2,3})voices[i]->startNote(55+3*i,.8f,nullptr,8192);
+            dispatcher->renderRegion(output,midi,0,256);
+            // A held multi-core note cannot complete the next pair.
+            params.unisonVoices=2;
+            voices[4]->startNote(72,.6f,nullptr,8192);
+            params.unisonVoices=1;
+            dispatcher->renderRegion(output,midi,256,73);
+            return samples;
+        };
+        const auto expected=render(false),actual=render(true);
+        ASSERT_TRUE(std::any_of(expected.begin(),expected.end(),[](float x){return x!=0.f;}));
+        EXPECT_EQ(std::memcmp(expected.data(),actual.data(),expected.size()*sizeof(float)),0);
+    }
+}
 #endif
 
 TEST(OscillatorBehavior, GeneratedSineHasRequestedPitchAcrossRates)
