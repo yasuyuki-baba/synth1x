@@ -32,6 +32,12 @@ inline const std::array<float,65>& oversamplingCoefficients() noexcept
 }
 
 template<class Sample>
+inline void addTap(Sample& sum,Sample sample,float weight) noexcept
+{
+    sum+=Sample(weight)*sample;
+}
+
+template<class Sample>
 class OversamplingFir
 {
 public:
@@ -58,13 +64,13 @@ public:
 #pragma clang loop unroll(disable)
 #endif
         for(;i<firstEnd;i+=2,index-=2)
-            result+=Sample(h[i])*history[index];
+            addTap(result,history[index],h[i]);
         index+=65;
 #if defined(__clang__) && !SYNTH1X_STEREO_UNFUSED
 #pragma clang loop unroll(disable)
 #endif
         for(;i<65;i+=2,index-=2)
-            result+=Sample(h[i])*history[index];
+            addTap(result,history[index],h[i]);
         return result;
     }
     Sample decimate(Sample even,Sample odd) noexcept
@@ -102,7 +108,7 @@ public:
         const auto& weights=coefficients();
         Sample output=recent[-delay]*Sample(weights[delay]);
         for(int i=1;i<delay;i+=2)
-            output+=(recent[-i]+recent[-(taps-1-i)])*Sample(weights[i]);
+            addTap(output,recent[-i]+recent[-(taps-1-i)],weights[i]);
         push(odd);
         return output;
     }
@@ -140,7 +146,7 @@ private:
     int head=taps-1;
 };
 
-#if SYNTH1X_STEREO_UNFUSED
+#if SYNTH1X_STEREO_FIR
 // A half-band filter has one nonzero even tap (32). Delay the even
 // frames by eight groups of four and keep only odd frames in the FIR.
 class StereoDecimationStage
@@ -162,7 +168,7 @@ public:
         head=(head+30)&31;
         odd[head+1]=odd[head+33]={previous,input[1]};
         for(int i=0;i<32;++i)
-            output+=odd[head+1+i].scaled(h[2*i+1]);
+            addTap(output,odd[head+1+i],h[2*i+1]);
         odd[head]=odd[head+32]={input[1],input[3]};
         previous=input[3];
         return output.split();
@@ -196,7 +202,7 @@ public:
         const Sample even=Sample(weights[32])*history[head+16]+Sample(0.0f);
         Sample odd=0.0f;
         for(int i=0;i<32;++i)
-            odd+=Sample(weights[2*i+1])*history[head+i];
+            addTap(odd,history[head+i],weights[2*i+1]);
         return {even,odd};
     }
 private:
@@ -204,6 +210,41 @@ private:
     std::array<Sample,64> history{};
     int head=0;
 };
+
+#if SYNTH1X_STEREO_FIR
+// After the first stage two consecutive inputs are available together.
+// Each tap processes L/R for both frames in the original summation order.
+class StereoUpsamplingPair
+{
+public:
+    void reset() noexcept { *this=StereoUpsamplingPair{}; }
+
+    std::array<StereoFloat,4> process(StereoFloat a,StereoFloat b) noexcept
+    {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+        const auto& weights=oversamplingCoefficients();
+        a=a*StereoFloat(2.0f);
+        b=b*StereoFloat(2.0f);
+        head=(head+30)&31;
+        history[head]=history[head+32]={a,b};
+        history[head+1]=history[head+33]={previous,a};
+        previous=b;
+
+        const auto even=history[head+16].scaled(weights[32]).split();
+        StereoFramePair odd;
+        for(int i=0;i<32;++i)
+            addTap(odd,history[head+i],weights[2*i+1]);
+        const auto interpolated=odd.split();
+        return {even[0]+StereoFloat(0.f),interpolated[0],even[1]+StereoFloat(0.f),interpolated[1]};
+    }
+private:
+    std::array<StereoFramePair,64> history{};
+    StereoFloat previous;
+    int head=0;
+};
+#endif
 
 using AudioUpsamplingStage=UpsamplingStage<float>;
 }

@@ -43,12 +43,16 @@ public:
                 values[i+1]=pair[1];
             }
         }
+        return processFinalPair(values[0],values[1]);
+    }
+    Sample processFinalPair(Sample even,Sample odd) noexcept
+    {
         if constexpr(extended)
-            if(finalStage.enabled)return finalStage.process(values[0],values[1]);
-        return last.decimate(values[0],values[1]);
+            if(finalStage.enabled)return finalStage.process(even,odd);
+        return last.decimate(even,odd);
     }
 private:
-#if SYNTH1X_STEREO_UNFUSED
+#if SYNTH1X_STEREO_FIR
     using Stage=std::conditional_t<std::is_same_v<Sample,StereoFloat>,StereoDecimationStage,OversamplingFir<Sample>>;
 #else
     using Stage=OversamplingFir<Sample>;
@@ -81,7 +85,9 @@ public:
 
     std::array<float,2> process(const float* left,const float* right) noexcept
     {
-#if SYNTH1X_STEREO_UNFUSED
+#if SYNTH1X_STEREO_FIR
+        if(down[0].getFactor()==2)
+            return processPair({StereoFloat(left[0],right[0]),StereoFloat(left[1],right[1])});
         std::array<StereoFloat,16> frames;
         for(int i=0;i<down[0].getFactor();++i)frames[i]=StereoFloat(left[i],right[i]);
         return process(frames);
@@ -92,7 +98,11 @@ public:
         return process(first,second);
 #endif
     }
-#if SYNTH1X_STEREO_UNFUSED
+#if SYNTH1X_STEREO_FIR
+    std::array<float,2> processPair(const std::array<StereoFloat,2>& frames) noexcept
+    {
+        return down[0].processFinalPair(frames[0],frames[1]).read();
+    }
     std::array<float,2> process(const std::array<StereoFloat,16>& frames) noexcept
     {
         return down[0].process(frames).read();
@@ -139,6 +149,9 @@ public:
         // Drain both FIR chains before skipping all-zero input frames.
         if(left==0.0f && right==0.0f && linearTailDrained())return {};
         trackFiniteTail(left,right);
+#if SYNTH1X_STEREO_FIR
+        if(factor==2)return down.processPair(firstStage.process(StereoFloat(left,right)));
+#endif
         return processFrame(left,right,LinearKernel{});
     }
 
@@ -167,9 +180,37 @@ private:
     struct LinearKernel { void operator()(float*,float*,int) const noexcept {} };
     void resetUpsamplers() noexcept
     {
+#if SYNTH1X_STEREO_FIR
+        firstStage.reset();
+        for(auto& stage:pairedStages)stage.reset();
+#else
         for(auto& channel:up)
             for(auto& stage:channel)stage.reset();
+#endif
     }
+#if SYNTH1X_STEREO_FIR
+    std::array<StereoFloat,16> upsample(StereoFloat input) noexcept
+    {
+        std::array<StereoFloat,16> values{};
+        if(factor==1)
+        {
+            values[0]=input;
+            return values;
+        }
+        const auto first=firstStage.process(input);
+        values[0]=first[0];
+        values[factor/2]=first[1];
+        for(int stride=factor/2,stage=0;stride>1;stride/=2,++stage)
+        {
+            for(int i=0;i<factor;i+=2*stride)
+            {
+                const auto frames=pairedStages[stage].process(values[i],values[i+stride]);
+                for(int j=0;j<4;++j)values[i+j*(stride/2)]=frames[j];
+            }
+        }
+        return values;
+    }
+#else
     template<class Sample>
     std::array<Sample,16> upsample(Sample input,std::array<UpsamplingStage<Sample>,4>& stages) noexcept
     {
@@ -195,10 +236,11 @@ private:
         }
         return values;
     }
+#endif
     template<class Kernel> std::array<float,2> processFrame(float left,float right,Kernel&& kernel) noexcept
     {
-#if SYNTH1X_STEREO_UNFUSED
-        auto values=upsample(StereoFloat(left,right),up[0]);
+#if SYNTH1X_STEREO_FIR
+        auto values=upsample(StereoFloat(left,right));
         if constexpr(!std::is_same_v<std::remove_cvref_t<Kernel>,LinearKernel>)
         {
             // Existing nonlinear effects still receive their planar buffers.
@@ -221,8 +263,9 @@ private:
     }
     int factor=1;
     int silentLinearFrames=0;
-#if SYNTH1X_STEREO_UNFUSED
-    std::array<std::array<UpsamplingStage<StereoFloat>,4>,1> up;
+#if SYNTH1X_STEREO_FIR
+    UpsamplingStage<StereoFloat> firstStage;
+    std::array<StereoUpsamplingPair,3> pairedStages;
 #else
     std::array<std::array<AudioUpsamplingStage,4>,2> up;
 #endif
