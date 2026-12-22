@@ -8,6 +8,9 @@
 
 Synth1X is a virtual analog synth built to play your Synth1 patches and preserve their original sound.
 
+[**Listen to Afterimage**](docs/audio/afterimage.mp3?raw=true) (18 seconds, MP3)
+Synth1X plays all eight parts at 1×, including the drums. No external samples or effects were used.
+
 We played C4 on **2,000 patches** in Synth1X at 1× and in Synth1 v1.13 beta 3.
 The median stereo waveform error was **0.0041%**, and **96%** of patches
 had less than 0.1% error. See the [audio comparison](#synth1-audio-comparison)

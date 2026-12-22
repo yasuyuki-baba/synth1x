@@ -9,3 +9,6 @@ Synth1X/core/dsp/OscillatorConstants.h linguist-generated=true
 Synth1X/core/dsp/FmTables.h linguist-generated=true
 Synth1X/core/dsp/FloatMathTables.h linguist-generated=true
 Synth1X/core/dsp/ControlTables.h linguist-generated=true
+
+# Keep the README demo out of source distributions.
+docs/audio/afterimage.mp3 binary export-ignore
