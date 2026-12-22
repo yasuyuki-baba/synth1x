@@ -12,3 +12,4 @@ Synth1X/core/dsp/ControlTables.h linguist-generated=true
 
 # Keep the README demos out of source distributions.
 docs/audio/*.mp3 binary export-ignore
+docs/audio/*.zip binary export-ignore
