@@ -65,6 +65,35 @@ TEST(Oversampling, UpsamplingPhasesMatchZeroStuffedFirAcrossWrapAndReset)
     }
 }
 
+#if SYNTH1X_STEREO_FIR
+TEST(Oversampling, PairedUpsamplingMatchesConsecutiveStereoFramesAcrossWrapAndReset)
+{
+    using namespace synth1x::dsp;
+    std::array<AudioUpsamplingStage,2> reference;
+    StereoUpsamplingPair paired;
+    for(int epoch=0;epoch<2;++epoch)
+    {
+        for(auto& channel:reference)channel.reset();
+        paired.reset();
+        for(int i=0;i<97;++i)
+        {
+            const StereoFloat a(i*0.031f,-0.0f),b(-0.25f,(i%7)*0.13f);
+            const auto frames=paired.process(a,b);
+            for(int channel=0;channel<2;++channel)
+            {
+                const auto first=reference[channel].process(a.read()[channel]);
+                const auto second=reference[channel].process(b.read()[channel]);
+                for(int j=0;j<4;++j)
+                {
+                    const float expected=j<2 ? first[j] : second[j-2];
+                    EXPECT_EQ(std::bit_cast<uint32_t>(frames[j].read()[channel]),std::bit_cast<uint32_t>(expected));
+                }
+            }
+        }
+    }
+}
+#endif
+
 TEST(Oversampling, LinearSilenceSkipPreservesTailsAndResumesAcrossDriveChanges)
 {
     using namespace synth1x::dsp;
