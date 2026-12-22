@@ -10,14 +10,24 @@ Synth1X is a virtual analog synth built to play your Synth1 patches and preserve
 
 **Listen and compare** · Stereo MP3 · 256 kbps
 
-| Track | Synth1 | Synth1X 1× | Synth1X 8× |
-| --- | --- | --- | --- |
-| Afterimage · 0:18 | [Synth1](docs/audio/afterimage-synth1.mp3?raw=true) | [1×](docs/audio/afterimage-synth1x-1x.mp3?raw=true) | [8×](docs/audio/afterimage-synth1x-8x.mp3?raw=true) |
-| Sweep · 1:00 | [Synth1](docs/audio/sweep-synth1.mp3?raw=true) | [1×](docs/audio/sweep-synth1x-1x.mp3?raw=true) | [8×](docs/audio/sweep-synth1x-8x.mp3?raw=true) |
+<table>
+  <tr>
+    <th scope="row">Demo 1 · 0:18</th>
+    <td><a href="docs/audio/afterimage-synth1.mp3?raw=true">Synth1</a></td>
+    <td><a href="docs/audio/afterimage-synth1x-1x.mp3?raw=true">Synth1X 1×</a></td>
+    <td><a href="docs/audio/afterimage-synth1x-8x.mp3?raw=true">Synth1X 8×</a></td>
+  </tr>
+  <tr>
+    <th scope="row">Demo 2 · 1:00</th>
+    <td><a href="docs/audio/sweep-synth1.mp3?raw=true">Synth1</a></td>
+    <td><a href="docs/audio/sweep-synth1x-1x.mp3?raw=true">Synth1X 1×</a></td>
+    <td><a href="docs/audio/sweep-synth1x-8x.mp3?raw=true">Synth1X 8×</a></td>
+  </tr>
+</table>
 
 Each version uses the same patches, MIDI and mix levels for that track.
 The synth plays every part, including the drums, with no external samples or effects.
-In *Sweep*, listen for the plucked chords opening up around 0:20 as the mod wheel raises the filter cutoff.
+In Demo 2, listen for the plucked chords opening up around 0:20 as the mod wheel raises the filter cutoff.
 
 We played C4 on **2,000 patches** in Synth1X at 1× and in Synth1 v1.13 beta 3.
 The median stereo waveform error was **0.0041%**, and **96%** of patches
