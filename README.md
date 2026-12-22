@@ -8,6 +8,31 @@
 
 Synth1X is a virtual analog synth built to play your Synth1 patches and preserve their original sound.
 
+**Listen and compare** · Stereo MP3 · 256 kbps
+
+<table>
+  <tr>
+    <th scope="row">Demo 1 · 0:18</th>
+    <td><a href="docs/audio/afterimage-synth1.mp3?raw=true">Synth1</a></td>
+    <td><a href="docs/audio/afterimage-synth1x-1x.mp3?raw=true">Synth1X</a></td>
+    <td><a href="docs/audio/afterimage-synth1x-8x.mp3?raw=true">Synth1X (8x oversampling)</a></td>
+    <td><a href="docs/audio/synth1x-demo-1.zip?raw=true">Patches + MIDI</a></td>
+  </tr>
+  <tr>
+    <th scope="row">Demo 2 · 1:00</th>
+    <td><a href="docs/audio/sweep-synth1.mp3?raw=true">Synth1</a></td>
+    <td><a href="docs/audio/sweep-synth1x-1x.mp3?raw=true">Synth1X</a></td>
+    <td><a href="docs/audio/sweep-synth1x-8x.mp3?raw=true">Synth1X (8x oversampling)</a></td>
+    <td><a href="docs/audio/synth1x-demo-2.zip?raw=true">Patches + MIDI</a></td>
+  </tr>
+</table>
+
+Each version uses the same patches, MIDI and mix levels for that track.
+The synth plays every part, including the drums, with no external samples or effects.
+In Demo 2, listen for the plucked chords opening up around 0:20 as the mod wheel raises the filter cutoff.
+
+Each ZIP includes the `.sy1` patches, a multitrack MIDI file, individual MIDI parts and a mixing guide.
+
 We played C4 on **2,000 patches** in Synth1X at 1× and in Synth1 v1.13 beta 3.
 The median stereo waveform error was **0.0041%**, and **96%** of patches
 had less than 0.1% error. See the [audio comparison](#synth1-audio-comparison)
