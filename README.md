@@ -14,16 +14,16 @@ Synth1X is a virtual analog synth built to play your Synth1 patches and preserve
   <tr>
     <th scope="row">Demo 1 · 0:18</th>
     <td><a href="docs/audio/afterimage-synth1.mp3?raw=true">Synth1</a></td>
-    <td><a href="docs/audio/afterimage-synth1x-1x.mp3?raw=true">Synth1X 1×</a></td>
-    <td><a href="docs/audio/afterimage-synth1x-8x.mp3?raw=true">Synth1X 8×</a></td>
-    <td><a href="docs/audio/synth1x-demo-1.zip?raw=true">Patches + MIDI (ZIP)</a></td>
+    <td><a href="docs/audio/afterimage-synth1x-1x.mp3?raw=true">Synth1X</a></td>
+    <td><a href="docs/audio/afterimage-synth1x-8x.mp3?raw=true">Synth1X (8x oversampling)</a></td>
+    <td><a href="docs/audio/synth1x-demo-1.zip?raw=true">Patches + MIDI</a></td>
   </tr>
   <tr>
     <th scope="row">Demo 2 · 1:00</th>
     <td><a href="docs/audio/sweep-synth1.mp3?raw=true">Synth1</a></td>
-    <td><a href="docs/audio/sweep-synth1x-1x.mp3?raw=true">Synth1X 1×</a></td>
-    <td><a href="docs/audio/sweep-synth1x-8x.mp3?raw=true">Synth1X 8×</a></td>
-    <td><a href="docs/audio/synth1x-demo-2.zip?raw=true">Patches + MIDI (ZIP)</a></td>
+    <td><a href="docs/audio/sweep-synth1x-1x.mp3?raw=true">Synth1X</a></td>
+    <td><a href="docs/audio/sweep-synth1x-8x.mp3?raw=true">Synth1X (8x oversampling)</a></td>
+    <td><a href="docs/audio/synth1x-demo-2.zip?raw=true">Patches + MIDI</a></td>
   </tr>
 </table>
 
