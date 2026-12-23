@@ -1,4 +1,5 @@
 """Build installers from the same staged payload used by the native archives."""
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import plistlib
@@ -21,7 +22,14 @@ MAC_PRODUCTS = (
 )
 
 
-def build_installer(root, build, platform, payload, output):
+@dataclass(frozen=True)
+class MacSigning:
+    keychain: Path
+    application: str
+    installer: str
+
+
+def build_installer(root, build, platform, payload, output, *, mac_signing=None):
     if (platform, sys.platform) not in (('windows', 'win32'), ('macos', 'darwin')):
         raise ValueError('Build the Windows or macOS installer on its native platform')
 
@@ -40,14 +48,23 @@ def build_installer(root, build, platform, payload, output):
                         root / 'Synth1X/installer/Synth1X.iss'], check=True)
     else:
         build_macos_installer(payload, destination, version[1],
-                              file_version[1].rsplit(',', 1)[0].replace(',', '.'))
+                              file_version[1].rsplit(',', 1)[0].replace(',', '.'),
+                              signing=mac_signing)
 
     if not destination.is_file() or destination.stat().st_size == 0:
         raise ValueError(f'Missing installer: {destination}')
     return destination
 
 
-def build_macos_installer(payload, destination, version, package_version):
+def sign_macos_bundle(bundle, signing):
+    subprocess.run(['codesign', '--force', '--timestamp', '--options', 'runtime',
+                    '--keychain', signing.keychain, '--sign', signing.application, bundle],
+                   check=True)
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', '--verbose=2', bundle],
+                   check=True)
+
+
+def build_macos_installer(payload, destination, version, package_version, *, signing=None):
     work = destination.parent / 'macos-installer'
     packages = work / 'components'
     image = work / 'image'
@@ -68,6 +85,8 @@ def build_macos_installer(payload, destination, version, package_version):
         component = work / suffix
         component.mkdir()
         shutil.copytree(payload / name, component / name, symlinks=True)
+        if signing:
+            sign_macos_bundle(component / name, signing)
         plist = work / f'{suffix}.plist'
         subprocess.run(['pkgbuild', '--analyze', '--root', component, plist], check=True)
         with plist.open('rb') as stream:
@@ -93,12 +112,28 @@ def build_macos_installer(payload, destination, version, package_version):
     xml = work / 'distribution.xml'
     ElementTree.ElementTree(distribution).write(xml, encoding='utf-8', xml_declaration=True)
     installer = image / 'Synth1X.pkg'
-    subprocess.run(['productbuild', '--distribution', xml, '--package-path', packages, installer],
-                   check=True)
+    productbuild = ['productbuild', '--distribution', xml, '--package-path', packages]
+    if signing:
+        productbuild += ['--sign', signing.installer, '--keychain', signing.keychain,
+                         '--timestamp']
+    subprocess.run([*productbuild, installer], check=True)
+    if signing:
+        subprocess.run(['pkgutil', '--check-signature', installer], check=True)
     for name in ('LICENSE', 'README.txt', 'INSTALL.md', 'MIGRATION.md',
                  'migrate-synth2.sh', 'dependencies.json'):
         shutil.copy2(payload / name, image / name)
     shutil.copytree(payload / 'notices', image / 'notices')
+    if signing:
+        (image / 'README.txt').write_text(
+            'Synth1X Developer ID installer candidate\n\n'
+            'Open Synth1X.pkg to choose the formats to install.\n'
+            'The unsigned-build steps in INSTALL.md are for other downloads.\n'
+            'See MIGRATION.md for upgrades and LICENSE and notices for terms.\n',
+            encoding='utf-8')
     subprocess.run(['hdiutil', 'create', '-srcfolder', image, '-format', 'UDZO',
                     '-volname', 'Synth1X', destination], check=True)
+    if signing:
+        subprocess.run(['codesign', '--timestamp', '--keychain', signing.keychain,
+                        '--sign', signing.application, destination], check=True)
+        subprocess.run(['codesign', '--verify', '--verbose=2', destination], check=True)
     subprocess.run(['hdiutil', 'verify', destination], check=True)

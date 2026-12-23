@@ -95,3 +95,43 @@ Candidates are unsigned and macOS builds are not notarized.
 The format validators scan and instantiate the built plugins in their own
 hosts. For DAW scanning, GUI interaction, session compatibility and device
 behavior, use the [manual platform guide](validation/manual-platform.md).
+
+## macOS Developer ID candidate
+
+[macOS signing and notarization candidate](../.github/workflows/macos-signing.yml)
+is a separate, manual workflow for this repository's main branch. It does not
+run on pull requests or tags, and it cannot publish a GitHub Release. It signs
+the four installer components, the distribution PKG and the DMG, submits the
+DMG to Apple, and validates the stapled ticket. The separate manual archive
+remains unsigned and is not uploaded by this workflow.
+
+Before the first run, create a GitHub Actions environment named
+`macos-signing`. Restrict deployments to the `main` branch (not tags). Do not
+use repository-wide secrets for this workflow. Set these environment entries:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `APPLE_TEAM_ID` | Apple Developer Team ID |
+| Secret | `APPLE_SIGNING_P12_BASE64` | Base64 of the password-protected PKCS#12 backup containing both Developer ID signing identities |
+| Secret | `APPLE_SIGNING_P12_PASSWORD` | Password used when exporting the backup |
+| Secret | `APPLE_NOTARY_EMAIL` | Apple Account for the notarization service |
+| Secret | `APPLE_NOTARY_PASSWORD` | A dedicated Apple app-specific password, not the Apple Account password |
+
+On the signing Mac, with GitHub CLI already authenticated to this repository,
+pipe the backup directly into the environment secret instead of printing it:
+
+```sh
+base64 -i "$HOME/Documents/Apple Developer ID/DeveloperID-Signing-Backup.p12" |
+  gh secret set APPLE_SIGNING_P12_BASE64 --repo yasuyuki-baba/synth1x --env macos-signing
+```
+
+Keep those values out of git, workflow inputs, logs and chat. The runner
+imports the identities into a temporary keychain and removes it after signing.
+Dispatch the workflow on main. Leave `upload_preview` off for the first
+verification-only run. If you enable it, anyone with read access to the public
+repository can download the workflow artifact while it is retained. A successful
+run is not a DAW compatibility or clean-Mac install check. Test those before
+switching the public release pipeline to the signed installer.
+
+See [GitHub's signing credential guide](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
+and [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).

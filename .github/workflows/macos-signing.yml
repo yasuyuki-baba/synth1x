@@ -1,0 +1,127 @@
+name: macOS signing and notarization candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_preview:
+        description: 'Upload the DMG as a workflow artifact visible to users with repository read access'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-signing-candidate
+  cancel-in-progress: false
+
+jobs:
+  notarize:
+    if: github.repository == 'yasuyuki-baba/synth1x' && github.ref == 'refs/heads/main'
+    environment: macos-signing
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout main at the dispatch commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install Ninja and prepare pinned format SDKs
+        run: |
+          python -m pip install --disable-pip-version-check ninja==1.13.2
+          python tools/prepare_native_sdks.py --output build/dependencies.json
+      - name: Build and validate Apple Silicon products
+        shell: bash
+        env:
+          BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          cmake --preset macos-ci -B build '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP' \
+            -DSYNTH1X_BUILD_TOOLS=OFF -DSYNTH1X_BUILD_TESTS=OFF -DSYNTH1X_BUILD_NATIVE_SMOKE=ON \
+            -DIGRAPHICS_BACKEND=NANOVG "-DPython3_EXECUTABLE=$BUILD_PYTHON"
+          cmake --build build --config Release --parallel 4
+          ctest --test-dir build -C Release -L native --verbose --no-tests=error
+          for format in vst3 clap component app; do
+            test "$(lipo -archs "build/out/Synth1X.$format/Contents/MacOS/Synth1X")" = arm64
+          done
+          python tools/validate_native_plugins.py --build build --platform macos
+      - name: Sign the installer in a temporary keychain
+        shell: bash
+        env:
+          APPLE_SIGNING_P12_BASE64: ${{ secrets.APPLE_SIGNING_P12_BASE64 }}
+          APPLE_SIGNING_P12_PASSWORD: ${{ secrets.APPLE_SIGNING_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_SIGNING_P12_BASE64:?Set APPLE_SIGNING_P12_BASE64 in the macos-signing environment}"
+          : "${APPLE_SIGNING_P12_PASSWORD:?Set APPLE_SIGNING_P12_PASSWORD in the macos-signing environment}"
+          [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/synth1x-signing.XXXXXX")
+          keychain="$work/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 32)
+          echo "::add-mask::$keychain_password"
+          cleanup() {
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          printf '%s' "$APPLE_SIGNING_P12_BASE64" | base64 -D > "$work/signing.p12"
+          unset APPLE_SIGNING_P12_BASE64
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          curl --proto '=https' --fail --silent --show-error --max-time 30 \
+            https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$work/DeveloperIDG2CA.cer"
+          (cd "$work" && printf '%s  %s\n' \
+            f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a \
+            DeveloperIDG2CA.cer | shasum -a 256 -c -)
+          security import "$work/DeveloperIDG2CA.cer" -k "$keychain" >/dev/null
+          security import "$work/signing.p12" -k "$keychain" -P "$APPLE_SIGNING_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild >/dev/null
+          unset APPLE_SIGNING_P12_PASSWORD
+          rm -f "$work/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          application=$(security find-identity -v -p codesigning "$keychain" |
+            awk -v team="$APPLE_TEAM_ID" 'index($0, "\"Developer ID Application: ") && index($0, "(" team ")\"") {print $2}')
+          installer=$(security find-identity -v "$keychain" |
+            awk -F'"' -v team="$APPLE_TEAM_ID" '$2 ~ /^Developer ID Installer: / && index($2, "(" team ")") {print $2}')
+          [[ "$application" =~ ^[A-F0-9]{40}$ && -n "$installer" && "$installer" != *$'\n'* ]]
+          python Synth1X/scripts/package_native.py --build build --platform macos --installer \
+            --manifest build/dependencies.json --output dist --macos-keychain "$keychain" \
+            --macos-application-identity "$application" --macos-installer-identity "$installer"
+      - name: Notarize, staple, and verify the DMG
+        shell: bash
+        env:
+          APPLE_NOTARY_EMAIL: ${{ secrets.APPLE_NOTARY_EMAIL }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_NOTARY_EMAIL:?Set APPLE_NOTARY_EMAIL in the macos-signing environment}"
+          : "${APPLE_NOTARY_PASSWORD:?Set APPLE_NOTARY_PASSWORD in the macos-signing environment}"
+          [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+          dmg=dist/Synth1X-macos.dmg
+          response="$RUNNER_TEMP/synth1x-notarization.json"
+          xcrun notarytool submit "$dmg" --apple-id "$APPLE_NOTARY_EMAIL" \
+            --password "$APPLE_NOTARY_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --output-format json > "$response"
+          jq -er '"Notarization submission: \(.id) (\(.status))"' "$response"
+          jq -e '.status == "Accepted"' "$response" >/dev/null
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          codesign --verify --verbose=2 "$dmg"
+      - name: Upload the signed and notarized preview (optional)
+        if: inputs.upload_preview
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Synth1X-macos-notarized-candidate
+          path: dist/Synth1X-macos.dmg
+          if-no-files-found: error
+          retention-days: 3
