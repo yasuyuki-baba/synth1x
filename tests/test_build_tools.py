@@ -21,6 +21,61 @@ SDK_SPEC = importlib.util.spec_from_file_location(
 sdk_setup = importlib.util.module_from_spec(SDK_SPEC)
 SDK_SPEC.loader.exec_module(sdk_setup)
 
+INSTALLER_SPEC = importlib.util.spec_from_file_location(
+    'native_installers', Path(__file__).resolve().parents[1] /
+    'Synth1X/scripts/native_installers.py')
+installers = importlib.util.module_from_spec(INSTALLER_SPEC)
+sys.modules[INSTALLER_SPEC.name] = installers
+INSTALLER_SPEC.loader.exec_module(installers)
+
+
+class MacInstallerSigning(unittest.TestCase):
+    def test_signs_component_copies_then_outer_containers_only_when_requested(self):
+        for signed in (False, True):
+            with self.subTest(signed=signed), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                payload = root / 'payload'
+                payload.mkdir()
+                for suffix, _, _ in installers.MAC_PRODUCTS:
+                    (payload / f'Synth1X.{suffix}').mkdir()
+                for filename in ('LICENSE', 'README.txt', 'INSTALL.md', 'MIGRATION.md',
+                                 'migrate-synth2.sh', 'dependencies.json'):
+                    (payload / filename).write_text('fixture', encoding='utf-8')
+                (payload / 'notices').mkdir()
+                keychain = root / 'signing.keychain-db'
+                signing = installers.MacSigning(keychain, 'APP', 'INSTALLER') if signed else None
+                calls = []
+
+                def run(args, *, check):
+                    self.assertTrue(check)
+                    calls.append(args)
+                    if args[:2] == ['pkgbuild', '--analyze']:
+                        args[-1].write_bytes(b'<?xml version="1.0"?><plist version="1.0"><array/></plist>')
+
+                dmg = root / 'Synth1X-macos.dmg'
+                with patch.object(installers.subprocess, 'run', side_effect=run):
+                    installers.build_macos_installer(payload, dmg, '0.1.0', '0.1.0',
+                                                     signing=signing)
+                bundle_signatures = [a for a in calls if a[:2] == ['codesign', '--force']]
+                productbuild = next(a for a in calls if a[0] == 'productbuild')
+                if signed:
+                    self.assertEqual(len(bundle_signatures), 4)
+                    for sign in bundle_signatures:
+                        self.assertIn('runtime', sign)
+                        self.assertIn(keychain, sign)
+                        self.assertNotIn(payload, sign[-1].parents)
+                        self.assertLess(calls.index(sign), calls.index(productbuild))
+                    self.assertIn('INSTALLER', productbuild)
+                    dmg_signature = next(a for a in calls if a[:2] == ['codesign', '--timestamp'])
+                    self.assertEqual(dmg_signature[-1], dmg)
+                    create = next(a for a in calls if a[:2] == ['hdiutil', 'create'])
+                    self.assertLess(calls.index(productbuild), calls.index(create))
+                    self.assertLess(calls.index(create), calls.index(dmg_signature))
+                    self.assertTrue(any(a[:2] == ['pkgutil', '--check-signature'] for a in calls))
+                else:
+                    self.assertFalse(any(a[0] in ('codesign', 'pkgutil') for a in calls))
+                    self.assertNotIn('--sign', productbuild)
+
 
 class MigrationScripts(unittest.TestCase):
     def test_preview_and_copy_preserve_existing_and_legacy_data(self):

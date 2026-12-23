@@ -16,7 +16,9 @@ PRODUCTS = {
 }
 
 
-def package(root, build, platform, manifest, output, *, installer=False):
+def package(root, build, platform, manifest, output, *, installer=False, mac_signing=None):
+    if mac_signing and (platform != 'macos' or not installer):
+        raise ValueError('Developer ID signing requires a macOS installer')
     installer_path = None
     if installer:
         from native_installers import INSTALLER_NAMES, build_installer
@@ -100,7 +102,8 @@ def package(root, build, platform, manifest, output, *, installer=False):
             'Liberation Sans and Liberation Mono use the SIL Open Font License 1.1.\n'
             'See notices/fonts-LICENSE.txt for the font copyrights and license.\n')
         if installer:
-            candidate = build_installer(root, build, platform, staging, Path(temporary))
+            candidate = build_installer(root, build, platform, staging, Path(temporary),
+                                        mac_signing=mac_signing)
         staged_archive = Path(temporary) / archive.name
         if platform != 'windows':
             with tarfile.open(staged_archive, 'w:gz', dereference=False) as result:
@@ -124,9 +127,21 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--installer', action='store_true',
                         help='also build a Windows installer or macOS disk image')
+    parser.add_argument('--macos-keychain', type=Path)
+    parser.add_argument('--macos-application-identity')
+    parser.add_argument('--macos-installer-identity')
     args = parser.parse_args()
+    signing_args = (args.macos_keychain, args.macos_application_identity,
+                    args.macos_installer_identity)
+    mac_signing = None
+    if any(signing_args):
+        if not all(signing_args) or args.platform != 'macos' or not args.installer:
+            parser.error('All three macOS signing options require --platform macos --installer')
+        from native_installers import MacSigning
+        mac_signing = MacSigning(*signing_args)
     print(package(ROOT, args.build.resolve(), args.platform,
-                  args.manifest.resolve(), args.output.resolve(), installer=args.installer))
+                  args.manifest.resolve(), args.output.resolve(), installer=args.installer,
+                  mac_signing=mac_signing))
 
 
 if __name__ == '__main__':
