@@ -95,20 +95,21 @@ flowchart TD
 
 ## Download and install
 
-Download the package for your OS from the
+Choose a download from the **Assets** section of the
 [latest release](https://github.com/yasuyuki-baba/synth1x/releases/latest).
 
-| Platform | Plugin formats | Standalone |
+| Platform | Download | Plug-in formats |
 | --- | --- | --- |
-| Windows | VST3, CLAP | APP |
-| macOS (Apple Silicon) | VST3, CLAP, AUv2 | APP |
-| Linux (experimental) | VST3, CLAP | APP |
+| [Windows x64](INSTALL.md#windows) | Setup EXE or ZIP | VST3, CLAP |
+| [macOS 13+ on Apple Silicon](INSTALL.md#macos) | Signed and notarized DMG | VST3, CLAP, AUv2 |
+| [Linux x86_64](INSTALL.md#linux) (experimental) | tar.gz | VST3, CLAP |
 
-These are configured build targets, not certification of plugin/DAW operation.
-See [capabilities and verification boundaries](docs/README.md#verification-scope) for the current scope.
+The standalone app is available on all three platforms. On Windows and macOS,
+select it during installation if you want to play without a DAW.
 
-See the [installation guide](INSTALL.md) for plugin folders, unsigned-build
-prompts, rescanning and adding your first patches.
+See the [installation guide](INSTALL.md) for setup, plug-in locations and
+rescanning, and the [verification scope](docs/README.md#verification-scope)
+for details on host and device testing.
 
 Upgrading from Synth2 0.1.x to Synth1X 0.2.x or later requires manual migration.
 See the [migration guide](MIGRATION.md) before upgrading.
