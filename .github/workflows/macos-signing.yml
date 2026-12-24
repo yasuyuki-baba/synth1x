@@ -8,11 +8,25 @@ on:
         type: boolean
         default: false
 
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+      release_sha:
+        required: true
+        type: string
+    outputs:
+      dmg_sha256:
+        value: ${{ jobs.notarize.outputs.dmg_sha256 }}
+      artifact_id:
+        value: ${{ jobs.notarize.outputs.artifact_id }}
+
 permissions:
   contents: read
 
 concurrency:
-  group: macos-signing-candidate
+  group: macos-signing-${{ inputs.release_tag || 'candidate' }}
   cancel-in-progress: false
 
 jobs:
@@ -21,10 +35,25 @@ jobs:
     environment: macos-signing
     runs-on: macos-15
     timeout-minutes: 60
+    outputs:
+      dmg_sha256: ${{ steps.notarize.outputs.dmg_sha256 }}
+      artifact_id: ${{ steps.release_artifact.outputs.artifact-id }}
     steps:
-      - name: Checkout main at the dispatch commit
+      - name: Check release version and commit inputs
+        if: inputs.release_tag != '' || inputs.release_sha != ''
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_run || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Checkout the approved source commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.release_sha || github.sha }}
           persist-credentials: false
           submodules: true
       - name: Set up Python
@@ -40,11 +69,12 @@ jobs:
         shell: bash
         env:
           BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           cmake --preset macos-ci -B build '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP' \
             -DSYNTH1X_BUILD_TOOLS=OFF -DSYNTH1X_BUILD_TESTS=OFF -DSYNTH1X_BUILD_NATIVE_SMOKE=ON \
-            -DIGRAPHICS_BACKEND=NANOVG "-DPython3_EXECUTABLE=$BUILD_PYTHON"
+            "-DSYNTH1X_RELEASE_TAG=$RELEASE_TAG" -DIGRAPHICS_BACKEND=NANOVG "-DPython3_EXECUTABLE=$BUILD_PYTHON"
           cmake --build build --config Release --parallel 4
           ctest --test-dir build -C Release -L native --verbose --no-tests=error
           for format in vst3 clap component app; do
@@ -120,6 +150,7 @@ jobs:
             --manifest build/dependencies.json --output dist --macos-keychain "$keychain" \
             --macos-application-identity "$application" --macos-installer-identity "$installer"
       - name: Notarize, staple, and verify the DMG
+        id: notarize
         shell: bash
         env:
           APPLE_NOTARY_EMAIL: ${{ secrets.APPLE_NOTARY_EMAIL }}
@@ -140,6 +171,7 @@ jobs:
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
           codesign --verify --verbose=2 "$dmg"
+          echo "dmg_sha256=$(shasum -a 256 "$dmg" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Upload the signed and notarized preview (optional)
         if: inputs.upload_preview
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -148,3 +180,12 @@ jobs:
           path: dist/Synth1X-macos.dmg
           if-no-files-found: error
           retention-days: 3
+      - name: Upload the verified release installer
+        if: inputs.release_tag != ''
+        id: release_artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Synth1X-macos-signed-${{ github.run_attempt }}
+          path: dist/Synth1X-macos.dmg
+          if-no-files-found: error
+          retention-days: 7
