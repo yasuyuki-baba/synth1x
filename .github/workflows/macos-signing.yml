@@ -16,6 +16,15 @@ on:
       release_sha:
         required: true
         type: string
+    secrets:
+      APPLE_SIGNING_P12_BASE64:
+        required: true
+      APPLE_SIGNING_P12_PASSWORD:
+        required: true
+      APPLE_NOTARY_EMAIL:
+        required: true
+      APPLE_NOTARY_PASSWORD:
+        required: true
     outputs:
       dmg_sha256:
         value: ${{ jobs.notarize.outputs.dmg_sha256 }}
