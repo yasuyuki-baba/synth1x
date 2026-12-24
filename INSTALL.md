@@ -6,7 +6,7 @@ the [latest Synth1X release](https://github.com/yasuyuki-baba/synth1x/releases/l
 | Platform | Installer | Manual installation |
 | --- | --- | --- |
 | Windows x64 | `Synth1X-windows-setup.exe` | `Synth1X-windows.zip` |
-| macOS Apple Silicon | `Synth1X-macos.dmg` | `Synth1X-macos.tar.gz` |
+| macOS Apple Silicon | `Synth1X-macos.dmg` | Older releases only |
 | Linux x86_64 | | `Synth1X-linux.tar.gz` |
 
 The extracted manual installation archive contains a `Synth1X` folder with the plugin products,
@@ -77,8 +77,8 @@ Logic Pro; VST3 and CLAP need a host that supports those formats.
 
 ### Unsigned builds
 
-The macOS binaries are not signed with a Developer ID or notarized. macOS may
-block the application or prevent a DAW from scanning a downloaded plugin.
+Use the signed and notarized DMG when it is available. Older releases and
+unsigned development builds may be blocked by macOS or skipped by your DAW.
 
 For the standalone application, try opening it, then use **System Settings >
 Privacy & Security > Open Anyway** if macOS offers that option. Follow the
