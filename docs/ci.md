@@ -72,25 +72,32 @@ Tag builds derive product and resource versions from the tag at configure time.
 Branch/PR builds use dated development labels; source files carry no maintained
 release version. See [build versions](desktop-build.md#build-versions).
 
-`release.yml` runs on `v*` tags or manual dispatch and reuses the complete build
-pipeline. After a successful tag build, `publish-release.yml` downloads its Linux, Windows
-and macOS artifacts and publishes the native packages plus `SHA256SUMS` to the
-matching GitHub Release. Windows and macOS installers are published alongside the manual
-archives when the tag build provides them. Only the publisher has `contents: write`; build jobs keep
-read-only access. The publisher checks the upstream repository, workflow path,
-push event, completed success status and tag-to-commit identity before downloading
-packages. All three native archives must be present before publication.
-It does not check out or execute code from an upstream artifact.
+A successful `v*` tag build triggers **Publish release packages** on `main`.
+It verifies the upstream workflow, the tag-to-commit mapping, and that the
+commit is in `main` history. It builds the Apple Silicon installer again at
+that exact commit with the tag's version, using the reusable Developer ID
+workflow. Publishing waits for notarization and stapled-ticket validation,
+then verifies the DMG's SHA-256 against the signing job's output. It never
+uses the unsigned macOS artifacts from the native candidate build.
 
-To publish an already completed tag build, manually dispatch **Publish release
-packages** on main and provide its Actions run ID. Its artifacts must still be
-available and contain all three native packages. Older Windows/macOS-only runs
-are not eligible. This publishes the packages from that build without moving
-the tag or rebuilding it.
-A manual candidate build from a branch cannot be published through this path.
-Repeated publication updates the same tag's assets; repository visibility is
-unchanged. Distribution follows the [publication requirements](publication/README.md).
-Candidates are unsigned and macOS builds are not notarized.
+The release contains the notarized macOS DMG, the Windows installer and ZIP,
+the Linux archive, and `SHA256SUMS`. The unsigned macOS manual archive remains
+in candidate builds only. The publisher does not replace existing releases.
+
+To test the whole path without publishing, push a new tag ending exactly in
+`-signing-test` at a commit on `main` (for example, `v0.2.8-signing-test`).
+The signing job still uploads its verified DMG to the workflow run, where
+anyone with repository read access can download it for seven days. The
+publication step is skipped for these tags. Test that DMG in Finder and a DAW
+before shipping, including an upgrade over the previous stable release.
+
+To retry an eligible tag build without moving its tag, manually dispatch
+**Publish release packages** on `main` with the successful candidate run ID.
+The Linux and Windows artifacts must still be available. A branch build
+cannot be published this way. The publishing job has `contents: write`, but
+it does not check out or execute code from artifacts. The signing job has
+read-only repository access and is the only job with the signing environment.
+Distribution follows the [publication requirements](publication/README.md).
 
 The format validators scan and instantiate the built plugins in their own
 hosts. For DAW scanning, GUI interaction, session compatibility and device
@@ -99,8 +106,8 @@ behavior, use the [manual platform guide](validation/manual-platform.md).
 ## macOS Developer ID candidate
 
 [macOS signing and notarization candidate](../.github/workflows/macos-signing.yml)
-is a separate, manual workflow for this repository's main branch. It does not
-run on pull requests or tags, and it cannot publish a GitHub Release. It signs
+can run manually as a preview or be called by the release publisher. It always
+runs in the context of this repository's main branch and cannot publish a GitHub Release. It signs
 the four installer components, the distribution PKG and the DMG, submits the
 DMG to Apple, and validates the stapled ticket. The separate manual archive
 remains unsigned and is not uploaded by this workflow.
@@ -130,8 +137,7 @@ imports the identities into a temporary keychain and removes it after signing.
 Dispatch the workflow on main. Leave `upload_preview` off for the first
 verification-only run. If you enable it, anyone with read access to the public
 repository can download the workflow artifact while it is retained. A successful
-run is not a DAW compatibility or clean-Mac install check. Test those before
-switching the public release pipeline to the signed installer.
+run is not a DAW compatibility or clean-Mac install check. Test those separately.
 
 See [GitHub's signing credential guide](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
 and [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
