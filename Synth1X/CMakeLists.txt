@@ -1,8 +1,8 @@
 # Adapted from iPlug2OOS/TemplateProject at 9b214c1121a0da1e8db14b86a565c942a3bfea7e.
 project(Synth1X VERSION ${SYNTH1X_NUMERIC_VERSION} LANGUAGES C CXX)
 include_directories("${SYNTH1X_VERSION_DIR}")
-if(NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "Synth1X iPlug2 targets require Windows, macOS or Linux. Use Synth1XCore for portable validation.")
+if(NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME MATCHES "^(Linux|Emscripten)$")
+    message(FATAL_ERROR "Synth1X iPlug2 targets require Windows, macOS, Linux or Emscripten. Use Synth1XCore for portable validation.")
 endif()
 set(IPLUG2_DIR "" CACHE PATH "Path to the pinned iPlug2 SDK checkout")
 if(NOT EXISTS "${IPLUG2_DIR}/iPlug2.cmake")
@@ -16,6 +16,9 @@ endif()
 
 # APP is selected explicitly; the default formats are the platform plugins.
 set(synth1x_iplug_default_formats VST3 CLAP)
+if(EMSCRIPTEN)
+    set(synth1x_iplug_default_formats WASM_DSP WASM_UI)
+endif()
 if(APPLE)
     list(APPEND synth1x_iplug_default_formats AU)
 endif()
@@ -82,13 +85,39 @@ if(APPLE AND "AU" IN_LIST synth1x_iplug_formats)
     set_property(TARGET iPlug2::AUv2 PROPERTY INTERFACE_SOURCES "${synth1x_au_sources}")
 endif()
 
+set(synth1x_plugin_sources Synth1X.cpp Synth1X.h config.h)
+if(NOT EMSCRIPTEN)
+    list(APPEND synth1x_plugin_sources ${synth1x_editor_sources})
+endif()
 iplug_add_plugin(Synth1X
-    SOURCES Synth1X.cpp ${synth1x_editor_sources} Synth1X.h config.h
+    SOURCES ${synth1x_plugin_sources}
     FORMATS ${synth1x_iplug_formats}
     UI IGRAPHICS
     DEFINES _USE_MATH_DEFINES
     LINK Synth1XCore Synth1XEditorFonts
 )
+if(TARGET Synth1X-wasm-dsp)
+    # Rendering a restored legacy patch can exceed Emscripten's default stack.
+    target_link_options(Synth1X-wasm-dsp PRIVATE "-sSTACK_SIZE=1048576")
+endif()
+if(TARGET Synth1X-wasm-ui)
+    set(synth1x_web_editor_sources ${synth1x_editor_sources})
+    list(REMOVE_ITEM synth1x_web_editor_sources editor/EditorPaletteShell.cpp
+        editor/EditorPaletteWindow.cpp)
+    target_sources(Synth1X-wasm-ui PRIVATE ${synth1x_web_editor_sources} web/WebBank.cpp)
+    add_custom_target(Synth1X-web-audio-labels ALL
+        COMMAND ${CMAKE_COMMAND} "-DWEB_DIR=${CMAKE_BINARY_DIR}/out/Synth1X"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/web/LabelAudioButton.cmake"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/web/bank.js"
+            "${CMAKE_BINARY_DIR}/out/Synth1X/scripts/Synth1X-bank.js"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/web/bank.css"
+            "${CMAKE_BINARY_DIR}/out/Synth1X/styles/Synth1X-bank.css"
+        VERBATIM)
+    add_dependencies(Synth1X-web-audio-labels Synth1X-wasm-ui-dist)
+    if(TARGET Synth1X-wasm-dist)
+        add_dependencies(Synth1X-wasm-dist Synth1X-web-audio-labels)
+    endif()
+endif()
 
 if(TARGET Synth1X-au)
     target_sources(Synth1X-au PRIVATE editor/EditorAuViewFactory.mm)

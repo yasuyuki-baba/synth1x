@@ -113,7 +113,9 @@ unsupported and remain visible with a source error. The decoder working-memory
 limit is 256 MiB; decoded headers, solid folders and BCJ2 substreams must each fit
 the 64-MiB bank limit. Header entry counts are bounded before allocation.
 
-Add a file or folder from **Add...**, or drop it on the list. Registration copies
+Add a file or folder from **Add...**, or drop it on the list. Native drops ask once
+per drop before copying and show the destination folder. Declining does not
+change the library. **Add...** does not show this extra confirmation. Registration copies
 actual `.sy1`, ZIP, RAR and 7z files and leaves the source intact. Folder names and internal
 hierarchy are retained. Already stored files are referenced without copying. A
 bank is a directory: loose `.sy1` files in the same folder share a bank, and
