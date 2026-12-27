@@ -65,6 +65,16 @@ def sign_macos_bundle(bundle, signing):
 
 
 def build_macos_installer(payload, destination, version, package_version, *, signing=None):
+    # Public packages must not inherit the private signing shell's umask.
+    # The temporary keychain stays inside its own private directory.
+    previous_umask = os.umask(0o022)
+    try:
+        _build_macos_installer(payload, destination, version, package_version, signing=signing)
+    finally:
+        os.umask(previous_umask)
+
+
+def _build_macos_installer(payload, destination, version, package_version, *, signing):
     work = destination.parent / 'macos-installer'
     packages = work / 'components'
     image = work / 'image'
@@ -84,9 +94,15 @@ def build_macos_installer(payload, destination, version, package_version, *, sig
         identifier = f'io.github.yasuyuki-baba.synth1x.installer.{suffix}'
         component = work / suffix
         component.mkdir()
-        shutil.copytree(payload / name, component / name, symlinks=True)
+        bundle_path = component / name
+        shutil.copytree(payload / name, bundle_path, symlinks=True)
         if signing:
-            sign_macos_bundle(component / name, signing)
+            sign_macos_bundle(bundle_path, signing)
+            resources = bundle_path / 'Contents/_CodeSignature/CodeResources'
+            if not resources.stat().st_mode & 0o004:
+                raise ValueError(f'Packaged code signature is not readable by regular users: {name}')
+        if component.stat().st_mode & 0o005 != 0o005:
+            raise ValueError(f'Installer root is not accessible to regular users: {name}')
         plist = work / f'{suffix}.plist'
         subprocess.run(['pkgbuild', '--analyze', '--root', component, plist], check=True)
         with plist.open('rb') as stream:
