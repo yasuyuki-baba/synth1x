@@ -49,13 +49,28 @@ class MacInstallerSigning(unittest.TestCase):
                 def run(args, *, check):
                     self.assertTrue(check)
                     calls.append(args)
+                    if args[:2] == ['codesign', '--force']:
+                        signature = args[-1] / 'Contents' / '_CodeSignature'
+                        signature.mkdir(parents=True)
+                        resources = signature / 'CodeResources'
+                        resources.write_text('fixture', encoding='utf-8')
+                        if os.name != 'nt':
+                            self.assertEqual(resources.stat().st_mode & 0o777, 0o644)
                     if args[:2] == ['pkgbuild', '--analyze']:
+                        if os.name != 'nt':
+                            self.assertEqual(args[3].stat().st_mode & 0o777, 0o755)
                         args[-1].write_bytes(b'<?xml version="1.0"?><plist version="1.0"><array/></plist>')
 
                 dmg = root / 'Synth1X-macos.dmg'
-                with patch.object(installers.subprocess, 'run', side_effect=run):
-                    installers.build_macos_installer(payload, dmg, '0.1.0', '0.1.0',
-                                                     signing=signing)
+                previous_umask = os.umask(0o077)
+                try:
+                    with patch.object(installers.subprocess, 'run', side_effect=run):
+                        installers.build_macos_installer(payload, dmg, '0.1.0', '0.1.0',
+                                                         signing=signing)
+                    if os.name != 'nt':
+                        self.assertEqual(os.umask(0o077), 0o077)
+                finally:
+                    os.umask(previous_umask)
                 bundle_signatures = [a for a in calls if a[:2] == ['codesign', '--force']]
                 productbuild = next(a for a in calls if a[0] == 'productbuild')
                 if signed:
