@@ -85,7 +85,12 @@ struct Synth1XApp: App {
             content.frame(minWidth: 640, idealWidth: 960, minHeight: 420, idealHeight: 630)
         }
         #else
-        WindowGroup { content }
+        WindowGroup {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(red: 25/255, green: 25/255, blue: 28/255).ignoresSafeArea())
+                .preferredColorScheme(.dark)
+        }
         #endif
     }
 }

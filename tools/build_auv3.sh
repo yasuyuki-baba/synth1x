@@ -32,6 +32,17 @@ unit="$app/$plugins/Synth1XUnit.appex"
 for bundle in "$app" "$unit"; do
   plist="$bundle/${contents}Info.plist"
   plutil -lint "$plist"
+  if [[ "$platform" == iOS ]]; then
+    python3 - "$plist" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as file:
+    families = plistlib.load(file).get("UIDeviceFamily", [])
+if not isinstance(families, list) or 1 not in families or 2 not in families:
+    sys.exit(f"{sys.argv[1]} must support iPhone and iPad, got UIDeviceFamily={families}")
+PY
+  fi
   executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
   lipo "$bundle/${contents}${contents:+MacOS/}$executable" -verify_arch arm64
 done

@@ -82,6 +82,9 @@ private:
     bool reconcileEditorScale=false;
     int displayedOversampling=0;
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
+#ifdef OS_IOS
+    void resizeMobileEditor(iplug::igraphics::IGraphics& graphics,int width,int height);
+#endif
     void layoutEditor(iplug::igraphics::IGraphics* graphics);
     void showPage(int page);
     void setKeyboardVisible(bool visible);

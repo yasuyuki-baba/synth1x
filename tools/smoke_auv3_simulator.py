@@ -88,9 +88,9 @@ def check_editor(udid, family, directory):
         for delay in (8, 10, 15):
             time.sleep(delay)
             simctl("io", udid, "screenshot", png)
-            # simctl can return the phone framebuffer in native portrait axes.
+            # simctl can return the framebuffer in native portrait axes.
             # Only normalize after UIKit has confirmed a landscape view.
-            if family == "iPhone" and orientation == "landscape":
+            if orientation == "landscape":
                 with png.open("rb") as image:
                     width, height = struct.unpack(">II", image.read(24)[16:24])
                 if width < height:

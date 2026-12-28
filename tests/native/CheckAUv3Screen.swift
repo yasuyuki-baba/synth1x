@@ -26,8 +26,10 @@ pixels.withUnsafeMutableBytes { bytes in
     context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
 }
 
-// Allow unused space around the panel. Look for wide rows of burgundy
+// Check coverage independently of the dark safe area. Look for rows of burgundy
 // header (#762c39) and dark panels (#232226) with light labels and dials.
+var occupiedColumns = [Int](repeating: 0, count: size)
+var occupiedRows = 0
 var headerRows = 0
 var controlRows = 0
 for row in 0..<size {
@@ -36,11 +38,23 @@ for row in 0..<size {
         let i = 4 * (row * size + column)
         let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
         if abs(r - 118) < 18 && abs(g - 44) < 15 && abs(b - 57) < 15 { header += 1 }
-        if abs(r - 35) < 8 && abs(g - 34) < 8 && abs(b - 38) < 8 { panel += 1 }
+        if abs(r - 35) < 8 && abs(g - 34) < 8 && abs(b - 38) < 8 {
+            panel += 1
+            occupiedColumns[column] += 1
+        }
         if r > 125 && g > 118 && b > 105 { light += 1 }
     }
+    if header + panel >= size / 4 { occupiedRows += 1 }
     if header >= size / 4 { headerRows += 1 }
     if panel >= size / 4 && light >= 4 { controlRows += 1 }
 }
 print("Synth1X screenshot has \(headerRows) header rows and \(controlRows) control rows")
 guard headerRows >= 4 && controlRows >= 8 else { fail("Synth1X panel not detected") }
+
+// Allow for the camera cutout, home indicator, header and panel gutters.
+// A phone-sized window on iPad or an editor stuck in one corner must fail.
+let columns = occupiedColumns.filter { $0 >= size / 8 }.count
+print("Synth1X panel coverage \(columns) columns and \(occupiedRows) rows out of \(size)")
+guard columns >= size * 7 / 10 && occupiedRows >= size * 2 / 3 else {
+    fail("Synth1X editor does not fill the simulator screen")
+}

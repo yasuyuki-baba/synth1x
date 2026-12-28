@@ -1,4 +1,5 @@
 #include "editor/EditorLibraryScroll.h"
+#include "editor/MobileEditorLayout.h"
 #include "../Synth1X.h"
 #include "EditorControls.h"
 #include "EditorControlTags.h"
@@ -111,8 +112,8 @@ HeaderControl::HeaderControl() : IControl(IRECT(0,0,1280,height)) { mIgnoreMouse
 void HeaderControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this);
     g.FillRect(appearance.header,mRECT);
-    g.FillRect(appearance.headerEdge,IRECT(0,0,1280,4));
-    g.DrawLine(appearance.headerEdge,0,height-1,1280,height-1);
+    g.FillRect(appearance.headerEdge,IRECT(0,0,mRECT.R,4));
+    g.DrawLine(appearance.headerEdge,0,height-1,mRECT.R,height-1);
 }
 
 SectionControl::SectionControl(const synth1x::editor::EditorPanel& section)
@@ -126,12 +127,15 @@ void SectionControl::Draw(IGraphics& g) {
     const auto heading=IRECT(mRECT.L+12,mRECT.T+8,mRECT.R-10,mRECT.T+26);
     g.DrawText(IText(Typography::heading,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
     g.DrawLine(appearance.border,heading.L,mRECT.T+30,heading.R,mRECT.T+30,nullptr,0.5f);
+    const auto local=[&](EditorBounds item) {
+        return rect(mapEditorBounds(item,section.bounds,{int(mRECT.L),int(mRECT.T),int(mRECT.W()),int(mRECT.H())}));
+    };
     for(const auto& group:synth1x::editor::editorPanelGroups(section)) {
-        g.FillRoundRect(appearance.groupPanel,rect(group),3.f);
-        g.DrawRoundRect(appearance.border,rect(group),3.f,nullptr,0.5f);
+        g.FillRoundRect(appearance.groupPanel,local(group),3.f);
+        g.DrawRoundRect(appearance.border,local(group),3.f,nullptr,0.5f);
     }
     for(const auto& divider:synth1x::editor::editorPanelDividers(section))
-        g.FillRect(appearance.border,rect(divider));
+        g.FillRect(appearance.border,local(divider));
 }
 
 PanelKnobControl::PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style)

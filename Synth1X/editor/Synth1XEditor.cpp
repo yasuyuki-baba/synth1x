@@ -43,6 +43,11 @@ void Synth1X::OnParentWindowResize(int width,int height)
     auto* graphics=GetUI();
     if(!graphics || resizingParentWindow)return;
     reconcileEditorScale=false;
+#ifdef OS_IOS
+    if(width<=0 || height<=0)return;
+    resizingParentWindow=true;
+    resizeMobileEditor(*graphics,width,height);
+#else
     const auto scale=synth1x::editor::editorResizeScale(width,height,
         graphics->GetPlatformWindowScale(),keyboardVisible,graphics->GetDrawScale(),minimumScale);
     if(!scale)return;
@@ -52,6 +57,7 @@ void Synth1X::OnParentWindowResize(int width,int height)
     graphics->Resize(PLUG_WIDTH,keyboardVisible ? 936 : PLUG_HEIGHT,*scale,false);
 #if defined(VST3_API) || defined(CLAP_API)
     alignEditorToParentTop(graphics->GetWindow());
+#endif
 #endif
     const auto windowWidth=static_cast<int>(graphics->WindowWidth()*graphics->GetPlatformWindowScale());
     const auto windowHeight=static_cast<int>(graphics->WindowHeight()*graphics->GetPlatformWindowScale());
@@ -129,7 +135,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->EnableMouseOver(true);
     graphics->EnableTooltips(true);
     graphics->AttachControl(new BackgroundControl(graphics->GetBounds()));
-    graphics->AttachControl(new HeaderControl());
+    graphics->AttachControl(new HeaderControl(),headerTag);
     graphics->SetScaleConstraints(minimumScale,synth1x::editor::editorMaximumScale);
 #ifndef SYNTH1X_AUV3_BUILD
     graphics->AttachCornerResizer(EUIResizerMode::Scale, false);
@@ -175,7 +181,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
 #ifdef OS_IOS
     // The iPlug2 iOS picker copies individual files. Its export API expects
     // a file that already exists, not a destination directory for Save As.
-    graphics->AttachControl(new ActionButtonControl(IRECT(756,82,878,112),[this](IControl*) { promptForBank(); },"Add...",style));
+    graphics->AttachControl(new ActionButtonControl(IRECT(756,82,878,112),[this](IControl*) { promptForBank(); },"Add...",style),addTag);
 #else
     graphics->AttachControl(new ActionButtonControl(IRECT(756,82,820,112),[this](IControl* caller) { showImportMenu(caller); },"Add...",style));
     graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style));
@@ -196,8 +202,8 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new ActionButtonControl(rect(synth1x::editor::editorCopyBToABounds),[this](IControl*) {
         if(copyComparison(1))refreshBrowser();
     },"B>A",comparisonStyle),copyBTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(890,16,934,78),[this](IControl*) { stepPatch(-1); },"<",style));
-    graphics->AttachControl(new ActionButtonControl(IRECT(944,16,988,78),[this](IControl*) { stepPatch(1); },">",style));
+    graphics->AttachControl(new ActionButtonControl(IRECT(890,16,934,78),[this](IControl*) { stepPatch(-1); },"<",style),previousPatchTag);
+    graphics->AttachControl(new ActionButtonControl(IRECT(944,16,988,78),[this](IControl*) { stepPatch(1); },">",style),nextPatchTag);
 
     std::vector<const char*> labels(synth1x::editor::editorViews.begin(),synth1x::editor::editorViews.end());
     auto* tabs = new IVTabSwitchControl(IRECT(900,82,1260,112),[this](IControl* control) {
@@ -272,7 +278,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },"Program Change...",style),midiProgramsTag);
     graphics->AttachControl(new PaletteTextControl(IRECT(20,802,530,826),"",text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),statusTag);
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorVersionBounds),"v" PLUG_VERSION_STR,
-        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted));
+        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted),versionTag);
 #ifndef SYNTH1X_AUV3_BUILD
     const auto paletteStyle=DEFAULT_STYLE.WithColor(kBG,IColor(255,35,34,38)).WithColor(kFG,IColor(255,24,25,28))
         .WithColor(kFR,IColor(255,82,73,74)).WithColor(kPR,IColor(255,237,139,136))
@@ -384,6 +390,10 @@ void Synth1X::showPage(int next)
 {
     const auto& pages=synth1x::editor::editorPages();
     if (next<0 || next>=static_cast<int>(synth1x::editor::editorViews.size())) return;
+#ifdef OS_IOS
+    // Change the canvas after the tab's touch handler has finished.
+    if((next==0)!=(page==0))reconcileEditorScale=true;
+#endif
     page=next;
     {
         std::lock_guard lock(sessionMutex);

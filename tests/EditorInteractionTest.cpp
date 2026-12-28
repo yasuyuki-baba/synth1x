@@ -1,4 +1,5 @@
 #include "editor/EditorResize.h"
+#include "editor/MobileEditorLayout.h"
 #include "editor/EditorDisplayScale.h"
 #include "editor/EditorLibraryScroll.h"
 #include "editor/EditorLibraryNavigation.h"
@@ -288,6 +289,53 @@ TEST(EditorResize, ParentOwnedBoundsKeepTheEffectsAndFooterVisible)
                 const float scale=*editorResizeScale(width,height,dpi,keyboard);
                 EXPECT_LE(1280.f*scale*dpi,width+.001f);
                 EXPECT_LE(logicalHeight*scale*dpi,height+.001f);
+            }
+        }
+    }
+}
+
+TEST(MobileEditorLayout, SynthFillsTheHostWithSeparatePanelsAndVisibleHitTargets)
+{
+    const auto overlaps=[](EditorBounds a,EditorBounds b) {
+        return a.x<b.x+b.width && b.x<a.x+a.width && a.y<b.y+b.height && b.y<a.y+a.height;
+    };
+    for(const bool keyboard : {false,true})
+    for(const auto& [width,height] : {std::pair{402,874},std::pair{874,402},std::pair{1032,1376},
+                                    std::pair{1376,1032},std::pair{320,240},std::pair{360,640}})
+    {
+        SCOPED_TRACE(::testing::Message()<<width<<"x"<<height<<" keyboard="<<keyboard);
+        const auto layout=mobileEditorLayout(width,height,keyboard,true);
+        EXPECT_NEAR(layout.width*layout.scale,width,layout.scale);
+        EXPECT_NEAR(layout.height*layout.scale,height,layout.scale);
+        EXPECT_EQ(layout.height-layout.footer,keyboard ? 146 : 50);
+        const auto library=mobileEditorLayout(width,height,keyboard,false);
+        EXPECT_EQ(library.width,1280);
+        EXPECT_EQ(library.height,keyboard ? 936 : 840);
+        EXPECT_FLOAT_EQ(library.scale,*editorResizeScale(width,height,1,keyboard,0,editorHostMinimumScale));
+        if(height>width) EXPECT_GT(layout.scale,library.scale);
+        else EXPECT_FLOAT_EQ(layout.scale,library.scale);
+
+        ASSERT_EQ(layout.panels.size(),editorPanels().size());
+        for(std::size_t i=0;i<layout.panels.size();++i)
+        {
+            const auto& source=editorPanels()[i];
+            SCOPED_TRACE(source.title);
+            const auto panel=layout.panels[i];
+            EXPECT_GE(panel.x,20);EXPECT_GE(panel.y,124);
+            EXPECT_LE(panel.x+panel.width,layout.width-20);
+            EXPECT_LE(panel.y+panel.height,layout.footer);
+            for(std::size_t j=0;j<i;++j) EXPECT_FALSE(overlaps(panel,layout.panels[j]));
+            std::vector<EditorBounds> targets;
+            for(std::size_t cell=0;cell<source.controls.size();++cell)
+            {
+                SCOPED_TRACE(source.controls[cell].label);
+                const auto target=mapEditorBounds(editorControlBounds(source,cell),source.bounds,panel);
+                EXPECT_GE(target.width,50);EXPECT_GE(target.height,44);
+                EXPECT_GE(target.x,panel.x);EXPECT_GE(target.y,panel.y+38);
+                EXPECT_LE(target.x+target.width,panel.x+panel.width);
+                EXPECT_LE(target.y+target.height,panel.y+panel.height);
+                for(const auto other : targets) EXPECT_FALSE(overlaps(target,other));
+                targets.push_back(target);
             }
         }
     }

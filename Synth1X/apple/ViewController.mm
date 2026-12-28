@@ -11,5 +11,11 @@
 {
     self.view = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 840)] autorelease];
 }
+#else
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithRed:25./255 green:25./255 blue:28./255 alpha:1];
+}
 #endif
 @end
