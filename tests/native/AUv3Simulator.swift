@@ -8,13 +8,13 @@ enum AUv3Simulator {
     private static let directory = URL.documentsDirectory
 
     static func reportFailure(_ error: Error) {
-        try? String(describing: error).write(to: directory.appendingPathComponent("failure.txt"),
+        try? String(describing: error as NSError).write(to: directory.appendingPathComponent("failure.txt"),
                                             atomically: true, encoding: .utf8)
     }
 
     static func checkRotation(_ controller: UIViewController) async throws {
         // The runner signals after capturing the portrait view.
-        for _ in 0..<240 {
+        for _ in 0..<720 {
             if FileManager.default.fileExists(atPath: directory.appendingPathComponent("rotate").path),
                let scene = controller.view.window?.windowScene {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { error in

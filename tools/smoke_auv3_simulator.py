@@ -103,19 +103,18 @@ def capture(family):
     udid = simctl("create", f"Synth1X-{family}", *device(family),
                   capture_output=True, text=True).stdout.strip()
     try:
-        simctl("bootstatus", udid, "-b", timeout=240)
+        simctl("bootstatus", udid, "-b", timeout=420)
         simctl("install", udid, app)
         time.sleep(3)  # Allow registration of the embedded AUv3 before discovery.
         directory = Path(simctl("get_app_container", udid, bundle, "data",
                                 capture_output=True, text=True).stdout.strip()) / "Documents"
-        simctl("launch", udid, bundle, "--check-rotation")
+        simctl("launch", udid, bundle, "--check-rotation", timeout=240)
         try:
             check_editor(udid, family, directory)
         finally:
             # Render in a fresh host with the same installed AU, independent of UI success.
-            simctl("terminate", udid, bundle, timeout=30)
             (directory / "failure.txt").unlink(missing_ok=True)
-            simctl("launch", udid, bundle, "--check-midi")
+            simctl("launch", "--terminate-running-process", udid, bundle, "--check-midi", timeout=120)
             check_audio(family, await_file(directory, "midi.f32").read_bytes())
     except Exception:
         with (RESULTS / f"{family}.log").open("w") as log:

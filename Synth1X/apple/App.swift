@@ -49,11 +49,6 @@ final class Player: ObservableObject {
             engine.connect(node, to: engine.mainMixerNode, format: nil)
             try engine.start()
             editor = Editor(controller: controller)
-            #if targetEnvironment(simulator)
-            if CommandLine.arguments.contains("--check-rotation") {
-                try await AUv3Simulator.checkRotation(controller)
-            }
-            #endif
         } catch {
             failure = error.localizedDescription
             #if targetEnvironment(simulator)
@@ -70,6 +65,13 @@ struct Synth1XApp: App {
     @ViewBuilder private var content: some View {
         if let editor = player.editor {
             editor
+                #if targetEnvironment(simulator)
+                .task {
+                    guard CommandLine.arguments.contains("--check-rotation") else { return }
+                    do { try await AUv3Simulator.checkRotation(editor.controller) }
+                    catch { AUv3Simulator.reportFailure(error) }
+                }
+                #endif
         } else if let message = player.failure {
             Text("Could not open Synth1X AUv3. \(message)").padding()
         } else {
