@@ -9,8 +9,9 @@ Master volume on every view. Allocate panel space by control density
 rather than forcing every column into identical row heights. Ordinary knobs
 retain similar readable sizes; Cutoff remains the dominant larger control.
 
-MIDI uses one compact panel with ordinary Pitch Bend range on the left and two
-aligned controller assignment rows on the right, separated by thin dividers.
+On desktop, MIDI uses one compact panel with Pitch Bend range on the left
+and two aligned controller assignment rows on the right, separated by thin
+dividers.
 Keep selector widths close to their content rather than stretching every row
 across the editor. Bend range offers the supported 0–24 semitones; imported values
 outside this menu remain Custom without rewriting saved words or narrowing the
@@ -108,8 +109,14 @@ controls the largest scale within the available bounds. In portrait the effects
 wrap into two rows. On narrower screens the oscillator, Voice and Unison
 sections span the full width above Filter and the LFOs. The keyboard shares
 the available height. Resizing moves the controls and their touch targets
-together while keeping dials round. MIDI and Library keep their fixed columns
-and fit in the center of the iOS host.
+together while keeping dials round.
+
+All three iOS tabs fill the same area between the header and footer, so the
+tabs and keyboard stay in place when switching views. MIDI places Bend range
+and Program Change above two controller assignments. Narrow windows stack
+Input and Destination beside each Sensitivity dial. In wider windows the dial
+sits between the selectors. [Library](patch-library.md) wraps the toolbar and
+adjusts the list to the available space.
 
 The header groups **Master volume** and **Pan** as matching round knobs, aligned
 at the label, indicator and value bands. Master volume retains the 0–1 gain

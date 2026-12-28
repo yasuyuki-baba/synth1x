@@ -5,15 +5,24 @@ sound count sits directly below these filters and is visible only in Library;
 the shared bottom status line is reserved for operation messages and errors.
 The filter toolbar gives the search field and bank selector most of the width,
 with compact tag/favorite selectors and utility buttons. Long bank labels retain
-their ending and expose the full path in a tooltip. The search field shows a placeholder when empty; concise keyboard help is right-aligned opposite the matching count. The tag menu
+their ending and expose the full path in a tooltip. The search field shows a
+placeholder when empty. On desktop, keyboard help appears opposite the matching
+count. The tag menu
 uses checkmarks to toggle up to 32 selections; a sound must contain every selected
 tag (AND). All tags clears only the tag selections. The button shows the active
 count and its tooltip lists the selections. Selections survive session recall;
 older single-tag sessions remain readable. All search
 words match independently against the title, relative file/archive entry location and
 tags. ASCII matching is case insensitive; other UTF-8 text matches its original
-bytes. The result viewport fits 17 rows at the standard editor size, preserving font sizes
-with compact 30-unit row spacing. A right-hand scrollbar shows the position within
+bytes. The standard desktop viewport fits 17 rows with 30-unit row spacing.
+
+On iPhone and iPad, narrow windows keep search and bank navigation in the first
+row and move the remaining filters and actions to a second row. Sound, Bank and
+Tags share their column boundaries with the tap targets. The list fits whole
+rows to the available height and keeps its scroll offset within the new limits
+when the window rotates or the keyboard opens.
+
+A right-hand scrollbar shows the position within
 all matching sounds; drag its thumb or click its track to jump. The mouse wheel
 scrolls continuously (including fractional trackpad deltas), with a short visual
 transition rather than replacing pages. Previous/next selects

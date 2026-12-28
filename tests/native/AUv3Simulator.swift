@@ -16,7 +16,8 @@ enum AUv3Simulator {
         // Confirm the hosted view follows the simulator's physical orientation.
         func waitForView(landscape: Bool) async throws {
             let label = landscape ? "landscape" : "portrait"
-            for _ in 0..<(landscape ? 720 : 100) {
+            // The runner captures each tab before rotating to landscape.
+            for _ in 0..<(landscape ? 1440 : 100) {
                 try await Task.sleep(nanoseconds: 250_000_000)
                 let size = controller.view.bounds.size
                 guard let scene = controller.view.window?.windowScene,

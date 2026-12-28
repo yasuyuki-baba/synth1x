@@ -91,6 +91,21 @@ def check_page(udid, png, page, orientation):
     raise RuntimeError(f"No {orientation} {page} panel detected in {png.name}")
 
 
+def tap_tab(udid, x, y):
+    # On a busy runner AXe may reject a request before sending any touch.
+    # Retrying a delivered or indeterminate tap could mask an editor bug.
+    command = ["axe", "tap", "--udid", udid, "-x", str(x), "-y", str(y), "--post-delay", "0.5"]
+    for delay in (0, 1, 2, 4, 8):
+        time.sleep(delay)
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        print(result.stdout, end="", flush=True)
+        if result.returncode == 0:
+            return
+        if "No input was sent." not in result.stdout:
+            break
+    result.check_returncode()
+
+
 def check_editor(udid, family, directory):
     for orientation in ("portrait", "landscape"):
         suffix = "" if orientation == "portrait" else "-landscape"
@@ -109,15 +124,11 @@ def check_editor(udid, family, directory):
         x, y, pitch = check_page(udid, png, "Synth", orientation)
 
         # Use the measured tab position to include safe area insets and screen scale.
-        def tap(index):
-            subprocess.run(["axe", "tap", "--udid", udid, "-x", str((x + index * pitch) / scale),
-                            "-y", str(y / scale), "--post-delay", "0.5"], check=True, timeout=60)
-
         for index, page in enumerate(("MIDI", "Library"), 1):
-            tap(index)
+            tap_tab(udid, (x + index * pitch) / scale, y / scale)
             check_page(udid, RESULTS / f"{family}{suffix}-{page.lower()}.png", page, orientation)
         if orientation == "portrait":
-            tap(0)  # Rotate from the original Synth tab.
+            tap_tab(udid, x / scale, y / scale)  # Rotate from the original Synth tab.
 
 
 def capture(family):
