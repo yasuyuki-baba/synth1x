@@ -26,9 +26,10 @@ launches its AUv3 host. Open the run summary and download
 - Compare `iPad.png` and `iPhone.png` with `iPad-landscape.png` and
   `iPhone-landscape.png` for clipping and legibility. Each orientation also
   includes `-midi.png` and `-library.png` captures of those tabs. The runner
-  uses [AXe](https://github.com/cameroncooke/AXe) to tap the tabs and rotate
-  the simulator. The [simulator check](../tests/native/AUv3Simulator.swift)
-  confirms the AU view follows the scene orientation. The
+  uses [AXe](https://github.com/cameroncooke/AXe) to rotate the simulator.
+  The [simulator host](../tests/native/AUv3Simulator.swift) confirms the AU
+  view follows the scene orientation and recalls each tab through the AU's
+  saved session. The
   [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
   tab, header position, labels and panel coverage.
 - Listen to `iPad-midi.wav` and `iPhone-midi.wav` for a single Init note.
@@ -41,12 +42,12 @@ launches its AUv3 host. Open the run summary and download
   the held RMS in the last 80 blocks. The relative threshold allows for
   the Init delay tail.
 - On failure, inspect the job log, last screenshot and simulator log when
-  available. The tab checks use an empty library. Verify patch selection,
+  available. The tab checks use an empty library. Verify tab taps, patch selection,
   MIDI routing edits, physical audio output and DAW behavior separately.
 
 To repeat the simulator job locally, install an iOS Simulator runtime in Xcode
-and make sure iPhone and iPad models are available. Install AXe for taps
-and rotation with `brew install cameroncooke/axe/axe`. CI uses AXe 2.4.1 only in
+and make sure iPhone and iPad models are available. Install AXe for
+rotation with `brew install cameroncooke/axe/axe`. CI uses AXe 2.4.1 only in
 the simulator job. No AXe code ships in the app or extension. The script creates and
 removes its own devices and writes results under
 `build/iplug-auv3-simulator/screenshots`.

@@ -35,7 +35,7 @@ var occupiedRows = [Int]()
 var headerRows = 0
 var controlRows = 0
 var tabLeft = size, tabRight = 0, headerRight = 0
-var tabRows = [Int]()
+var tabRows = 0
 for row in 0..<size {
     var header = 0, panel = 0, light = 0
     var accent = [Int](), right = 0
@@ -63,7 +63,7 @@ for row in 0..<size {
             tabLeft = min(tabLeft, accent.first!)
             tabRight = max(tabRight, accent.last!)
             headerRight = max(headerRight, right)
-            tabRows.append(row)
+            tabRows += 1
         }
     }
     if panel >= size / 4 && light >= 4 { controlRows += 1 }
@@ -74,7 +74,7 @@ guard headerRows >= 4 && controlRows >= (page == 0 ? 8 : 2) else { fail("Synth1X
 
 // The active tab is pink. Count equal-width tabs from the right header margin.
 let tabWidth = tabRight - tabLeft + 1
-guard tabRows.count >= 2, tabWidth >= 10,
+guard tabRows >= 2, tabWidth >= 10,
       (headerRight - tabLeft) / tabWidth == pages.count - page else {
     fail("Expected the \(pages[page]) tab to be selected")
 }
@@ -91,8 +91,3 @@ print("Synth1X panel spans \(span(columns)) columns and \(span(occupiedRows)) ro
 guard span(columns) >= size * 3 / 4 && span(occupiedRows) >= size * 3 / 4 else {
     fail("Synth1X editor does not fill the simulator screen")
 }
-
-// Return the active center and pitch in screenshot pixels for subsequent taps.
-print((tabLeft + tabRight + 1) * image.width / (2 * size),
-      (tabRows.first! + tabRows.last! + 1) * image.height / (2 * size),
-      tabWidth * image.width / size)

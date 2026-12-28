@@ -21,6 +21,9 @@ struct Editor: UIViewControllerRepresentable {
 @MainActor
 final class Player: ObservableObject {
     private let engine = AVAudioEngine()
+    #if targetEnvironment(simulator)
+    private(set) var testUnit: AUAudioUnit?
+    #endif
     @Published private(set) var editor: Editor?
     @Published private(set) var failure: String?
 
@@ -41,6 +44,7 @@ final class Player: ObservableObject {
                 try AUv3Simulator.render(node)
                 return
             }
+            testUnit = node.auAudioUnit
             #endif
             guard let controller = await node.auAudioUnit.requestViewController() else {
                 throw CocoaError(.coderInvalidValue)
@@ -67,8 +71,8 @@ struct Synth1XApp: App {
             editor
                 #if targetEnvironment(simulator)
                 .task {
-                    guard CommandLine.arguments.contains("--check-rotation") else { return }
-                    do { try await AUv3Simulator.checkRotation(editor.controller) }
+                    guard CommandLine.arguments.contains("--check-rotation"), let unit = player.testUnit else { return }
+                    do { try await AUv3Simulator.checkEditor(editor.controller, unit: unit) }
                     catch { AUv3Simulator.reportFailure(error) }
                 }
                 #endif

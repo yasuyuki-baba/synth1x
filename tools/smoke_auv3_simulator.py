@@ -83,27 +83,10 @@ def check_page(udid, png, page, orientation):
                 width, height = struct.unpack(">II", image.read(24)[16:24])
             if width < height:
                 subprocess.run(["sips", "-r", "90", png], check=True, timeout=30)
-        result = subprocess.run([BUILD / "check-screen", png, page], stdout=subprocess.PIPE,
-                                text=True, timeout=15)
-        print(result.stdout, end="", flush=True)
-        if result.returncode == 0:
-            return tuple(map(int, result.stdout.splitlines()[-1].split()))
-    raise RuntimeError(f"No {orientation} {page} panel detected in {png.name}")
-
-
-def tap_tab(udid, x, y):
-    # On a busy runner AXe may reject a request before sending any touch.
-    # Retrying a delivered or indeterminate tap could mask an editor bug.
-    command = ["axe", "tap", "--udid", udid, "-x", str(x), "-y", str(y), "--post-delay", "0.5"]
-    for delay in (0, 1, 2, 4, 8):
-        time.sleep(delay)
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
-        print(result.stdout, end="", flush=True)
+        result = subprocess.run([BUILD / "check-screen", png, page], timeout=15)
         if result.returncode == 0:
             return
-        if "No input was sent." not in result.stdout:
-            break
-    result.check_returncode()
+    raise RuntimeError(f"No {orientation} {page} panel detected in {png.name}")
 
 
 def check_editor(udid, family, directory):
@@ -120,15 +103,10 @@ def check_editor(udid, family, directory):
         except Exception:
             simctl("io", udid, "screenshot", png)
             raise
-        scale = float(size.split(" @ ")[1])
-        x, y, pitch = check_page(udid, png, "Synth", orientation)
-
-        # Use the measured tab position to include safe area insets and screen scale.
-        for index, page in enumerate(("MIDI", "Library"), 1):
-            tap_tab(udid, (x + index * pitch) / scale, y / scale)
+        check_page(udid, png, "Synth", orientation)
+        for page in ("MIDI", "Library"):
+            (directory / f"{orientation}-{page.lower()}").touch()
             check_page(udid, RESULTS / f"{family}{suffix}-{page.lower()}.png", page, orientation)
-        if orientation == "portrait":
-            tap_tab(udid, x / scale, y / scale)  # Rotate from the original Synth tab.
 
 
 def capture(family):

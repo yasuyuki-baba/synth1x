@@ -12,20 +12,18 @@ enum AUv3Simulator {
                                             atomically: true, encoding: .utf8)
     }
 
-    static func checkRotation(_ controller: UIViewController) async throws {
+    static func checkEditor(_ controller: UIViewController, unit: AUAudioUnit) async throws {
         // Confirm the hosted view follows the simulator's physical orientation.
         func waitForView(landscape: Bool) async throws {
             let label = landscape ? "landscape" : "portrait"
-            // The runner captures each tab before rotating to landscape.
-            for _ in 0..<(landscape ? 1440 : 100) {
+            for _ in 0..<(landscape ? 480 : 160) {
                 try await Task.sleep(nanoseconds: 250_000_000)
                 let size = controller.view.bounds.size
                 guard let scene = controller.view.window?.windowScene,
                       min(size.width, size.height) > 0,
                       landscape ? scene.interfaceOrientation.isLandscape : scene.interfaceOrientation.isPortrait,
                       landscape ? size.width > size.height : size.height > size.width else { continue }
-                // AXe uses UIKit points. The runner locates the tabs in screenshot pixels.
-                try "\(size.width) x \(size.height) @ \(scene.screen.scale)".write(
+                try "\(size.width) x \(size.height)".write(
                     to: directory.appendingPathComponent("\(label).txt"), atomically: true, encoding: .utf8)
                 return
             }
@@ -35,7 +33,37 @@ enum AUv3Simulator {
         }
 
         try await waitForView(landscape: false)
-        try await waitForView(landscape: true)
+        // Recall real AU sessions, changing only the single-digit page in the
+        // active browser. This preserves the binary session's length fields.
+        guard var state = unit.fullState, let session = state["data"] as? Data,
+              let browser = session.range(of: Data("<browser ".utf8)),
+              let page = session.range(of: Data(" page=\"0\"".utf8), in: browser.upperBound..<session.endIndex)
+        else {
+            throw NSError(domain: "Simulator", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "Expected an AU session with the Synth tab selected"
+            ])
+        }
+
+        for orientation in ["portrait", "landscape"] {
+            if orientation == "landscape" {
+                try await waitForView(landscape: true)
+                state["data"] = session
+                unit.fullState = state
+            }
+            for (index, name) in [(1, "midi"), (2, "library")] {
+                // Wait until the runner has verified the previous screenshot.
+                let request = directory.appendingPathComponent("\(orientation)-\(name)")
+                let deadline = Date().addingTimeInterval(120)
+                while !FileManager.default.fileExists(atPath: request.path) {
+                    guard Date() < deadline else { throw CocoaError(.fileReadNoSuchFile) }
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                }
+                var data = session
+                data.replaceSubrange(page, with: " page=\"\(index)\"".utf8)
+                state["data"] = data
+                unit.fullState = state
+            }
+        }
     }
 
     static func render(_ node: AVAudioUnit) throws {
