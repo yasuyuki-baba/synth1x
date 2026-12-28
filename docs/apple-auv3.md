@@ -24,11 +24,12 @@ launches its AUv3 host. Open the run summary and download
 **AUv3-simulator-screenshots** under Artifacts within 14 days.
 
 - Compare `iPad.png` and `iPhone.png` with `iPad-landscape.png` and
-  `iPhone-landscape.png` for clipping and legibility. The host requests a
-  rotation after the portrait capture. The [simulator check](../tests/native/AUv3Simulator.swift)
-  checks the AU view and scene orientation together. On iPadOS a landscape
-  window may appear on a portrait screen. The [image check](../tests/native/CheckAUv3Screen.swift)
-  also looks for the default header, dark controls and light labels.
+  `iPhone-landscape.png` for clipping and legibility. The runner uses [AXe](https://github.com/cameroncooke/AXe)
+  to rotate the simulator after the portrait capture. The [simulator check](../tests/native/AUv3Simulator.swift)
+  checks the AU view and scene orientation together. The
+  [image check](../tests/native/CheckAUv3Screen.swift) looks for the header,
+  dark panels and light labels. It also checks how much of the screen the panel
+  occupies to catch a small compatibility window or unused space after rotation.
 - Listen to `iPad-midi.wav` and `iPhone-midi.wav` for a single Init note.
   A fresh launch of the host renders the installed AUv3 offline at 48 kHz
   with 256-frame blocks. The test sends MIDI note 60 at velocity 100,
@@ -43,7 +44,9 @@ launches its AUv3 host. Open the run summary and download
   output or a DAW's handling of the extension.
 
 To repeat the simulator job locally, install an iOS Simulator runtime in Xcode
-and make sure iPhone and iPad models are available. The script creates and
+and make sure iPhone and iPad models are available. Install AXe for simulator
+rotation with `brew install cameroncooke/axe/axe`. CI uses AXe 2.4.1 only in
+the simulator job. No AXe code ships in the app or extension. The script creates and
 removes its own devices and writes results under
 `build/iplug-auv3-simulator/screenshots`.
 
@@ -68,8 +71,9 @@ bash tools/build_auv3.sh ios
 The script creates separate Xcode projects in `build/iplug-auv3-macos` and
 `build/iplug-auv3-ios`. It targets arm64 on macOS 13+ and iPhone/iPad with
 iOS/iPadOS 16+. The builds are unsigned. The checks inspect the app, embedded
-extension, metadata, architecture and linked Objective-C classes. They do not
-install or publish the app.
+extension, metadata, architecture and linked Objective-C classes. On iOS both
+bundles must declare support for iPhone and iPad. The builds do not install
+or publish the app.
 
 ## Test the installed extension
 
@@ -88,7 +92,10 @@ install or publish the app.
 5. Verify note release, host tempo, oversampling, audio route changes and
    suspend/resume on each target device.
 
-The host sets the zoom. The separate desktop palette window is disabled.
+The host sets the zoom. On iOS the [Synth layout](gui/README.md) adapts to
+the space provided by the app or DAW, including split windows. The app keeps
+controls clear of the camera and home indicator. The separate desktop palette
+window is disabled.
 On iOS the Add button uses the document picker for individual files. Folder
 import and Save are unavailable. Sandbox storage is separate from desktop
 product settings and libraries.

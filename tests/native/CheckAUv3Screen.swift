@@ -29,7 +29,7 @@ pixels.withUnsafeMutableBytes { bytes in
 // Check coverage independently of the dark safe area. Look for rows of burgundy
 // header (#762c39) and dark panels (#232226) with light labels and dials.
 var occupiedColumns = [Int](repeating: 0, count: size)
-var occupiedRows = 0
+var occupiedRows = [Int]()
 var headerRows = 0
 var controlRows = 0
 for row in 0..<size {
@@ -44,7 +44,7 @@ for row in 0..<size {
         }
         if r > 125 && g > 118 && b > 105 { light += 1 }
     }
-    if header + panel >= size / 4 { occupiedRows += 1 }
+    if header + panel >= size / 4 { occupiedRows.append(row) }
     if header >= size / 4 { headerRows += 1 }
     if panel >= size / 4 && light >= 4 { controlRows += 1 }
 }
@@ -53,8 +53,13 @@ guard headerRows >= 4 && controlRows >= 8 else { fail("Synth1X panel not detecte
 
 // Allow for the camera cutout, home indicator, header and panel gutters.
 // A phone-sized window on iPad or an editor stuck in one corner must fail.
-let columns = occupiedColumns.filter { $0 >= size / 8 }.count
-print("Synth1X panel coverage \(columns) columns and \(occupiedRows) rows out of \(size)")
-guard columns >= size * 7 / 10 && occupiedRows >= size * 2 / 3 else {
+// Measure the span of the panels including the gaps between them.
+let columns = occupiedColumns.indices.filter { occupiedColumns[$0] >= size / 8 }
+func span(_ indices: [Int]) -> Int {
+    guard let first = indices.first, let last = indices.last else { return 0 }
+    return last - first + 1
+}
+print("Synth1X panel spans \(span(columns)) columns and \(span(occupiedRows)) rows out of \(size)")
+guard span(columns) >= size * 3 / 4 && span(occupiedRows) >= size * 3 / 4 else {
     fail("Synth1X editor does not fill the simulator screen")
 }

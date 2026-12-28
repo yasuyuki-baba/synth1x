@@ -1,9 +1,9 @@
 # Editor behavior and visual contract
 
 Ordinary sound design belongs on one Synth surface with Synth1-inspired functional
-groups. Oscillators occupy the wider left column above adjacent Voice and Unison
-panels. Filter and Amplifier share the center column; the two LFOs stack above
-ARP in the right column.
+groups. In the wide layout, oscillators occupy the left column above adjacent
+Voice and Unison panels. Filter and Amplifier share the center column. The two
+LFOs stack above ARP in the right column.
 Effects and EQ occupy the bottom. Pan remains in the persistent header beside
 Master volume on every view. Allocate panel space by control density
 rather than forcing every column into identical row heights. Ordinary knobs
@@ -88,10 +88,10 @@ stereo-delay readout directly below it. Muted rose headings and thin internal di
 provide hierarchy without reducing label sizes or moving controls off the main
 surface.
 
-Window-frame resizing scales the complete logical canvas, including text and
-input hit areas, rather than enlarging an unscaled drawing area. Standalone and
-plugin views on every platform use the largest uniform scale that fits both
-parent-supplied dimensions, subject to the 0.5–4 scale limits. A resize notification
+On desktop, window-frame resizing scales the complete logical canvas, including
+text and input hit areas. Standalone and plugin views outside AUv3 use the
+largest uniform scale that fits both parent dimensions within the 0.5–4 scale
+limits. A resize notification
 never requests another parent-window resize. Different parent and canvas aspect
 ratios leave unused space rather than stretching or clipping the canvas. This
 space stays below the top-aligned editor in macOS VST3 and CLAP hosts when the
@@ -102,6 +102,15 @@ software keyboard changes the logical height. Platform pixel scaling is accounte
 for separately. Bounds below the minimum scaled canvas
 size cannot contain the full canvas at the supported minimum scale.
 
+[AUv3](../apple-auv3.md) takes its size from the host, with a minimum scale of
+0.2. On iPhone and iPad the Synth view selects the arrangement that gives the
+controls the largest scale within the available bounds. In portrait the effects
+wrap into two rows. On narrower screens the oscillator, Voice and Unison
+sections span the full width above Filter and the LFOs. The keyboard shares
+the available height. Resizing moves the controls and their touch targets
+together while keeping dials round. MIDI and Library keep their fixed columns
+and fit in the center of the iOS host.
+
 The header groups **Master volume** and **Pan** as matching round knobs, aligned
 at the label, indicator and value bands. Master volume retains the 0–1 gain
 readout with three decimal places. Pan shows C at source value 64 and L/R percentages on either side;
@@ -110,7 +119,7 @@ remain visible on Synth, MIDI and Library. Moving Pan does not change host IDs,
 patch values, A/B ownership or its existing DSP placement. The lower panel is
 labelled EQ and retains its Tone knob.
 
-The persistent header places **Scale** below the logo on the left, so it stays
+The desktop editor outside AUv3 places **Scale** below the logo on the left, so it stays
 accessible when an enlarged view extends beyond the screen. The library sound
 count is below the patch display, aligned with its left edge. The footer groups
 **Oversampling** and **Keyboard** on the right, beside the version label.

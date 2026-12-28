@@ -76,9 +76,11 @@ def check_editor(udid, family, directory):
     for orientation in ("portrait", "landscape"):
         suffix = "" if orientation == "portrait" else "-landscape"
         png = RESULTS / f"{family}{suffix}.png"
-        if orientation == "landscape":
-            (directory / "rotate").touch()
         try:
+            if orientation == "landscape":
+                # Windowed iPadOS rejects rotation requests from the app itself.
+                subprocess.run(["axe", "rotate", "left", "--timeout", "15", "--udid", udid],
+                               check=True, timeout=60)
             size = await_file(directory, f"{orientation}.txt").read_text()
             print(f"{family} {orientation} editor size: {size}", flush=True)
         except Exception:

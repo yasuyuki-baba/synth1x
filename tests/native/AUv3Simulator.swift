@@ -13,11 +13,10 @@ enum AUv3Simulator {
     }
 
     static func checkRotation(_ controller: UIViewController) async throws {
-        // On iPadOS a landscape window can live on a portrait display.
-        // Check the actual hosted AU view in both orientations.
+        // Confirm the hosted view follows the simulator's physical orientation.
         func waitForView(landscape: Bool) async throws {
             let label = landscape ? "landscape" : "portrait"
-            for _ in 0..<100 {
+            for _ in 0..<(landscape ? 720 : 100) {
                 try await Task.sleep(nanoseconds: 250_000_000)
                 let size = controller.view.bounds.size
                 guard let scene = controller.view.window?.windowScene,
@@ -34,17 +33,7 @@ enum AUv3Simulator {
         }
 
         try await waitForView(landscape: false)
-        // Wait for the runner to capture the initial portrait frame.
-        for _ in 0..<720 {
-            if FileManager.default.fileExists(atPath: directory.appendingPathComponent("rotate").path) {
-                controller.view.window?.windowScene?.requestGeometryUpdate(
-                    .iOS(interfaceOrientations: .landscapeRight)) { error in reportFailure(error) }
-                try await waitForView(landscape: true)
-                return
-            }
-            try await Task.sleep(nanoseconds: 250_000_000)
-        }
-        throw CocoaError(.fileReadNoSuchFile)
+        try await waitForView(landscape: true)
     }
 
     static func render(_ node: AVAudioUnit) throws {

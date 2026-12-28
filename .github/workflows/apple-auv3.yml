@@ -29,6 +29,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
+      - name: Install AXe for simulator rotation
+        if: matrix.platform == 'simulator'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o axe.tar.gz https://github.com/cameroncooke/AXe/releases/download/v2.4.1/AXe-macOS-v2.4.1-universal.tar.gz
+          echo "8863d3a5dea5d03347dcea593591556b71dec601b307135e659ac1848eb951bb  axe.tar.gz" | shasum -a 256 -c -
+          mkdir axe-cli
+          tar -xzf axe.tar.gz -C axe-cli
+          echo "$RUNNER_TEMP/axe-cli" >> "$GITHUB_PATH"
       - name: Build and check the app and extension
         id: build
         run: bash tools/build_auv3.sh ${{ matrix.platform }}
