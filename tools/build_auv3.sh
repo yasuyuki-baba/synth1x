@@ -1,22 +1,31 @@
 #!/bin/bash
-# Generate an Xcode project and check unsigned bundles without signing credentials.
+# Generate an Xcode project and check bundles without signing credentials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+build_options=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+ios_platform=OS
 case "${1:-}" in
   macos) platform=; sdk=macosx; minimum=13.0; plugins=Contents/PlugIns; contents=Contents/ ;;
   ios) platform=iOS; sdk=iphoneos; minimum=16.0; plugins=PlugIns; contents= ;;
-  *) echo 'Usage: bash tools/build_auv3.sh macos|ios' >&2; exit 2 ;;
+  simulator)
+    platform=iOS; sdk=iphonesimulator; minimum=16.0; plugins=PlugIns; contents=
+    # Keep all targets on the same architecture, including the archive readers.
+    ios_platform=SIMULATOR
+    build_options=(ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
+    ;;
+  *) echo 'Usage: bash tools/build_auv3.sh macos|ios|simulator' >&2; exit 2 ;;
 esac
 build="build/iplug-auv3-$1"
 cmake -S . -B "$build" -G Xcode -DSYNTH1X_IPLUG2_FORMATS=AUV3 \
   -DSYNTH1X_BUILD_TESTS=OFF -DSYNTH1X_BUILD_TOOLS=OFF -DIGRAPHICS_RENDERER=METAL \
   ${platform:+-DIPLUG2_IOS_DEPLOYMENT_TARGET=$minimum} \
+  ${platform:+-DIPLUG2_IOS_PLATFORM=$ios_platform} \
   ${platform:+-DCMAKE_SYSTEM_NAME=$platform} "-DCMAKE_OSX_SYSROOT=$sdk" \
   "-DCMAKE_OSX_DEPLOYMENT_TARGET=$minimum" -DCMAKE_OSX_ARCHITECTURES=arm64 \
   "-DPython3_EXECUTABLE=$(command -v python3)" \
   "-DSYNTH1X_RELEASE_TAG=${SYNTH1X_RELEASE_TAG:-}" "-DSYNTH1X_APP_BUILD=${SYNTH1X_APP_BUILD:-1}"
 cmake --build "$build" --config Release --target Synth1XApple -- \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet
+  "${build_options[@]}" -quiet
 app=$(find "$build" -name Synth1XApple.app -type d -print | sed -n '1p')
 test -n "$app"
 unit="$app/$plugins/Synth1XUnit.appex"
