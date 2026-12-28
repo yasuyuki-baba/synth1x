@@ -91,12 +91,12 @@ def check_editor(udid, family, directory):
             time.sleep(delay)
             simctl("io", udid, "screenshot", png)
             # simctl can return the framebuffer in native portrait axes.
-            # Only normalize after UIKit has confirmed a landscape view.
+            # Match the rotation from AXe after UIKit confirms landscape.
             if orientation == "landscape":
                 with png.open("rb") as image:
                     width, height = struct.unpack(">II", image.read(24)[16:24])
                 if width < height:
-                    subprocess.run(["sips", "-r", "270", png], check=True, timeout=30)
+                    subprocess.run(["sips", "-r", "90", png], check=True, timeout=30)
             if subprocess.run([BUILD / "check-screen", png], timeout=15).returncode == 0:
                 break
         else:

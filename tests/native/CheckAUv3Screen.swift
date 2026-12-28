@@ -45,7 +45,8 @@ for row in 0..<size {
         if r > 125 && g > 118 && b > 105 { light += 1 }
     }
     if header + panel >= size / 4 { occupiedRows.append(row) }
-    if header >= size / 4 { headerRows += 1 }
+    // A reversed landscape capture puts the header at the bottom.
+    if row < size / 3 && header >= size / 4 { headerRows += 1 }
     if panel >= size / 4 && light >= 4 { controlRows += 1 }
 }
 print("Synth1X screenshot has \(headerRows) header rows and \(controlRows) control rows")
