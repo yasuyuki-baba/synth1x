@@ -26,3 +26,9 @@ for bundle in "$app" "$unit"; do
   executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
   lipo "$bundle/${contents}${contents:+MacOS/}$executable" -verify_arch arm64
 done
+# Confirm the principal class and iPlug2 classes are in the embedded binary.
+principal=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$plist")
+strings -a "$unit/${contents}${contents:+MacOS/}$executable" > "$build/unit-strings.txt"
+for name in "$principal" IPlugAUViewController_vSynth1X IPlugAUAudioUnit_vSynth1X IGraphicsView_vSynth1X_auv3; do
+  grep -Fx "$name" "$build/unit-strings.txt"
+done

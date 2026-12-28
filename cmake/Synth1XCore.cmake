@@ -73,7 +73,11 @@ target_include_directories(Synth1XXml PUBLIC third_party/tinyxml2)
 target_compile_features(Synth1XXml PUBLIC cxx_std_11)
 set_target_properties(Synth1XXml PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 include(cmake/Synth1PatchCore.cmake)
-include(cmake/Synth1XArchives.cmake)
+if(XCODE AND SYNTH1X_BUILD_IPLUG2 AND SYNTH1X_IPLUG2_FORMATS STREQUAL "AUV3")
+    include(cmake/AppleAUv3Archives.cmake)
+else()
+    include(cmake/Synth1XArchives.cmake)
+endif()
 set(synth1x_core_sources
     Synth1X/core/SynthEngine.cpp Synth1X/core/VoiceDispatcher.cpp
     Synth1X/core/SynthVoice.cpp Synth1X/core/SynthVoicePairedFilter.cpp

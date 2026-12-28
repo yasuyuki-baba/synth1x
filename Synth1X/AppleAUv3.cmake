@@ -44,3 +44,23 @@ set_target_properties(Synth1XApple PROPERTIES
     XCODE_EMBED_APP_EXTENSIONS_CODE_SIGN_ON_COPY YES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XApple.plist.in")
 add_dependencies(Synth1XApple Synth1XUnit)
+
+# Only the licenses for code and fonts linked into this build.
+function(apple_notice path name)
+    set(notice "${CMAKE_CURRENT_BINARY_DIR}/notices/${name}")
+    configure_file("${path}" "${notice}" COPYONLY)
+    set_source_files_properties("${notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/notices)
+    target_sources(Synth1XApple PRIVATE "${notice}")
+endfunction()
+apple_notice(../LICENSE LICENSE.txt)
+apple_notice(resources/IPLUG2-LICENSE.txt iPlug2-LICENSE.txt)
+apple_notice(resources/fonts/LICENSE.txt fonts-LICENSE.txt)
+apple_notice(../third_party/miniz/LICENSE miniz-LICENSE.txt)
+apple_notice(../third_party/libarchive/COPYING libarchive-COPYING.txt)
+apple_notice(../third_party/libarchive/NOTICES libarchive-NOTICES.txt)
+apple_notice(../third_party/xz/COPYING xz-COPYING.txt)
+apple_notice(../third_party/xz/COPYING.0BSD xz-COPYING.0BSD.txt)
+apple_notice(../third_party/tinyxml2/LICENSE tinyxml2-LICENSE.txt)
+apple_notice("${IPLUG2_DIR}/Dependencies/IGraphics/NanoVG/LICENSE.txt" NanoVG-LICENSE.txt)
+apple_notice("${IPLUG2_DIR}/Dependencies/IGraphics/NanoSVG/LICENSE.txt" NanoSVG-LICENSE.txt)
+apple_notice("${IPLUG2_DIR}/Dependencies/IGraphics/MetalNanoVG/LICENSE" MetalNanoVG-LICENSE.txt)
