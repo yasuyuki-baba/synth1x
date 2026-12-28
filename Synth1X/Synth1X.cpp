@@ -3,7 +3,9 @@
 #include "host/PresetFiles.h"
 #include "IPlug_include_in_plug_src.h"
 #include "ParameterSetup.h"
-#if IPLUG_EDITOR
+#if defined(SYNTH1X_AUV3_BUILD)
+#include "editor/EditorResize.h"
+#elif IPLUG_EDITOR
 #include "editor/EditorPaletteWindow.h"
 #endif
 #include <cstdint>
@@ -22,8 +24,8 @@ Synth1X::Synth1X(const InstanceInfo& info)
     }
     GetParam(qualityParameter)->InitEnum("Oversampling",0,{"1x","2x","4x","8x","16x"},IParam::kFlagCannotAutomate,"Quality");
     syncParametersFromProcessor();
-#if defined(CLAP_API)
-    // Publish the host-visible values of the bundled Init patch as CLAP defaults.
+#if defined(CLAP_API) || defined(SYNTH1X_AUV3_BUILD)
+    // Both APIs read GetDefault() when publishing the initial parameter values.
     for (int index = 0; index < synth1x::host::ProcessorBridge::parameterCount; ++index)
     {
         auto* parameter = GetParam(index);
@@ -38,6 +40,7 @@ Synth1X::Synth1X(const InstanceInfo& info)
 #endif
 #if IPLUG_EDITOR
     mMakeGraphicsFunc = [this]() {
+#if !defined(SYNTH1X_AUV3_BUILD)
         if (!editorScaleInitialized)
         {
             editorScaleInitialized = true;
@@ -58,12 +61,23 @@ Synth1X::Synth1X(const InstanceInfo& info)
                 // A host can run without access to a user settings directory.
             }
         }
+#endif
         return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
                             editorScale);
     };
     mLayoutFunc = [this](igraphics::IGraphics* graphics) { layoutEditor(graphics); };
 #endif
 }
+
+#if defined(SYNTH1X_AUV3_BUILD)
+bool Synth1X::OnHostRequestingSupportedViewConfiguration(int width, int height)
+{
+    // Logic and GarageBand offer 0 x 0 for the plug-in's preferred size.
+    // Fixed-size views should still fit the panel when the keyboard opens.
+    constexpr float minimum = synth1x::editor::editorHostMinimumScale;
+    return (width == 0 && height == 0) || (width >= PLUG_WIDTH * minimum && height >= 936 * minimum);
+}
+#endif
 
 void Synth1X::syncParametersFromProcessor()
 {
@@ -228,7 +242,7 @@ bool Synth1X::consumeRestoredBrowser()
 }
 Synth1X::~Synth1X()
 {
-#if IPLUG_EDITOR
+#if IPLUG_EDITOR && !defined(SYNTH1X_AUV3_BUILD)
     closePaletteEditor();
 #endif
     if(importPrompt){{std::lock_guard lock(importPrompt->mutex);importPrompt->alive=false;}importPrompt->changed.notify_all();}
@@ -303,7 +317,7 @@ bool Synth1X::changeComparison(int slot, ComparisonAction action)
     return true;
 }
 
-#if IPLUG_EDITOR
+#if IPLUG_EDITOR && !defined(SYNTH1X_AUV3_BUILD)
 namespace synth1x::editor::native
 {
 iplug::igraphics::IGraphics* makePaletteGraphics(iplug::igraphics::IGEditorDelegate& delegate)

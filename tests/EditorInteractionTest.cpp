@@ -265,6 +265,9 @@ TEST(EditorResize, ParentDimensionsScaleTheWholeCanvasForDpiAndKeyboard)
     EXPECT_FLOAT_EQ(*editorResizeScale(1600,1049,1,false),1049.f/840.f);
     EXPECT_FLOAT_EQ(*editorResizeScale(1500,984,1,false),984.f/840.f);
     EXPECT_FLOAT_EQ(*editorResizeScale(100,100,1,false),.5f);
+    EXPECT_FLOAT_EQ(*editorResizeScale(320,240,1,false),.5f);
+    EXPECT_FLOAT_EQ(*editorResizeScale(320,240,1,false,0.f,editorHostMinimumScale),.25f);
+    EXPECT_FLOAT_EQ(*editorResizeScale(568,320,1,true,0.f,editorHostMinimumScale),320.f/936.f);
     EXPECT_FLOAT_EQ(*editorResizeScale(9000,9000,1,false),4.f);
     EXPECT_FALSE(editorResizeScale(0,840,1,false));
     EXPECT_FALSE(editorResizeScale(1280,0,1,false));

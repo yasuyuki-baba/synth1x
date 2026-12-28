@@ -17,6 +17,7 @@ void Synth1X::loadPalettePreferences()
         else browserStatus=palettePreferenceError;
     } catch(const std::exception& exception){palettePreferenceError=exception.what();browserStatus=palettePreferenceError;}
 }
+#ifndef SYNTH1X_AUV3_BUILD
 void Synth1X::showPaletteEditor()
 {
     if(paletteWindow){paletteWindow->raise();return;}
@@ -54,3 +55,4 @@ void Synth1X::closePaletteEditor()
     paletteEdit.cancel(editorPalette);paletteWindow.reset();
     if(auto* graphics=GetUI())refreshPalette(*graphics,editorPalette);
 }
+#endif

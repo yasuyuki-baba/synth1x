@@ -1,0 +1,46 @@
+# Use the SDK's standard AU and IGraphics sources. Link them directly into
+# the extension so Xcode can embed it without a separate shared framework.
+enable_language(OBJC Swift)
+set(SYNTH1X_APP_ID "io.github.yasuyuki-baba.Synth1XApple" CACHE STRING "Apple app bundle identifier")
+set(SYNTH1X_APP_BUILD "1" CACHE STRING "App Store build number")
+if(IOS)
+    set(au_sdk iPlug2::AUv3iOS)
+    set_source_files_properties("${IPLUG2_DIR}/IGraphics/Platforms/IGraphicsIOS_view.mm"
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+else()
+    set(au_sdk iPlug2::AUv3)
+    set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/apple/Sandbox.entitlements")
+endif()
+get_target_property(au_sources ${au_sdk} INTERFACE_SOURCES)
+set_source_files_properties(${au_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+list(REMOVE_ITEM synth1x_editor_sources editor/EditorPaletteShell.cpp editor/EditorPaletteWindow.cpp)
+add_executable(Synth1XUnit MACOSX_BUNDLE apple/ViewController.mm Synth1X.cpp ${synth1x_editor_sources})
+iplug_add_target(Synth1XUnit PRIVATE
+    INCLUDE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/resources
+    DEFINE _USE_MATH_DEFINES SYNTH1X_AUV3_BUILD=1 OBJC_PREFIX=vSynth1X
+    LINK ${au_sdk} ${IGRAPHICS_LIB} Synth1XCore Synth1XEditorFonts)
+iplug_apply_objc_prefix_header(Synth1XUnit)
+target_link_options(Synth1XUnit PRIVATE "-Wl,-e,_NSExtensionMain")
+set_target_properties(Synth1XUnit PROPERTIES
+    CXX_STANDARD 20
+    XCODE_PRODUCT_TYPE com.apple.product-type.app-extension
+    XCODE_EXPLICIT_FILE_TYPE wrapper.app-extension
+    XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${SYNTH1X_APP_ID}.AUv3"
+    XCODE_ATTRIBUTE_WRAPPER_EXTENSION appex
+    XCODE_ATTRIBUTE_SKIP_INSTALL YES
+    XCODE_ATTRIBUTE_APPLICATION_EXTENSION_API_ONLY YES
+    BUNDLE_EXTENSION appex
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.plist.in")
+
+add_executable(Synth1XApple MACOSX_BUNDLE apple/App.swift)
+target_compile_options(Synth1XApple PRIVATE -parse-as-library)
+target_link_libraries(Synth1XApple PRIVATE "-framework AVFoundation" "-framework CoreAudioKit")
+set_target_properties(Synth1XApple PROPERTIES
+    XCODE_GENERATE_SCHEME TRUE
+    XCODE_ATTRIBUTE_SWIFT_VERSION 5.0
+    XCODE_ATTRIBUTE_SKIP_INSTALL NO
+    XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${SYNTH1X_APP_ID}"
+    XCODE_EMBED_APP_EXTENSIONS Synth1XUnit
+    XCODE_EMBED_APP_EXTENSIONS_CODE_SIGN_ON_COPY YES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XApple.plist.in")
+add_dependencies(Synth1XApple Synth1XUnit)

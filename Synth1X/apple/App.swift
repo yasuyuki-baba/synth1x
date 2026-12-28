@@ -1,0 +1,75 @@
+import AVFoundation
+import CoreAudioKit
+import SwiftUI
+
+// Host the installed extension, including its IGraphics view. The container
+// has no additional copy of the instrument or its controls.
+#if os(macOS)
+struct Editor: NSViewControllerRepresentable {
+    let controller: NSViewController
+    func makeNSViewController(context: Context) -> NSViewController { controller }
+    func updateNSViewController(_ controller: NSViewController, context: Context) {}
+}
+#else
+struct Editor: UIViewControllerRepresentable {
+    let controller: UIViewController
+    func makeUIViewController(context: Context) -> UIViewController { controller }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+#endif
+
+@MainActor
+final class Player: ObservableObject {
+    private let engine = AVAudioEngine()
+    @Published private(set) var editor: Editor?
+    @Published private(set) var failure: String?
+
+    func start() async {
+        guard editor == nil else { return }
+        do {
+            #if os(iOS)
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback)
+            try session.setActive(true)
+            #endif
+            let description = AudioComponentDescription(
+                componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53793358, // Sy3X
+                componentManufacturer: 0x42414241, componentFlags: 0, componentFlagsMask: 0)
+            let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
+            guard let controller = await node.auAudioUnit.requestViewController() else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: nil)
+            try engine.start()
+            editor = Editor(controller: controller)
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+@main
+struct Synth1XApp: App {
+    @StateObject private var player = Player()
+
+    @ViewBuilder private var content: some View {
+        if let editor = player.editor {
+            editor
+        } else if let message = player.failure {
+            Text("Could not open Synth1X AUv3. \(message)").padding()
+        } else {
+            ProgressView("Starting Synth1X").task { await player.start() }
+        }
+    }
+
+    var body: some Scene {
+        #if os(macOS)
+        Window("Synth1X", id: "instrument") {
+            content.frame(minWidth: 640, idealWidth: 960, minHeight: 420, idealHeight: 630)
+        }
+        #else
+        WindowGroup { content }
+        #endif
+    }
+}

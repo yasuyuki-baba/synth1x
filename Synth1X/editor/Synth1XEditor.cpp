@@ -20,6 +20,12 @@ using namespace iplug;
 using namespace iplug::igraphics;
 using namespace synth1x::editor::native;
 
+#ifdef SYNTH1X_AUV3_BUILD
+static constexpr float minimumScale=synth1x::editor::editorHostMinimumScale;
+#else
+static constexpr float minimumScale=synth1x::editor::editorMinimumScale;
+#endif
+
 #if defined(CLAP_API) && defined(__linux__)
 bool Synth1X::guiGetResizeHints(clap_gui_resize_hints_t* hints) noexcept
 {
@@ -38,7 +44,7 @@ void Synth1X::OnParentWindowResize(int width,int height)
     if(!graphics || resizingParentWindow)return;
     reconcileEditorScale=false;
     const auto scale=synth1x::editor::editorResizeScale(width,height,
-        graphics->GetPlatformWindowScale(),keyboardVisible,graphics->GetDrawScale());
+        graphics->GetPlatformWindowScale(),keyboardVisible,graphics->GetDrawScale(),minimumScale);
     if(!scale)return;
     resizingParentWindow=true;
     // The parent already changed size. Suppress the SDK's relative parent
@@ -58,7 +64,7 @@ void Synth1X::requestEditorScale(float scale)
 {
     auto* graphics=GetUI();
     if(!graphics || !std::isfinite(scale))return;
-    scale=std::clamp(scale,synth1x::editor::editorMinimumScale,synth1x::editor::editorMaximumScale);
+    scale=std::clamp(scale,minimumScale,synth1x::editor::editorMaximumScale);
 #if defined(APP_API)
     if(const auto bounds=editorWindowBounds(graphics->GetWindow(),true))
         if(const auto fit=synth1x::editor::editorResizeScale(bounds->maximumWidth,bounds->maximumHeight,
@@ -124,8 +130,10 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->EnableTooltips(true);
     graphics->AttachControl(new BackgroundControl(graphics->GetBounds()));
     graphics->AttachControl(new HeaderControl());
-    graphics->SetScaleConstraints(synth1x::editor::editorMinimumScale,synth1x::editor::editorMaximumScale);
+    graphics->SetScaleConstraints(minimumScale,synth1x::editor::editorMaximumScale);
+#ifndef SYNTH1X_AUV3_BUILD
     graphics->AttachCornerResizer(EUIResizerMode::Scale, false);
+#endif
     graphics->AttachTextEntryControl();
     const IText text {Typography::input,appearance.text,"Synth1XUI"};
     graphics->AttachPopupMenuControl(text);
@@ -143,6 +151,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     auto* panControl=new PanelKnobControl(rect(synth1x::editor::editorPanBounds),pan.parameter,pan.label,style);
     panControl->SetTooltip("Stereo balance. C is center. Click the value to edit the original 0-127 source value (64 is center).");
     graphics->AttachControl(panControl,parameterTag+pan.parameter);
+#ifndef SYNTH1X_AUV3_BUILD
     graphics->AttachControl(new DisplayScaleControl(rect(synth1x::editor::editorDisplayScaleBounds),
         [this](float scale){requestEditorScale(scale);},
         [this](float scale) {
@@ -160,10 +169,17 @@ void Synth1X::layoutEditor(IGraphics* graphics)
             if (auto* ui = GetUI())
                 ui->ShowMessageBox(error.c_str(),"Could not save default zoom",kMB_OK);
         }),displayScaleTag);
+#endif
     refreshEditorScale();
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
+#ifdef OS_IOS
+    // The iPlug2 iOS picker copies individual files. Its export API expects
+    // a file that already exists, not a destination directory for Save As.
+    graphics->AttachControl(new ActionButtonControl(IRECT(756,82,878,112),[this](IControl*) { promptForBank(); },"Add...",style));
+#else
     graphics->AttachControl(new ActionButtonControl(IRECT(756,82,820,112),[this](IControl* caller) { showImportMenu(caller); },"Add...",style));
     graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style));
+#endif
     graphics->AttachControl(new PresetDisplayControl(rect(synth1x::editor::editorPresetDisplayBounds),[this](IControl* caller) {
         showPresetMenu(caller);
     },"",style.WithColor(kBG,appearance.display).WithColor(kFG,appearance.display)
@@ -257,12 +273,14 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new PaletteTextControl(IRECT(20,802,530,826),"",text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),statusTag);
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorVersionBounds),"v" PLUG_VERSION_STR,
         text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted));
+#ifndef SYNTH1X_AUV3_BUILD
     const auto paletteStyle=DEFAULT_STYLE.WithColor(kBG,IColor(255,35,34,38)).WithColor(kFG,IColor(255,24,25,28))
         .WithColor(kFR,IColor(255,82,73,74)).WithColor(kPR,IColor(255,237,139,136))
         .WithDrawShadows(false).WithLabelText(IText(12,IColor(255,240,235,226),"Synth1XUI"));
     graphics->AttachControl(new ActionButtonControl(IRECT(548,802,676,830),[this](IControl*) {
         showPaletteEditor();
     },"Palette...",paletteStyle),paletteTag);
+#endif
     auto* quality=new FooterChoiceControl(rect(synth1x::editor::editorOversamplingBounds),"Oversampling",90,
         (std::to_string(processor.oversamplingFactor())+"x").c_str(),
         [this](IControl* caller){showOversamplingMenu(caller);});
@@ -465,6 +483,7 @@ void Synth1X::OnIdle()
         showPage(page);
         refreshBrowser();
     }
+#ifndef SYNTH1X_AUV3_BUILD
     updatePaletteEditor();
     if (pendingInitialEditorScale > 0.f && GetUI())
     {
@@ -473,6 +492,7 @@ void Synth1X::OnIdle()
         requestEditorScale(scale);
     }
     else
+#endif
     {
         reconcileEditorWindowSize();
     }
@@ -513,7 +533,9 @@ void Synth1X::OnUIOpen()
 }
 void Synth1X::OnUIClose()
 {
+#ifndef SYNTH1X_AUV3_BUILD
     closePaletteEditor();
+#endif
     refreshEditorScale();
     reconcileEditorScale=false;
     releaseKeyboardNotes();
@@ -534,7 +556,13 @@ void Synth1X::setKeyboardVisible(bool visible)
         if(auto* toggle=graphics->GetControlWithTag(keyboardToggleTag)) {
             toggle->SetValue(visible ? 1. : 0.);toggle->SetDirty(false);
         }
+#ifdef SYNTH1X_AUV3_BUILD
+        // The host keeps its bounds when the on-screen keyboard changes height.
+        reconcileEditorScale=true;
+        reconcileEditorWindowSize();
+#else
         requestEditorScale(graphics->GetDrawScale());
+#endif
         graphics->SetAllControlsDirty();
     }
 }

@@ -2,7 +2,12 @@
 #ifdef _WIN32
 #include <windows.h>
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #elif defined(__linux__)
 #include <X11/Xlib.h>
 #include <cstdint>
@@ -25,12 +30,20 @@ bool editorKeyboardHasFocus(void* view) {
     const auto focused=GetFocus();
     return focused==window || (focused && IsChild(window,focused));
 #elif defined(__APPLE__)
-    NSView* editor=static_cast<NSView*>(view);
+#if TARGET_OS_IOS
+    // A keyboard touch does not make the view a first responder.
+    return [(__bridge UIView*)view window]!=nil;
+#else
+    NSView* editor=(__bridge NSView*)view;
     NSWindow* window=[editor window];
     NSResponder* responder=[window firstResponder];
-    return [NSApp isActive] && [window isKeyWindow] &&
+#ifndef SYNTH1X_AUV3_BUILD
+    if(![NSApp isActive])return false;
+#endif
+    return [window isKeyWindow] &&
         [responder isKindOfClass:[NSView class]] &&
         (responder==editor || [(NSView*)responder isDescendantOf:editor]);
+#endif
 #elif defined(__linux__)
     thread_local FocusDisplay connection;
     auto* display=connection.display;

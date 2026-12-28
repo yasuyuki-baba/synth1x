@@ -35,6 +35,9 @@ public:
     void OnUIOpen() override;
     void OnParentWindowResize(int width,int height) override;
     void OnUIClose() override;
+#if defined(SYNTH1X_AUV3_BUILD)
+    bool OnHostRequestingSupportedViewConfiguration(int width, int height) override;
+#endif
 #if defined(CLAP_API) && defined(__linux__)
     bool guiGetResizeHints(clap_gui_resize_hints_t* hints) noexcept override;
 #endif

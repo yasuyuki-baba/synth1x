@@ -23,7 +23,18 @@ add_custom_command(OUTPUT ${core_generated_dir}/CoreResources.cpp ${core_generat
     VERBATIM)
 # The table generator runs on the build host, including during cross builds.
 set(stack_generator_dir ${CMAKE_CURRENT_SOURCE_DIR}/tools/stack_tables)
-if(CMAKE_CROSSCOMPILING OR (APPLE AND CMAKE_OSX_ARCHITECTURES AND
+if(IOS)
+    # Xcode exports the iOS SDK even for build-time tools. Compile the table
+    # generator for the Mac performing the build, never for the device.
+    set(stack_generator ${CMAKE_CURRENT_BINARY_DIR}/StackTableGeneratorHost)
+    add_custom_command(OUTPUT ${stack_generator}
+        COMMAND /usr/bin/xcrun --sdk macosx clang++ -target ${CMAKE_HOST_SYSTEM_PROCESSOR}-apple-macos13.0 -std=c++20 -O2
+            -I${CMAKE_CURRENT_SOURCE_DIR}/Synth1X/core/dsp
+            ${stack_generator_dir}/generate.cpp -o ${stack_generator}
+        DEPENDS tools/stack_tables/generate.cpp Synth1X/core/dsp/OscillatorTables.h
+            Synth1X/core/dsp/StackTableData.h VERBATIM)
+    set(stack_generator_dep ${stack_generator})
+elseif(CMAKE_CROSSCOMPILING OR (APPLE AND CMAKE_OSX_ARCHITECTURES AND
         NOT CMAKE_OSX_ARCHITECTURES STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR))
     include(ExternalProject)
     set(host_dir ${CMAKE_CURRENT_BINARY_DIR}/host-tools)

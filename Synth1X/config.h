@@ -4,8 +4,12 @@
 #include "BuildVersion.h"
 #define PLUG_VERSION_HEX SYNTH1X_VERSION_HEX
 #define PLUG_VERSION_STR SYNTH1X_VERSION_STR
+#ifdef AUv3_API
+#define PLUG_UNIQUE_ID 'Sy3X'
+#else
 // Used by the AUv2 subtype and by iPlug2 to derive the VST3 class ID.
 #define PLUG_UNIQUE_ID 'Sy1X'
+#endif
 #define PLUG_MFR_ID 'BABA'
 #define PLUG_URL_STR ""
 #define PLUG_EMAIL_STR ""

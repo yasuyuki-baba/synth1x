@@ -82,6 +82,14 @@ if(APPLE AND "AU" IN_LIST synth1x_iplug_formats)
     set_property(TARGET iPlug2::AUv2 PROPERTY INTERFACE_SOURCES "${synth1x_au_sources}")
 endif()
 
+if("AUV3" IN_LIST synth1x_iplug_formats OR IOS)
+    if(NOT XCODE OR NOT synth1x_iplug_formats STREQUAL "AUV3")
+        message(FATAL_ERROR "Use a dedicated Xcode tree with SYNTH1X_IPLUG2_FORMATS=AUV3")
+    endif()
+    include(AppleAUv3.cmake)
+    return()
+endif()
+
 iplug_add_plugin(Synth1X
     SOURCES Synth1X.cpp ${synth1x_editor_sources} Synth1X.h config.h
     FORMATS ${synth1x_iplug_formats}
