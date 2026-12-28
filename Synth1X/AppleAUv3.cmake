@@ -33,6 +33,9 @@ set_target_properties(Synth1XUnit PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.plist.in")
 
 add_executable(Synth1XApple MACOSX_BUNDLE apple/App.swift)
+if(IOS AND IPLUG2_IOS_PLATFORM STREQUAL "SIMULATOR")
+    target_sources(Synth1XApple PRIVATE ../tests/native/AUv3Simulator.swift)
+endif()
 target_compile_options(Synth1XApple PRIVATE -parse-as-library)
 target_link_libraries(Synth1XApple PRIVATE "-framework AVFoundation" "-framework CoreAudioKit")
 set_target_properties(Synth1XApple PROPERTIES

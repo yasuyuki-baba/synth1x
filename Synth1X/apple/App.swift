@@ -36,6 +36,12 @@ final class Player: ObservableObject {
                 componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53793358, // Sy3X
                 componentManufacturer: 0x42414241, componentFlags: 0, componentFlagsMask: 0)
             let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
+            #if targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--check-midi") {
+                try AUv3Simulator.render(node)
+                return
+            }
+            #endif
             guard let controller = await node.auAudioUnit.requestViewController() else {
                 throw CocoaError(.coderInvalidValue)
             }
@@ -43,8 +49,16 @@ final class Player: ObservableObject {
             engine.connect(node, to: engine.mainMixerNode, format: nil)
             try engine.start()
             editor = Editor(controller: controller)
+            #if targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--check-rotation") {
+                try await AUv3Simulator.checkRotation(controller)
+            }
+            #endif
         } catch {
             failure = error.localizedDescription
+            #if targetEnvironment(simulator)
+            AUv3Simulator.reportFailure(error)
+            #endif
         }
     }
 }

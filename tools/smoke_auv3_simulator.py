@@ -1,6 +1,9 @@
 """Launch the installed AUv3 host on a disposable iOS simulator and check its panel."""
 
+from array import array
 import json
+import math
+import wave
 from pathlib import Path
 import plistlib
 import subprocess
@@ -29,27 +32,91 @@ def device(family):
     raise RuntimeError(f"Install an iOS Simulator runtime with an available {family} model")
 
 
+def await_file(directory, name):
+    for _ in range(80):
+        error = directory / "failure.txt"
+        if error.is_file():
+            raise RuntimeError(error.read_text())
+        if (directory / name).is_file():
+            return directory / name
+        time.sleep(0.5)
+    raise RuntimeError(f"Timed out waiting for {name}")
+
+
+def check_audio(family, raw):
+    # The simulator writes 320 planar stereo blocks, 256 frames per channel.
+    samples = array("f", raw)
+    if len(samples) != 320 * 512 or not all(map(math.isfinite, samples)):
+        raise RuntimeError("Incomplete or non-finite AUv3 render")
+    stereo = [array("f"), array("f")]
+    for offset in range(0, len(samples), 512):
+        for i, channel in enumerate(stereo):
+            channel.extend(samples[offset + i * 256:offset + (i + 1) * 256])
+
+    with wave.open(str(RESULTS / f"{family}-midi.wav"), "wb") as wav:
+        wav.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
+        pcm = array("h", (round(32767 * min(1, max(-1, v))) for pair in zip(*stereo) for v in pair))
+        wav.writeframes(pcm.tobytes())
+
+    def rms(values):
+        return math.sqrt(sum(v * v for v in values) / len(values))
+
+    for side, channel in zip(("left", "right"), stereo):
+        # Note On at block 32, Off at 128. Leave room for the Init delay tail.
+        quiet = rms(channel[:32 * 256])
+        held = rms(channel[48 * 256:128 * 256])
+        tail = rms(channel[240 * 256:])
+        print(f"{family} {side} RMS before={quiet:.7f} held={held:.7f} released={tail:.7f}", flush=True)
+        if quiet > 1e-5 or held < 1e-3 or tail > held * 0.1:
+            raise RuntimeError(f"Unexpected MIDI response on {side} channel")
+
+
+def check_editor(udid, family, directory):
+    for orientation in ("portrait", "landscape"):
+        suffix = "" if orientation == "portrait" else "-landscape"
+        png = RESULTS / f"{family}{suffix}.png"
+        if orientation == "landscape":
+            (directory / "rotate").touch()
+            try:
+                size = await_file(directory, "landscape.txt").read_text()
+                print(f"{family} landscape editor size: {size}", flush=True)
+            except Exception:
+                simctl("io", udid, "screenshot", png)
+                raise
+        # Remote AU discovery, audio initialization and rendering are asynchronous.
+        for delay in (8, 10, 15):
+            time.sleep(delay)
+            simctl("io", udid, "screenshot", png)
+            if subprocess.run([BUILD / "check-screen", png, orientation], timeout=15).returncode == 0:
+                break
+        else:
+            raise RuntimeError(f"No {orientation} Synth1X panel detected on {family}")
+
+
 def capture(family):
     app = BUILD / "Synth1X/Release-iphonesimulator/Synth1XApple.app"
     with (app / "Info.plist").open("rb") as info:
         bundle = plistlib.load(info)["CFBundleIdentifier"]
     RESULTS.mkdir(parents=True, exist_ok=True)
-    png = RESULTS / f"{family}.png"
-    png.unlink(missing_ok=True)
+    for path in RESULTS.glob(f"{family}*"):
+        path.unlink()
     udid = simctl("create", f"Synth1X-{family}", *device(family),
                   capture_output=True, text=True).stdout.strip()
     try:
         simctl("bootstatus", udid, "-b", timeout=240)
         simctl("install", udid, app)
         time.sleep(3)  # Allow registration of the embedded AUv3 before discovery.
-        simctl("launch", udid, bundle)
-        # Remote AU discovery, audio initialization and rendering are asynchronous.
-        for delay in (8, 10, 15):
-            time.sleep(delay)
-            simctl("io", udid, "screenshot", png)
-            if subprocess.run([BUILD / "check-screen", png], timeout=15).returncode == 0:
-                return
-        raise RuntimeError(f"No Synth1X panel detected on {family}")
+        directory = Path(simctl("get_app_container", udid, bundle, "data",
+                                capture_output=True, text=True).stdout.strip()) / "Documents"
+        simctl("launch", udid, bundle, "--check-rotation")
+        try:
+            check_editor(udid, family, directory)
+        finally:
+            # Render in a fresh host with the same installed AU, independent of UI success.
+            simctl("terminate", udid, bundle, timeout=30)
+            (directory / "failure.txt").unlink(missing_ok=True)
+            simctl("launch", udid, bundle, "--check-midi")
+            check_audio(family, await_file(directory, "midi.f32").read_bytes())
     except Exception:
         with (RESULTS / f"{family}.log").open("w") as log:
             subprocess.run(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "2m",

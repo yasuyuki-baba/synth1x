@@ -11,6 +11,7 @@ on:
       - 'tools/build_auv3.sh'
       - 'tools/smoke_auv3_simulator.py'
       - 'tests/native/CheckAUv3Screen.swift'
+      - 'tests/native/AUv3Simulator.swift'
       - '.github/workflows/apple-auv3.yml'
 permissions:
   contents: read
@@ -31,13 +32,13 @@ jobs:
       - name: Build and check the app and extension
         id: build
         run: bash tools/build_auv3.sh ${{ matrix.platform }}
-      - name: Launch and check the AUv3 editor on iPad
+      - name: Check AUv3 portrait, landscape and MIDI on iPad
         if: matrix.platform == 'simulator'
         run: python3 tools/smoke_auv3_simulator.py iPad
-      - name: Launch and check the AUv3 editor on iPhone
+      - name: Check AUv3 portrait, landscape and MIDI on iPhone
         if: "!cancelled() && matrix.platform == 'simulator' && steps.build.outcome == 'success'"
         run: python3 tools/smoke_auv3_simulator.py iPhone
-      - name: Save screenshots and failure diagnostics
+      - name: Save screenshots, MIDI renders and failure diagnostics
         if: "!cancelled() && matrix.platform == 'simulator' && steps.build.outcome == 'success'"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

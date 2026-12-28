@@ -8,10 +8,15 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-guard CommandLine.arguments.count == 2,
+guard CommandLine.arguments.count == 3,
       let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
     fail("Expected a readable simulator screenshot")
+}
+
+let landscape = CommandLine.arguments[2] == "landscape"
+guard (image.width > image.height) == landscape else {
+    fail("Unexpected screenshot orientation (\(image.width) x \(image.height))")
 }
 
 // Sample at fixed cost across device sizes. Use sRGB to match EditorAppearance.h.
