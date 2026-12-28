@@ -3,19 +3,20 @@
 from array import array
 import json
 import math
-import wave
 from pathlib import Path
 import plistlib
+import struct
 import subprocess
 import sys
 import time
+import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build/iplug-auv3-simulator"
 RESULTS = BUILD / "screenshots"
 
 
-def simctl(*args, timeout=90, **kwargs):
+def simctl(*args, timeout=180, **kwargs):
     return subprocess.run(["xcrun", "simctl", *args], timeout=timeout, check=True, **kwargs)
 
 
@@ -77,17 +78,24 @@ def check_editor(udid, family, directory):
         png = RESULTS / f"{family}{suffix}.png"
         if orientation == "landscape":
             (directory / "rotate").touch()
-            try:
-                size = await_file(directory, "landscape.txt").read_text()
-                print(f"{family} landscape editor size: {size}", flush=True)
-            except Exception:
-                simctl("io", udid, "screenshot", png)
-                raise
+        try:
+            size = await_file(directory, f"{orientation}.txt").read_text()
+            print(f"{family} {orientation} editor size: {size}", flush=True)
+        except Exception:
+            simctl("io", udid, "screenshot", png)
+            raise
         # Remote AU discovery, audio initialization and rendering are asynchronous.
         for delay in (8, 10, 15):
             time.sleep(delay)
             simctl("io", udid, "screenshot", png)
-            if subprocess.run([BUILD / "check-screen", png, orientation], timeout=15).returncode == 0:
+            # simctl can return the phone framebuffer in native portrait axes.
+            # Only normalize after UIKit has confirmed a landscape view.
+            if family == "iPhone" and orientation == "landscape":
+                with png.open("rb") as image:
+                    width, height = struct.unpack(">II", image.read(24)[16:24])
+                if width < height:
+                    subprocess.run(["sips", "-r", "270", png], check=True, timeout=30)
+            if subprocess.run([BUILD / "check-screen", png], timeout=15).returncode == 0:
                 break
         else:
             raise RuntimeError(f"No {orientation} Synth1X panel detected on {family}")
@@ -104,7 +112,7 @@ def capture(family):
                   capture_output=True, text=True).stdout.strip()
     try:
         simctl("bootstatus", udid, "-b", timeout=420)
-        simctl("install", udid, app)
+        simctl("install", udid, app, timeout=300)
         time.sleep(3)  # Allow registration of the embedded AUv3 before discovery.
         directory = Path(simctl("get_app_container", udid, bundle, "data",
                                 capture_output=True, text=True).stdout.strip()) / "Documents"

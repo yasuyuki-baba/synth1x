@@ -21,12 +21,26 @@ and choose a branch. No Apple credentials or local Mac are required.
 
 The simulator job installs the app into fresh iPad and iPhone simulators and
 launches its AUv3 host. Open the run summary and download
-**AUv3-simulator-screenshots** under Artifacts within 14 days. Compare
-`iPad.png` and `iPhone.png` for clipping and legibility. If the editor fails
-to open, check the last screenshot and the device log when available.
-The [image check](../tests/native/CheckAUv3Screen.swift) looks for the
-default header, dark controls and light labels. It catches blank or error
-screens but does not test touch interaction, sound or DAW compatibility.
+**AUv3-simulator-screenshots** under Artifacts within 14 days.
+
+- Compare `iPad.png` and `iPhone.png` with `iPad-landscape.png` and
+  `iPhone-landscape.png` for clipping and legibility. The host requests a
+  rotation after the portrait capture. The [simulator check](../tests/native/AUv3Simulator.swift)
+  checks the AU view and scene orientation together. On iPadOS a landscape
+  window may appear on a portrait screen. The [image check](../tests/native/CheckAUv3Screen.swift)
+  also looks for the default header, dark controls and light labels.
+- Listen to `iPad-midi.wav` and `iPhone-midi.wav` for a single Init note.
+  A fresh launch of the host renders the installed AUv3 offline at 48 kHz
+  with 256-frame blocks. The test sends MIDI note 60 at velocity 100,
+  holds it for 512 ms and sends Note Off. The [runner](../tools/smoke_auv3_simulator.py)
+  measures the original Float32 audio before saving 16-bit stereo WAVs.
+  Each channel must be finite, initially quiet (RMS at most 0.00001),
+  audible while held (RMS at least 0.001) and below or equal to 10% of
+  the held RMS in the last 80 blocks. The relative threshold allows for
+  the Init delay tail.
+- On failure, inspect the job log, last screenshot and simulator log when
+  available. These checks do not cover touch interaction, physical audio
+  output or a DAW's handling of the extension.
 
 To repeat the simulator job locally, install an iOS Simulator runtime in Xcode
 and make sure iPhone and iPad models are available. The script creates and

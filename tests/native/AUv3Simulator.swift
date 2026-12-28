@@ -13,25 +13,34 @@ enum AUv3Simulator {
     }
 
     static func checkRotation(_ controller: UIViewController) async throws {
-        // The runner signals after capturing the portrait view.
+        // On iPadOS a landscape window can live on a portrait display.
+        // Check the actual hosted AU view in both orientations.
+        func waitForView(landscape: Bool) async throws {
+            let label = landscape ? "landscape" : "portrait"
+            for _ in 0..<100 {
+                try await Task.sleep(nanoseconds: 250_000_000)
+                let size = controller.view.bounds.size
+                guard let scene = controller.view.window?.windowScene,
+                      min(size.width, size.height) > 0,
+                      landscape ? scene.interfaceOrientation.isLandscape : scene.interfaceOrientation.isPortrait,
+                      landscape ? size.width > size.height : size.height > size.width else { continue }
+                try "\(size.width) x \(size.height)".write(
+                    to: directory.appendingPathComponent("\(label).txt"), atomically: true, encoding: .utf8)
+                return
+            }
+            throw NSError(domain: "Simulator", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Expected \(label) view, got \(controller.view.bounds)"
+            ])
+        }
+
+        try await waitForView(landscape: false)
+        // Wait for the runner to capture the initial portrait frame.
         for _ in 0..<720 {
-            if FileManager.default.fileExists(atPath: directory.appendingPathComponent("rotate").path),
-               let scene = controller.view.window?.windowScene {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { error in
-                    reportFailure(error)
-                }
-                for _ in 0..<80 {
-                    try await Task.sleep(nanoseconds: 250_000_000)
-                    let size = controller.view.bounds.size
-                    if scene.interfaceOrientation.isLandscape && size.width > size.height {
-                        try "\(size.width) x \(size.height)".write(
-                            to: directory.appendingPathComponent("landscape.txt"), atomically: true, encoding: .utf8)
-                        return
-                    }
-                }
-                throw NSError(domain: "Simulator", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: "Rotation timed out with view bounds \(controller.view.bounds)"
-                ])
+            if FileManager.default.fileExists(atPath: directory.appendingPathComponent("rotate").path) {
+                controller.view.window?.windowScene?.requestGeometryUpdate(
+                    .iOS(interfaceOrientations: .landscapeRight)) { error in reportFailure(error) }
+                try await waitForView(landscape: true)
+                return
             }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
