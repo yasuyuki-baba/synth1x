@@ -23,14 +23,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos, ios, simulator]
+        platform: [macos, ios]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Build and check the app and extension
+        run: bash tools/build_auv3.sh ${{ matrix.platform }}
+
+  simulator:
+    # Keep manually dispatched builds of other refs off the dedicated Mac.
+    if: >-
+      vars.AUV3_SIMULATOR_ENABLED == 'true' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/iplug-auv3')
+    runs-on: [self-hosted, macOS, ARM64, auv3-simulator]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           submodules: true
       - name: Install AXe for simulator rotation
-        if: matrix.platform == 'simulator'
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 -o axe.tar.gz https://github.com/cameroncooke/AXe/releases/download/v2.4.1/AXe-macOS-v2.4.1-universal.tar.gz
@@ -40,15 +54,14 @@ jobs:
           echo "$RUNNER_TEMP/axe-cli" >> "$GITHUB_PATH"
       - name: Build and check the app and extension
         id: build
-        run: bash tools/build_auv3.sh ${{ matrix.platform }}
+        run: bash tools/build_auv3.sh simulator
       - name: Check AUv3 portrait, landscape and MIDI on iPad
-        if: matrix.platform == 'simulator'
         run: python3 tools/smoke_auv3_simulator.py iPad
       - name: Check AUv3 portrait, landscape and MIDI on iPhone
-        if: "!cancelled() && matrix.platform == 'simulator' && steps.build.outcome == 'success'"
+        if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 tools/smoke_auv3_simulator.py iPhone
       - name: Save screenshots, MIDI renders and failure diagnostics
-        if: "!cancelled() && matrix.platform == 'simulator' && steps.build.outcome == 'success'"
+        if: "!cancelled() && steps.build.outcome == 'success'"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: AUv3-simulator-screenshots

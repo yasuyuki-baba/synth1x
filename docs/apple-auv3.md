@@ -17,7 +17,22 @@ Open [Apple AUv3](../.github/workflows/apple-auv3.yml) under Actions and
 select a run for the commit you want to inspect. Changes to the covered build
 and instrument paths trigger the workflow on the development branch and main.
 Once the workflow is on the default branch you can also use **Run workflow**
-and choose a branch. No Apple credentials or local Mac are required.
+and choose a branch. The macOS and iOS device builds run on GitHub-hosted
+Macs without signing credentials.
+
+The simulator job is optional and skipped by default. To enable it for
+`main` and `feature/iplug-auv3`:
+
+1. Register a dedicated Apple silicon Mac as a self-hosted Actions runner.
+   Keep the default `self-hosted`, `macOS` and `ARM64` labels and add
+   `auv3-simulator`. Install Xcode with an iOS runtime and both device
+   families, CMake 3.25+ and Python 3 in the runner's environment.
+2. With the runner online, go to **Settings > Secrets and variables > Actions >
+   Variables** and set the repository variable `AUV3_SIMULATOR_ENABLED` to
+   `true`. The next eligible run will build and test the simulator app.
+3. Set the variable to `false` or remove it before taking the Mac offline.
+   The switch does not probe runner availability. With it enabled, GitHub
+   queues the job until a matching runner is online.
 
 The simulator job installs the app into fresh iPad and iPhone simulators and
 launches its AUv3 host. Open the run summary and download
@@ -29,8 +44,7 @@ launches its AUv3 host. Open the run summary and download
   uses [AXe](https://github.com/cameroncooke/AXe) to rotate the simulator.
   The [simulator host](../tests/native/AUv3Simulator.swift) confirms the AU
   view follows the scene orientation and recalls each tab through the AU's
-  saved session. The
-  [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
+  saved session. The [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
   tab, header position, labels and panel coverage.
 - Listen to `iPad-midi.wav` and `iPhone-midi.wav` for a single Init note.
   A fresh launch of the host renders the installed AUv3 offline at 48 kHz

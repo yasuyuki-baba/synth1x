@@ -46,7 +46,7 @@ jobs:
         run: python -c "from pathlib import Path; assert not Path('modules/iPlug2/iPlug2.cmake').exists()"
       - name: Lint workflow definitions
         if: runner.os == 'Linux'
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
       - name: Configure portable tests
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
