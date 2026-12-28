@@ -23,7 +23,8 @@ enum AUv3Simulator {
                       min(size.width, size.height) > 0,
                       landscape ? scene.interfaceOrientation.isLandscape : scene.interfaceOrientation.isPortrait,
                       landscape ? size.width > size.height : size.height > size.width else { continue }
-                try "\(size.width) x \(size.height)".write(
+                // AXe uses UIKit points. The runner locates the tabs in screenshot pixels.
+                try "\(size.width) x \(size.height) @ \(scene.screen.scale)".write(
                     to: directory.appendingPathComponent("\(label).txt"), atomically: true, encoding: .utf8)
                 return
             }

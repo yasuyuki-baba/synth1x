@@ -1,4 +1,4 @@
-// Run on the Mac runner against a fresh simulator's default Synth view.
+// Run on the Mac runner for each editor tab on a fresh simulator.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -8,7 +8,9 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-guard CommandLine.arguments.count == 2,
+let pages = ["Synth", "MIDI", "Library"]
+guard CommandLine.arguments.count == 3,
+      let page = pages.firstIndex(of: CommandLine.arguments[2]),
       let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
     fail("Expected a readable simulator screenshot")
@@ -32,12 +34,21 @@ var occupiedColumns = [Int](repeating: 0, count: size)
 var occupiedRows = [Int]()
 var headerRows = 0
 var controlRows = 0
+var tabLeft = size, tabRight = 0, headerRight = 0
+var tabRows = [Int]()
 for row in 0..<size {
     var header = 0, panel = 0, light = 0
+    var accent = [Int](), right = 0
     for column in 0..<size {
         let i = 4 * (row * size + column)
         let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
-        if abs(r - 118) < 18 && abs(g - 44) < 15 && abs(b - 57) < 15 { header += 1 }
+        if abs(r - 118) < 18 && abs(g - 44) < 15 && abs(b - 57) < 15 {
+            header += 1
+            right = column
+        }
+        if column > size / 2 && abs(r - 237) < 10 && abs(g - 139) < 10 && abs(b - 136) < 10 {
+            accent.append(column)
+        }
         if abs(r - 35) < 8 && abs(g - 34) < 8 && abs(b - 38) < 8 {
             panel += 1
             occupiedColumns[column] += 1
@@ -46,11 +57,27 @@ for row in 0..<size {
     }
     if header + panel >= size / 4 { occupiedRows.append(row) }
     // A reversed landscape capture puts the header at the bottom.
-    if row < size / 3 && header >= size / 4 { headerRows += 1 }
+    if row < size / 3 && header >= size / 4 {
+        headerRows += 1
+        if accent.count >= 10 {
+            tabLeft = min(tabLeft, accent.first!)
+            tabRight = max(tabRight, accent.last!)
+            headerRight = max(headerRight, right)
+            tabRows.append(row)
+        }
+    }
     if panel >= size / 4 && light >= 4 { controlRows += 1 }
 }
 print("Synth1X screenshot has \(headerRows) header rows and \(controlRows) control rows")
-guard headerRows >= 4 && controlRows >= 8 else { fail("Synth1X panel not detected") }
+// A fresh library only has a short empty-state message.
+guard headerRows >= 4 && controlRows >= (page == 0 ? 8 : 2) else { fail("Synth1X panel not detected") }
+
+// The active tab is pink. Count equal-width tabs from the right header margin.
+let tabWidth = tabRight - tabLeft + 1
+guard tabRows.count >= 2, tabWidth >= 10,
+      (headerRight - tabLeft) / tabWidth == pages.count - page else {
+    fail("Expected the \(pages[page]) tab to be selected")
+}
 
 // Allow for the camera cutout, home indicator, header and panel gutters.
 // A phone-sized window on iPad or an editor stuck in one corner must fail.
@@ -64,3 +91,8 @@ print("Synth1X panel spans \(span(columns)) columns and \(span(occupiedRows)) ro
 guard span(columns) >= size * 3 / 4 && span(occupiedRows) >= size * 3 / 4 else {
     fail("Synth1X editor does not fill the simulator screen")
 }
+
+// Return the active center and pitch in screenshot pixels for subsequent taps.
+print((tabLeft + tabRight + 1) * image.width / (2 * size),
+      (tabRows.first! + tabRows.last! + 1) * image.height / (2 * size),
+      tabWidth * image.width / size)

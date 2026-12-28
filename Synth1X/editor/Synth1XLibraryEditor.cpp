@@ -9,7 +9,6 @@
 #include "editor/EditorLibraryNavigation.h"
 #include "editor/EditorLibraryScroll.h"
 #include <cmath>
-#include "editor/EditorTextFit.h"
 #include "editor/EditorPresetDisplay.h"
 #include <algorithm>
 #include <set>
@@ -31,9 +30,16 @@ std::vector<synth1x::editor::EditorBankMenuRow> libraryBankRows(const std::vecto
 }
 }
 
+std::size_t Synth1X::libraryRows()
+{
+    if(auto* graphics=GetUI())
+        if(auto* control=graphics->GetControlWithTag(libraryListTag))
+            return control->As<CatalogListControl>()->rows();
+    return CatalogListControl::defaultRows;
+}
+
 void Synth1X::refreshBrowser()
 {
-    const auto appearance=nativeAppearance(editorPalette);
     auto *graphics = GetUI();
     if (!graphics)
     {
@@ -50,7 +56,7 @@ void Synth1X::refreshBrowser()
                      [&](const auto &patch) { return patch.bankId == libraryFilter.bankId; }))
         libraryFilter.bankId.clear();
     auto matches = catalog.search(libraryFilter);
-    if(catalogLoaded)resultOffset=synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,resultOffset);
+    if(catalogLoaded)resultOffset=synth1x::editor::editorLibraryScrollOffset(matches.size(),libraryRows(),resultOffset);
     publishBrowser();
     const auto setText = [&](int tag, const std::string &value)
     {
@@ -69,7 +75,7 @@ void Synth1X::refreshBrowser()
         }
     };
     const auto status=synth1x::editor::editorLibraryStatus({libraryJob.valid(),catalogLoaded,
-        libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches.size(),visibleRows,resultOffset});
+        libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches.size(),libraryRows(),resultOffset});
     setText(bankTag,status.summary);
     if(auto* control=graphics->GetControlWithTag(libraryActivityTag)) {
         if(libraryJob.valid() && !control->GetAnimationFunction())control->SetAnimation(DefaultAnimationFunc,1100);
@@ -105,30 +111,24 @@ void Synth1X::refreshBrowser()
             bankLabel = bank.name;
             break;
         }
-    const auto setFilterLabel=[&](int tag,const std::string& value,bool keepEnd=false) {
-        if(auto* control=graphics->GetControlWithTag(tag)) {
-            const auto measure=[&](std::string_view text) {
-                IRECT bounds;const std::string copy(text);
-                graphics->MeasureText(IText(Typography::button,appearance.text,"Synth1XUI"),copy.c_str(),bounds);return bounds.W();
-            };
-            setButton(tag,synth1x::editor::editorFitText(value,control->GetRECT().W()-24.f,measure,keepEnd));
-        }
-    };
     const auto bankRows=libraryBankRows(banks);
     for(const auto& [tag,direction]:{std::pair{previousBankTag,-1},std::pair{nextBankTag,1}})
         if(auto* control=graphics->GetControlWithTag(tag)) {
             control->SetDisabled(!synth1x::editor::editorAdjacentBank(bankRows,libraryFilter.bankId,direction));
             control->SetTooltip(direction<0 ? "Previous bank" : "Next bank");
         }
-    setFilterLabel(bankFilterTag,bankLabel,true);
-    if(auto* control=graphics->GetControlWithTag(bankFilterTag))control->SetTooltip(bankLabel.c_str());
+    if(auto* control=graphics->GetControlWithTag(bankFilterTag)) {
+        control->As<FilterButtonControl>()->setLabel(bankLabel);
+        control->SetTooltip(bankLabel.c_str());
+    }
     if(auto* control=graphics->GetControlWithTag(librarySearchTag))
         control->SetTooltip("Search names, banks and tags. Use several words to narrow results. Drop .zip, .rar, .7z or .sy1 files onto the sound list to add sounds.");
     const auto& selectedTags=libraryFilter.selectedTags;
     const auto tagLabel=selectedTags.empty() ? std::string("All tags") : selectedTags.size()==1 ? selectedTags.front() : "Tags: "+std::to_string(selectedTags.size())+" (all)";
-    setFilterLabel(tagFilterTag,tagLabel);
-    if(auto* control=graphics->GetControlWithTag(tagFilterTag))
+    if(auto* control=graphics->GetControlWithTag(tagFilterTag)) {
+        control->As<FilterButtonControl>()->setLabel(tagLabel);
         control->SetTooltip(("Match all selected tags: "+synth1x::host::PatchCatalog::tagText(selectedTags)).c_str());
+    }
     setButton(favoritesTag, libraryFilter.favoritesOnly ? "Favorites: on" : "Favorites: off");
     using Kind=synth1x::editor::LibraryFilterKind;
     std::vector<synth1x::editor::EditorLibraryFilter> activeFilters;
@@ -153,7 +153,7 @@ void Synth1X::refreshBrowser()
     for(const auto tag:{selectedNameTag,tagsEditTag})
         if(auto* control=graphics->GetControlWithTag(tag))control->SetTooltip(tagHelp.c_str());
     if (auto *c = graphics->GetControlWithTag(tagsEditTag))c->SetDisabled(!canEdit);
-    if(auto* control=graphics->GetControlWithTag(4016))
+    if(auto* control=graphics->GetControlWithTag(autoTagsTag))
         control->SetTooltip("Hide or restore automatic tags for the selected sound.");
     setText(libraryMatchesTag,status.matches);
 }
@@ -195,7 +195,7 @@ bool Synth1X::handleLibraryKey(const IKeyPress& key,bool up)
     };
     if(key.VK==kVK_ESCAPE) {
         keyboardPatchId.clear();
-        if(auto current=locate(selectedPatchId))resultOffset=synth1x::editor::editorLibraryReveal(matches.size(),visibleRows,resultOffset,*current);
+        if(auto current=locate(selectedPatchId))resultOffset=synth1x::editor::editorLibraryReveal(matches.size(),libraryRows(),resultOffset,*current);
         refreshBrowser();return true;
     }
     auto current=locate(keyboardPatchId);
@@ -205,9 +205,9 @@ bool Synth1X::handleLibraryKey(const IKeyPress& key,bool up)
         keyboardPatchId=catalog.patches()[matches[position]].id;
         loadLibraryPatch(matches[position]);return true;
     }
-    const auto next=synth1x::editor::editorLibraryNavigation(matches.size(),visibleRows,current,static_cast<std::size_t>(resultOffset),*action);
+    const auto next=synth1x::editor::editorLibraryNavigation(matches.size(),libraryRows(),current,static_cast<std::size_t>(resultOffset),*action);
     keyboardPatchId=catalog.patches()[matches[*next]].id;
-    resultOffset=synth1x::editor::editorLibraryReveal(matches.size(),visibleRows,resultOffset,*next);refreshBrowser();return true;
+    resultOffset=synth1x::editor::editorLibraryReveal(matches.size(),libraryRows(),resultOffset,*next);refreshBrowser();return true;
 }
 
 void Synth1X::changeFilter(const char *query)
@@ -440,7 +440,7 @@ void Synth1X::stepPatch(int direction)
             ? (direction > 0 ? 0 : static_cast<int>(matches.size()) - 1)
             : (static_cast<int>(found - matches.begin()) + direction + static_cast<int>(matches.size())) %
                   static_cast<int>(matches.size());
-    resultOffset = synth1x::editor::editorLibraryReveal(matches.size(),visibleRows,resultOffset,next);
+    resultOffset = synth1x::editor::editorLibraryReveal(matches.size(),libraryRows(),resultOffset,next);
     loadLibraryPatch(matches[next]);
 }
 
@@ -563,7 +563,7 @@ void Synth1X::applyLibraryJob(LibraryJob result)
                 for (std::size_t i = 0; i < matches.size(); ++i)
                     if (catalog.patches()[matches[i]].id == selectedPatchId)
                     {
-                        resultOffset = synth1x::editor::editorLibraryReveal(matches.size(), visibleRows, resultOffset, i);
+                        resultOffset = synth1x::editor::editorLibraryReveal(matches.size(), libraryRows(), resultOffset, i);
                         break;
                     }
             }

@@ -316,15 +316,15 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },"Search sounds..."),librarySearchTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(604,136,636,172),[this](IControl*) { stepBank(-1); },"<",style),previousBankTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(640,136,672,172),[this](IControl*) { stepBank(1); },">",style),nextBankTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(332,136,600,172),[this](IControl* caller) { showBankMenu(caller); },"All banks",style),bankFilterTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(684,136,874,172),[this](IControl* caller) { showTagMenu(caller); },"All tags",style),tagFilterTag);
+    graphics->AttachControl(new FilterButtonControl(IRECT(332,136,600,172),[this](IControl* caller) { showBankMenu(caller); },"All banks",style),bankFilterTag);
+    graphics->AttachControl(new FilterButtonControl(IRECT(684,136,874,172),[this](IControl* caller) { showTagMenu(caller); },"All tags",style),tagFilterTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(886,136,1034,172),[this](IControl*) {
         libraryFilter.favoritesOnly=!libraryFilter.favoritesOnly;keyboardPatchId.clear();resultOffset=0;browserStatus.clear();refreshBrowser();
     },"Favorites: off",style),favoritesTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(1046,136,1138,172),[this](IControl*) { reloadCatalog(true); },"Refresh",style),4008);
+    graphics->AttachControl(new ActionButtonControl(IRECT(1046,136,1138,172),[this](IControl*) { reloadCatalog(true); },"Refresh",style),refreshTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(1150,136,1260,172),[this](IControl*) {
         libraryFilter={};keyboardPatchId.clear();resultOffset=0;browserStatus.clear();refreshBrowser();
-    },"Clear filters",style),4009);
+    },"Clear filters",style),clearFiltersTag);
     graphics->AttachControl(new LibraryFiltersControl(IRECT(244,178,1260,202),
         [this](const synth1x::editor::EditorLibraryFilter& filter) { removeLibraryFilter(filter); },
         [this](IControl* caller,const std::vector<synth1x::editor::EditorLibraryFilter>& filters,const IRECT& bounds) {
@@ -342,10 +342,10 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         const auto left=bounds.L+static_cast<float>(phase)*(bounds.W()-44.f);
         g.FillRect(appearance.accent,IRECT(left,bounds.T,left+44.f,bounds.B));
     },1100,true,false,kNoParameter,true),libraryActivityTag);
-    using Columns=synth1x::editor::EditorLibraryColumns;
-    graphics->AttachControl(new PaletteTextControl(IRECT(20+Columns::nameLeft,204,20+Columns::nameRight,226),"SOUND",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),4011);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20+Columns::bankLeft,204,20+Columns::bankRight,226),"BANK",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),4012);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20+Columns::tagsLeft,204,1252,226),"TAGS",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),4013);
+    constexpr auto columns=synth1x::editor::editorLibraryColumns(1240);
+    graphics->AttachControl(new PaletteTextControl(IRECT(20+columns.nameLeft,204,20+columns.nameRight,226),"SOUND",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),soundHeadingTag);
+    graphics->AttachControl(new PaletteTextControl(IRECT(20+columns.bankLeft,204,20+columns.bankRight,226),"BANK",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),bankHeadingTag);
+    graphics->AttachControl(new PaletteTextControl(IRECT(20+columns.tagsLeft,204,1252,226),"TAGS",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),tagsHeadingTag);
     graphics->AttachControl(new CatalogListControl(IRECT(20,228,1260,738),catalog,selectedPatchId,keyboardPatchId,
         [this](std::size_t index) { loadLibraryPatch(index); },
         [this](const std::string& id,bool favorite) {
@@ -363,7 +363,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
                 if(!stateRestored.load())sessionBrowser.scroll=static_cast<int>(offset);
             }
             const auto status=synth1x::editor::editorLibraryStatus({libraryJob.valid(),catalogLoaded,
-                libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches,visibleRows,offset});
+                libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches,libraryRows(),offset});
             if(auto* ui=GetUI())
                 if(auto* label=ui->GetControlWithTag(libraryMatchesTag)) {
                     label->As<ITextControl>()->SetStr(status.matches.c_str());
@@ -380,7 +380,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new ActionButtonControl(IRECT(1140,754,1260,782),[this](IControl* caller) {
         showAutomaticTagMenu(caller);
     },"Auto tags...",style.WithColor(kFG,appearance.background).WithColor(kFR,appearance.background)
-        .WithLabelText(text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted))),4016);
+        .WithLabelText(text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted))),autoTagsTag);
     refreshPalette(*graphics,editorPalette);
     showPage(page);
     refreshBrowser();
@@ -390,10 +390,6 @@ void Synth1X::showPage(int next)
 {
     const auto& pages=synth1x::editor::editorPages();
     if (next<0 || next>=static_cast<int>(synth1x::editor::editorViews.size())) return;
-#ifdef OS_IOS
-    // Change the canvas after the tab's touch handler has finished.
-    if((next==0)!=(page==0))reconcileEditorScale=true;
-#endif
     page=next;
     {
         std::lock_guard lock(sessionMutex);

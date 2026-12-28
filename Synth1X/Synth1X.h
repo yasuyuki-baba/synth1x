@@ -95,6 +95,7 @@ private:
     synth1x::editor::ComputerKeyboard computerKeyboard;
     bool keyboardVisible = false;
     bool resizingParentWindow = false;
+    std::size_t libraryRows();
     void refreshBrowser();
     void showPresetMenu(iplug::igraphics::IControl* caller);
     void promptForBank();

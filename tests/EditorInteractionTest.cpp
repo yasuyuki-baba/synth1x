@@ -294,7 +294,7 @@ TEST(EditorResize, ParentOwnedBoundsKeepTheEffectsAndFooterVisible)
     }
 }
 
-TEST(MobileEditorLayout, SynthFillsTheHostWithSeparatePanelsAndVisibleHitTargets)
+TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)
 {
     const auto overlaps=[](EditorBounds a,EditorBounds b) {
         return a.x<b.x+b.width && b.x<a.x+a.width && a.y<b.y+b.height && b.y<a.y+a.height;
@@ -304,16 +304,43 @@ TEST(MobileEditorLayout, SynthFillsTheHostWithSeparatePanelsAndVisibleHitTargets
                                     std::pair{1376,1032},std::pair{320,240},std::pair{360,640}})
     {
         SCOPED_TRACE(::testing::Message()<<width<<"x"<<height<<" keyboard="<<keyboard);
-        const auto layout=mobileEditorLayout(width,height,keyboard,true);
+        const auto layout=mobileEditorLayout(width,height,keyboard);
         EXPECT_NEAR(layout.width*layout.scale,width,layout.scale);
         EXPECT_NEAR(layout.height*layout.scale,height,layout.scale);
         EXPECT_EQ(layout.height-layout.footer,keyboard ? 146 : 50);
-        const auto library=mobileEditorLayout(width,height,keyboard,false);
-        EXPECT_EQ(library.width,1280);
-        EXPECT_EQ(library.height,keyboard ? 936 : 840);
-        EXPECT_FLOAT_EQ(library.scale,*editorResizeScale(width,height,1,keyboard,0,editorHostMinimumScale));
-        if(height>width) EXPECT_GT(layout.scale,library.scale);
-        else EXPECT_FLOAT_EQ(layout.scale,library.scale);
+        const auto fixedScale=*editorResizeScale(width,height,1,keyboard,0,editorHostMinimumScale);
+        if(height>width) EXPECT_GT(layout.scale,fixedScale);
+        else EXPECT_FLOAT_EQ(layout.scale,fixedScale);
+
+        const EditorBounds body{20,124,layout.width-40,layout.footer-124};
+        const auto checkTargets=[&](const std::vector<EditorBounds>& targets) {
+            for(std::size_t i=0;i<targets.size();++i)
+            {
+                const auto a=targets[i];
+                EXPECT_GT(a.width,0);EXPECT_GT(a.height,0);
+                EXPECT_GE(a.x,body.x);EXPECT_GE(a.y,body.y);
+                EXPECT_LE(a.x+a.width,body.x+body.width);
+                EXPECT_LE(a.y+a.height,layout.footer);
+                for(std::size_t j=0;j<i;++j) EXPECT_FALSE(overlaps(a,targets[j]));
+            }
+        };
+        const auto midi=mobileMidiLayout(body);
+        ASSERT_EQ(midi.controls.size(),editorMidiPanels().front().controls.size());
+        std::vector<EditorBounds> fields(midi.controls.begin(),midi.controls.end());
+        fields.push_back(midi.programs);
+        for(const auto line:midi.dividers)fields.push_back(line);
+        checkTargets(fields);
+        const auto library=mobileLibraryLayout(layout);
+        checkTargets({library.search,library.bank,library.previous,library.next,library.tags,
+                      library.favorites,library.refresh,library.clear,library.matches,library.activity,
+                      library.filters,library.list,library.manualLabel,library.manualTags,library.autoTags});
+        EXPECT_EQ(library.list.width,body.width);
+        EXPECT_GE(library.list.height,body.height*2/3);
+        ASSERT_GT(library.rows,0u);
+        const auto step=float(library.list.height)/library.rows;
+        const auto offset=editorLibraryScrollLimit(100,library.rows);
+        EXPECT_EQ(editorLibraryRow(library.list.height-1,library.list.height,offset,100,step),99u);
+        EXPECT_FALSE(editorLibraryRow(library.list.height,library.list.height,offset,100,step));
 
         ASSERT_EQ(layout.panels.size(),editorPanels().size());
         for(std::size_t i=0;i<layout.panels.size();++i)
@@ -555,41 +582,49 @@ TEST(EditorInteraction, BendRangeMenuKeepsHostRangeAndRecalledOutOfMenuValues)
 
 TEST(EditorLibraryInteraction, VisibleTextTargetsSeparateFilteringFromSoundLoading)
 {
-    using A=LibraryRowAction;using C=EditorLibraryColumns;
-    const auto tags=editorLibraryTags({"Warm","Velvet"},{"Mono"},1240,[](std::string_view text) {
-        return static_cast<float>(text.size()*6);
-    });
-    ASSERT_EQ(tags.size(),3u);
-    EXPECT_FALSE(tags[0].automatic);EXPECT_TRUE(tags[2].automatic);
-    EXPECT_EQ(editorLibraryTarget(16,1240,tags).action,A::favorite);
-    EXPECT_EQ(editorLibraryTarget(C::nameLeft+5,1240,tags).action,A::load);
-    EXPECT_EQ(editorLibraryTarget(C::nameRight+1,1240,tags).action,A::none);
-    EXPECT_EQ(editorLibraryTarget(C::bankLeft+1,1240,tags).action,A::bank);
-    EXPECT_EQ(editorLibraryTarget(C::bankRight-1,1240,tags).action,A::bank);
-    EXPECT_EQ(editorLibraryTarget(C::bankRight+1,1240,tags).action,A::none);
-    for(const auto& tag:tags)
+    using A=LibraryRowAction;
+    for(int width : {680,741,960,1240,1609,3800})
     {
-        const auto hit=editorLibraryTarget(tag.left+tag.width/2,1240,tags);
-        EXPECT_EQ(hit.action,A::tag);EXPECT_EQ(hit.tag,tag.text);
-        EXPECT_EQ(editorLibraryTarget(tag.left+tag.width+1,1240,tags).action,A::none);
+        SCOPED_TRACE(width);
+        const auto c=editorLibraryColumns(width);
+        const auto tags=editorLibraryTags({"Warm","Velvet"},{"Mono"},width,[](std::string_view text) {
+            return static_cast<float>(text.size()*6);
+        });
+        ASSERT_EQ(tags.size(),3u);
+        EXPECT_EQ(tags.front().left,c.tagsLeft);
+        EXPECT_FALSE(tags[0].automatic);EXPECT_TRUE(tags[2].automatic);
+        const auto target=[&](float x) {return editorLibraryTarget(x,width,tags);};
+        EXPECT_EQ(target(16).action,A::favorite);
+        EXPECT_EQ(target(c.nameLeft+5).action,A::load);
+        EXPECT_EQ(target(c.nameRight-1).action,A::load);
+        EXPECT_EQ(target(c.nameRight+1).action,A::none);
+        EXPECT_EQ(target(c.bankLeft+1).action,A::bank);
+        EXPECT_EQ(target(c.bankRight-1).action,A::bank);
+        EXPECT_EQ(target(c.bankRight+1).action,A::none);
+        for(const auto& tag:tags)
+        {
+            const auto hit=target(tag.left+tag.width/2);
+            EXPECT_EQ(hit.action,A::tag);EXPECT_EQ(hit.tag,tag.text);
+            EXPECT_EQ(target(tag.left+tag.width+1).action,A::none);
+        }
+        EXPECT_EQ(target(width-40).action,A::none);
+        EXPECT_EQ(target(width-10).action,A::none);
+        EXPECT_EQ(target(-1).action,A::none);
     }
-    EXPECT_EQ(editorLibraryTarget(1200,1240,tags).action,A::none);
-    EXPECT_EQ(editorLibraryTarget(1230,1240,tags).action,A::none);
-    EXPECT_EQ(editorLibraryTarget(-1,1240,tags).action,A::none);
 }
 
 TEST(EditorLibraryInteraction, OverflowAndUtf8TagLabelsDoNotCreateHiddenClickTargets)
 {
     using A=LibraryRowAction;
     const auto tags=editorLibraryTags({"柔らかい","Long label"},{"Hidden"},800,[](std::string_view text) {
-        return text=="柔らかい" ? 40.f : text=="..." ? 18.f : 90.f;
+        return text=="柔らかい" ? 40.f : text=="..." ? 18.f : 240.f;
     });
     ASSERT_EQ(tags.size(),2u);
     EXPECT_EQ(tags[0].text,"柔らかい");EXPECT_FALSE(tags[0].overflow);
     EXPECT_TRUE(tags[1].overflow);
     EXPECT_EQ(editorLibraryTarget(tags[0].left+1,800,tags).tag,"柔らかい");
     EXPECT_EQ(editorLibraryTarget(tags[1].left+1,800,tags).action,A::none);
-    EXPECT_TRUE(editorLibraryTags({"Hidden"},{},700,[](std::string_view){return 40.f;}).empty());
+    EXPECT_TRUE(editorLibraryTags({"Hidden"},{},400,[](std::string_view){return 40.f;}).empty());
 }
 
 TEST(EditorLibraryInteraction, FractionalScrollUsesTheRenderedRowAndRejectsClippedSpace)

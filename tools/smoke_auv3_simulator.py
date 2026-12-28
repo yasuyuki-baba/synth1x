@@ -72,6 +72,25 @@ def check_audio(family, raw):
             raise RuntimeError(f"Unexpected MIDI response on {side} channel")
 
 
+def check_page(udid, png, page, orientation):
+    # Discovery and audio initialization take longer than switching tabs.
+    for delay in ((8, 10, 15) if page == "Synth" else (1, 2, 4)):
+        time.sleep(delay)
+        simctl("io", udid, "screenshot", png)
+        # Normalize the native framebuffer after UIKit confirms landscape.
+        if orientation == "landscape":
+            with png.open("rb") as image:
+                width, height = struct.unpack(">II", image.read(24)[16:24])
+            if width < height:
+                subprocess.run(["sips", "-r", "90", png], check=True, timeout=30)
+        result = subprocess.run([BUILD / "check-screen", png, page], stdout=subprocess.PIPE,
+                                text=True, timeout=15)
+        print(result.stdout, end="", flush=True)
+        if result.returncode == 0:
+            return tuple(map(int, result.stdout.splitlines()[-1].split()))
+    raise RuntimeError(f"No {orientation} {page} panel detected in {png.name}")
+
+
 def check_editor(udid, family, directory):
     for orientation in ("portrait", "landscape"):
         suffix = "" if orientation == "portrait" else "-landscape"
@@ -86,21 +105,19 @@ def check_editor(udid, family, directory):
         except Exception:
             simctl("io", udid, "screenshot", png)
             raise
-        # Remote AU discovery, audio initialization and rendering are asynchronous.
-        for delay in (8, 10, 15):
-            time.sleep(delay)
-            simctl("io", udid, "screenshot", png)
-            # simctl can return the framebuffer in native portrait axes.
-            # Match the rotation from AXe after UIKit confirms landscape.
-            if orientation == "landscape":
-                with png.open("rb") as image:
-                    width, height = struct.unpack(">II", image.read(24)[16:24])
-                if width < height:
-                    subprocess.run(["sips", "-r", "90", png], check=True, timeout=30)
-            if subprocess.run([BUILD / "check-screen", png], timeout=15).returncode == 0:
-                break
-        else:
-            raise RuntimeError(f"No {orientation} Synth1X panel detected on {family}")
+        scale = float(size.split(" @ ")[1])
+        x, y, pitch = check_page(udid, png, "Synth", orientation)
+
+        # Use the measured tab position to include safe area insets and screen scale.
+        def tap(index):
+            subprocess.run(["axe", "tap", "--udid", udid, "-x", str((x + index * pitch) / scale),
+                            "-y", str(y / scale), "--post-delay", "0.5"], check=True, timeout=60)
+
+        for index, page in enumerate(("MIDI", "Library"), 1):
+            tap(index)
+            check_page(udid, RESULTS / f"{family}{suffix}-{page.lower()}.png", page, orientation)
+        if orientation == "portrait":
+            tap(0)  # Rotate from the original Synth tab.
 
 
 def capture(family):

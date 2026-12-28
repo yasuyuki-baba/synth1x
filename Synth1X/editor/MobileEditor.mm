@@ -1,5 +1,6 @@
 #include "../Synth1X.h"
 #include "EditorControlTags.h"
+#include "EditorControls.h"
 #include "EditorStyle.h"
 #include "editor/MobileEditorLayout.h"
 #include <string_view>
@@ -11,7 +12,7 @@ using namespace synth1x::editor::native;
 
 void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
 {
-    const auto layout=mobileEditorLayout(width,height,keyboardVisible,page==0);
+    const auto layout=mobileEditorLayout(width,height,keyboardVisible);
     const int w=layout.width;
     graphics.Resize(w,layout.height,layout.scale,false);
     UIView* view=(__bridge UIView*)graphics.GetWindow();
@@ -47,25 +48,62 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     if(auto* keyboard=graphics.GetControlWithTag(keyboardTag))
         keyboard->SetRECT(IRECT(20,y+42,w-20,y+122));
 
-    if(page==0)
+    for(std::size_t i=0;i<editorPanels().size();++i)
     {
-        for(std::size_t i=0;i<editorPanels().size();++i)
+        const auto& panel=editorPanels()[i];
+        const auto mapped=[&](EditorBounds bounds) {
+            return mapEditorBounds(bounds,panel.bounds,layout.panels[i]);
+        };
+        place(panelTag+int(i),layout.panels[i]);
+        for(std::size_t cell=0;cell<panel.controls.size();++cell)
+            place(parameterTag+panel.controls[cell].parameter,mapped(editorControlBounds(panel,cell)));
+        if(std::string_view(panel.title)=="DELAY")
         {
-            const auto& panel=editorPanels()[i];
-            const auto mapped=[&](EditorBounds bounds) {
-                return mapEditorBounds(bounds,panel.bounds,layout.panels[i]);
-            };
-            place(panelTag+int(i),layout.panels[i]);
-            for(std::size_t cell=0;cell<panel.controls.size();++cell)
-                place(parameterTag+panel.controls[cell].parameter,mapped(editorControlBounds(panel,cell)));
-            if(std::string_view(panel.title)=="DELAY")
-            {
-                auto line=editorDelayTimingBounds;
-                line.height/=3;
-                for(int n=0;n<3;++n,line.y+=line.height)
-                    place(delayTimingTag+n,mapped(line));
-            }
+            auto line=editorDelayTimingBounds;
+            line.height/=3;
+            for(int n=0;n<3;++n,line.y+=line.height)
+                place(delayTimingTag+n,mapped(line));
         }
     }
+
+    const EditorBounds panel{20,124,w-40,layout.footer-124};
+    const auto midi=mobileMidiLayout(panel);
+    place(midiPanelTag,panel);
+    const auto& controls=editorMidiPanels().front().controls;
+    for(std::size_t i=0;i<controls.size();++i)
+        place(parameterTag+controls[i].parameter,midi.controls[i]);
+    if(auto* control=graphics.GetControlWithTag(midiProgramsTag)) {
+        auto* programs=control->As<ActionButtonControl>();
+        const auto style=programs->GetStyle();
+        programs->SetStyle(style.WithLabelText(style.labelText.WithSize(21.f)));
+    }
+    place(midiProgramsTag,midi.programs);
+
+    const auto library=mobileLibraryLayout(layout);
+    place(librarySearchTag,library.search);
+    place(bankFilterTag,library.bank);
+    place(previousBankTag,library.previous);
+    place(nextBankTag,library.next);
+    place(tagFilterTag,library.tags);
+    place(favoritesTag,library.favorites);
+    place(refreshTag,library.refresh);
+    place(clearFiltersTag,library.clear);
+    place(libraryMatchesTag,library.matches);
+    place(libraryActivityTag,library.activity);
+    place(libraryFiltersTag,library.filters);
+    const auto& list=library.list;
+    const auto columns=editorLibraryColumns(list.width);
+    const auto heading=[&](int tag,int left,int right) {
+        place(tag,{list.x+left,list.y-26,right-left,24});
+    };
+    heading(soundHeadingTag,columns.nameLeft,columns.nameRight);
+    heading(bankHeadingTag,columns.bankLeft,columns.bankRight);
+    heading(tagsHeadingTag,columns.tagsLeft,list.width-26);
+    place(libraryListTag,list);
+    if(auto* control=graphics.GetControlWithTag(libraryListTag))
+        control->As<CatalogListControl>()->setVisibleRows(library.rows);
+    place(selectedNameTag,library.manualLabel);
+    place(tagsEditTag,library.manualTags);
+    place(autoTagsTag,library.autoTags);
     graphics.SetAllControlsDirty();
 }

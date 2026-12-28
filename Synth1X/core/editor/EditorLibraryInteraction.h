@@ -30,7 +30,7 @@ std::vector<EditorLibraryTag> editorLibraryTags(const std::vector<std::string>& 
     const std::vector<std::string>& automatic,float viewportWidth,Measure&& measure)
 {
     std::vector<EditorLibraryTag> result;
-    float left=EditorLibraryColumns::tagsLeft;
+    float left=editorLibraryColumns(static_cast<int>(viewportWidth)).tagsLeft;
     const float right=viewportWidth-26;
     bool full=false;
     const auto append=[&](const std::string& tag,bool inferred) {
@@ -61,12 +61,12 @@ inline std::optional<std::size_t> editorLibraryRow(float y,float height,double o
 inline EditorLibraryTarget editorLibraryTarget(float x,float viewportWidth,
     const std::vector<EditorLibraryTag>& tags)
 {
-    using C=EditorLibraryColumns;
     if(!std::isfinite(x) || x<0 || x>=viewportWidth-18)return {};
+    const auto columns=editorLibraryColumns(static_cast<int>(viewportWidth));
     if(x<32)return {LibraryRowAction::favorite,{}};
-    if(x<C::nameRight)return {LibraryRowAction::load,{}};
-    if(x>=C::bankLeft && x<C::bankRight)return {LibraryRowAction::bank,{}};
-    if(x>=C::tagsLeft)
+    if(x<columns.nameRight)return {LibraryRowAction::load,{}};
+    if(x>=columns.bankLeft && x<columns.bankRight)return {LibraryRowAction::bank,{}};
+    if(x>=columns.tagsLeft)
         for(const auto& tag:tags)
             if(!tag.overflow && x>=tag.left && x<tag.left+tag.width)
                 return {LibraryRowAction::tag,tag.text};

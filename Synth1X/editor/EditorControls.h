@@ -24,6 +24,17 @@ public:
                         const IVStyle& style);
 };
 
+// Keep the complete filter label across changes to the toolbar width.
+class FilterButtonControl final : public ActionButtonControl
+{
+public:
+    using ActionButtonControl::ActionButtonControl;
+    void setLabel(const std::string& value);
+    void OnResize() override;
+private:
+    std::string fullLabel;
+};
+
 // A single clickable display with independent title and bank lines.
 class PresetDisplayControl final : public ActionButtonControl
 {
@@ -116,6 +127,9 @@ public:
         std::function<void(IControl*,const std::string&,float,float)> assignProgram,
         std::function<void(const std::string&)> bank,std::function<void(const std::string&)> tag,
         std::function<void(double,std::size_t)> scroll,std::function<void(std::vector<std::string>)> import);
+    static constexpr std::size_t defaultRows=17;
+    std::size_t rows() const { return visibleRows; }
+    void setVisibleRows(std::size_t count);
     void setResults(std::vector<std::size_t> results,double start);
     void setEmptyMessage(const std::string& title,const std::string& detail);
     void Draw(IGraphics& graphics) override;
@@ -133,6 +147,7 @@ private:
     const std::string& keyboardSelection;
     std::vector<std::size_t> matches;
     std::string emptyTitle,emptyDetail;
+    std::size_t visibleRows=defaultRows;
     double offset=0,drawOffset=0,animationStart=0;
     bool draggingScroll=false;
     float scrollGrab=0,hoverX=-1,hoverY=-1;
