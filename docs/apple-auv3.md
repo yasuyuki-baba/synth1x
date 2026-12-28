@@ -11,7 +11,36 @@ desktop AUv2 (`aumu Sy1X BABA`). Existing AUv2 sessions still need AUv2.
 Remove any previous experimental Synth1X AUv3 app before testing. Prototype
 session formats and parameter addresses can change.
 
-## Build
+## Check the editor on GitHub Actions
+
+Open [Apple AUv3](../.github/workflows/apple-auv3.yml) under Actions and
+select a run for the commit you want to inspect. Changes to the covered build
+and instrument paths trigger the workflow on the development branch and main.
+Once the workflow is on the default branch you can also use **Run workflow**
+and choose a branch. No Apple credentials or local Mac are required.
+
+The simulator job installs the app into fresh iPad and iPhone simulators and
+launches its AUv3 host. Open the run summary and download
+**AUv3-simulator-screenshots** under Artifacts within 14 days. Compare
+`iPad.png` and `iPhone.png` for clipping and legibility. If the editor fails
+to open, check the last screenshot and the device log when available.
+The [image check](../tests/native/CheckAUv3Screen.swift) looks for the
+default header, dark controls and light labels. It catches blank or error
+screens but does not test touch interaction, sound or DAW compatibility.
+
+To repeat the simulator job locally, install an iOS Simulator runtime in Xcode
+and make sure iPhone and iPad models are available. The script creates and
+removes its own devices and writes results under
+`build/iplug-auv3-simulator/screenshots`.
+
+```sh
+git submodule update --init modules/iPlug2
+bash tools/build_auv3.sh simulator
+python3 tools/smoke_auv3_simulator.py iPad
+python3 tools/smoke_auv3_simulator.py iPhone
+```
+
+## Build for Mac and iOS devices
 
 On an Apple silicon Mac with Xcode, CMake 3.25+ and Python 3, run the following
 from the repository root.
