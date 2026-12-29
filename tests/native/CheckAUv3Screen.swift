@@ -16,16 +16,16 @@ guard CommandLine.arguments.count == 3,
     fail("Expected a readable simulator screenshot")
 }
 
-// The picker is a remote view. Keep text diagnostics when its accessibility
-// tree is empty and there is no screenshot artifact available.
+// The remote document picker may have no accessible elements in the host.
+// Vision uses a bottom-left origin. The runner taps in UIKit coordinates.
 if CommandLine.arguments[2] == "Files" {
     let request = VNRecognizeTextRequest()
     try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-    for item in request.results ?? [] {
-        if let text = item.topCandidates(1).first?.string {
-            print("Files screen \(Int(item.boundingBox.midX * 100))%, \(Int((1 - item.boundingBox.midY) * 100))%: \(text)")
-        }
+    let labels = (request.results ?? []).compactMap { item -> [Any]? in
+        guard let text = item.topCandidates(1).first?.string else { return nil }
+        return [text, item.boundingBox.midX, 1 - item.boundingBox.midY]
     }
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: labels))
     exit(0)
 }
 guard let page = pages.firstIndex(of: CommandLine.arguments[2]) else { fail("Unknown tab") }

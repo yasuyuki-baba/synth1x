@@ -128,7 +128,7 @@ def capture(family):
                                 capture_output=True, text=True).stdout.strip()) / "Documents"
         directory.mkdir(exist_ok=True)
         fixture = (ROOT / "tests/native/patches/0-tone.sy1").read_bytes()
-        (directory / "PickerInput.sy1").write_bytes(fixture)
+        (directory / "Demo.sy1").write_bytes(fixture)
         simctl("launch", udid, bundle, "--check-rotation", "-AppleLanguages", "(en)", timeout=240)
         try:
             check_editor(udid, family, directory)
@@ -138,9 +138,9 @@ def capture(family):
                            check=True, timeout=60)
             check_page(udid, RESULTS / f"{family}-files-start.png", "Library", "portrait")
             frame = json.loads((directory / "portrait-frame.json").read_bytes())
-            targets = subprocess.check_output([BUILD / "file-targets", *map(str, frame)], timeout=10)
+            targets = subprocess.check_output([BUILD / "file-targets", *map(str, frame[:4])], timeout=10)
             library = Path((directory / "library-path.txt").read_text())
-            check_files(udid, family, directory, library, RESULTS, json.loads(targets), fixture)
+            check_files(udid, family, directory, library, RESULTS, json.loads(targets), frame[4:], fixture)
         finally:
             # Render in a fresh host with the same installed AU, independent of UI success.
             (directory / "failure.txt").unlink(missing_ok=True)

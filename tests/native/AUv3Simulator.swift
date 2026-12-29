@@ -47,7 +47,8 @@ enum AUv3Simulator {
                       landscape ? size.width > size.height : size.height > size.width else { continue }
                 // AXe taps in screen points. Include the host's safe-area offset.
                 let frame = controller.view.convert(controller.view.bounds, to: scene.screen.coordinateSpace)
-                let bounds = [frame.minX, frame.minY, frame.width, frame.height]
+                let screen = scene.screen.bounds
+                let bounds = [frame.minX, frame.minY, frame.width, frame.height, screen.width, screen.height]
                 try JSONEncoder().encode(bounds).write(
                     to: directory.appendingPathComponent("\(label)-frame.json"), options: .atomic)
                 try "\(size.width) x \(size.height)".write(
