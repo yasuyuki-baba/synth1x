@@ -3,7 +3,7 @@
 
 namespace synth1x::editor::native
 {
-inline constexpr int headerTag=1050,previousPatchTag=1051,nextPatchTag=1052,addTag=1053,versionTag=1054;
+inline constexpr int headerTag=1050,previousPatchTag=1051,nextPatchTag=1052,addTag=1053,versionTag=1054,saveTag=1055;
 inline constexpr int paletteTag=1043;
 inline constexpr int oversamplingTag=1013;
 inline constexpr int displayScaleTag=1014;

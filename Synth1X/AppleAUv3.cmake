@@ -52,9 +52,18 @@ if(NOT IOS)
         "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.entitlements")
 endif()
 if(IOS)
-    target_sources(Synth1XUnit PRIVATE editor/MobileEditor.mm)
-    # Both bundles need native iPad support, including on the simulator.
-    set_target_properties(Synth1XApple Synth1XUnit PROPERTIES XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
+    target_sources(Synth1XUnit PRIVATE editor/MobileEditor.mm editor/MobileDocuments.mm)
+    set_source_files_properties(editor/MobileEditor.mm editor/MobileDocuments.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set(SYNTH1X_APP_GROUP "group.${SYNTH1X_APP_ID}")
+    configure_file(apple/AppGroup.entitlements.in AppGroup.entitlements @ONLY)
+    target_sources(Synth1XCore PRIVATE apple/MobileSettings.mm)
+    set_target_properties(Synth1XCore PROPERTIES OBJCXX_STANDARD 20)
+    target_compile_definitions(Synth1XCore PRIVATE SYNTH1X_IOS_APP_GROUP="${SYNTH1X_APP_GROUP}")
+    target_link_libraries(Synth1XCore PRIVATE "-framework Foundation")
+    set_target_properties(Synth1XApple Synth1XUnit PROPERTIES
+        XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/AppGroup.entitlements"
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
 endif()
 
 # Only the licenses for code and fonts linked into this build.

@@ -16,6 +16,9 @@
 namespace synth1x::host
 {
 namespace fs = std::filesystem;
+#ifdef SYNTH1X_IOS_APP_GROUP
+fs::path mobileSettingsDirectory(const fs::path& previous);
+#endif
 namespace
 {
 fs::path environmentPath(const char *name)
@@ -181,7 +184,12 @@ fs::path PresetFiles::settingsDirectory()
 #endif
     if (home.empty())
         throw std::runtime_error("The user data directory is unavailable.");
+#ifdef SYNTH1X_IOS_APP_GROUP
+    static const auto shared = mobileSettingsDirectory(home / "Synth1X");
+    return shared;
+#else
     return home / "Synth1X";
+#endif
 }
 fs::path PresetFiles::defaultDirectory() { return settingsDirectory() / "Library"; }
 

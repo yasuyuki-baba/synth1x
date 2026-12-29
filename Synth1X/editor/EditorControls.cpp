@@ -624,7 +624,11 @@ void LibraryFiltersControl::OnMouseOut()
 
 SearchControl::SearchControl(const IRECT& bounds, const char* text, const IText& style,
               std::function<void(const char*)> change,const char* placeholder)
-    : IEditableTextControl(bounds,text,style,COLOR_TRANSPARENT), onChange(std::move(change)),placeholder(placeholder) {}
+    : IEditableTextControl(bounds,text,style,COLOR_TRANSPARENT), onChange(std::move(change)),placeholder(placeholder)
+{
+    // Native iOS text fields default to the SDK's seven-character dial limit.
+    SetTextEntryLength(8192);
+}
 
 void SearchControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this);

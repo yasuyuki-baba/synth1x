@@ -140,7 +140,9 @@ void Synth1X::layoutEditor(IGraphics* graphics)
 #ifndef SYNTH1X_AUV3_BUILD
     graphics->AttachCornerResizer(EUIResizerMode::Scale, false);
 #endif
+#ifndef OS_IOS
     graphics->AttachTextEntryControl();
+#endif
     const IText text {Typography::input,appearance.text,"Synth1XUI"};
     graphics->AttachPopupMenuControl(text);
     const auto style = DEFAULT_STYLE.WithColor(kBG,appearance.panel).WithColor(kFG,appearance.control)
@@ -182,9 +184,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         if (activeDownload) cancelDownload();
         else showImportMenu(caller);
     },style,[this](const char* url) { addFromUrl(url); }),addTag);
-#ifndef OS_IOS
-    graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style));
-#endif
+    graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style),saveTag);
     graphics->AttachControl(new PresetDisplayControl(rect(synth1x::editor::editorPresetDisplayBounds),[this](IControl* caller) {
         showPresetMenu(caller);
     },"",style.WithColor(kBG,appearance.display).WithColor(kFG,appearance.display)

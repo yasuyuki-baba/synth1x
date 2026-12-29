@@ -1,5 +1,6 @@
 #include "editor/EditorResize.h"
 #include "editor/MobileEditorLayout.h"
+#include "editor/MobilePresetFile.h"
 #include "editor/EditorDisplayScale.h"
 #include "editor/EditorLibraryScroll.h"
 #include "editor/EditorLibraryNavigation.h"
@@ -298,6 +299,22 @@ TEST(EditorResize, ParentOwnedBoundsKeepTheEffectsAndFooterVisible)
     }
 }
 
+TEST(MobilePresetFile, NamesStayInsideTheLibraryAndExportsUseOneFilename)
+{
+    EXPECT_EQ(mobilePresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1");
+    EXPECT_EQ(mobilePresetPath("Lead.SY1", ""), "Lead.sy1");
+    EXPECT_EQ(mobilePresetPath("A.B", "User/"), "User/A.B.sy1");
+    EXPECT_EQ(mobilePresetName("Lead/Bass:1"), "Lead_Bass_1");
+    EXPECT_EQ(mobilePresetName(""), "Untitled");
+    EXPECT_EQ(mobilePresetName("Pad.Sy1"), "Pad");
+    EXPECT_EQ(mobilePresetName("../Bank"), "_._Bank");
+    for (auto name : {"", " ", ".sy1", "..", "../Pad", "X/Y", "X\\Y", "Lead\n2", "C:Drive"})
+        EXPECT_TRUE(mobilePresetPath(name, "").empty()) << name;
+    for (auto folder : {"..", "/outside", "Live//Pads", "X/../Y", ".hidden", "X\\Y", "C:/Sound"})
+        EXPECT_TRUE(mobilePresetPath("Lead", folder).empty()) << folder;
+    EXPECT_TRUE(mobilePresetPath(std::string(252, 'a'), "").empty());
+}
+
 TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)
 {
     const auto overlaps=[](EditorBounds a,EditorBounds b) {
@@ -316,6 +333,16 @@ TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTarge
         if(height>width) EXPECT_GT(layout.scale,fixedScale);
         else EXPECT_FLOAT_EQ(layout.scale,fixedScale);
 
+        const auto header=mobileLibraryHeader(layout.width);
+        int right=0;
+        for (const auto& field : {header.summary,header.comparison,header.copyA,header.copyB,
+                                  header.add,header.save,header.tabs})
+        {
+            EXPECT_GT(field.x,right);
+            EXPECT_GE(field.width,52);
+            right=field.x+field.width;
+        }
+        EXPECT_EQ(right,layout.width-20);
         const EditorBounds body{20,124,layout.width-40,layout.footer-124};
         const auto checkTargets=[&](const std::vector<EditorBounds>& targets) {
             for(std::size_t i=0;i<targets.size();++i)

@@ -3,6 +3,8 @@
 #include "EditorControls.h"
 #include "EditorStyle.h"
 #include "editor/MobileEditorLayout.h"
+#include "editor/MobilePresetFile.h"
+#include "MobileDocuments.h"
 #include <string_view>
 #import <UIKit/UIKit.h>
 
@@ -30,14 +32,14 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     place(nextPatchTag,{w-224,16,42,62});
     place(parameterTag+editorMasterVolumeControl.parameter,{w-176,12,96,68});
     place(parameterTag+editorPanControl.parameter,{w-80,12,60,68});
-    const int tabs=std::min(360,w/3);
-    const int compare=w-tabs-310;
-    place(bankTag,{20,82,compare-28,30});
-    place(comparisonTag,{compare,82,72,30});
-    place(copyATag,{compare+80,82,52,30});
-    place(copyBTag,{compare+140,82,52,30});
-    place(addTag,{compare+200,82,80,30});
-    place(tabsTag,{w-tabs-20,82,tabs,30});
+    const auto header=mobileLibraryHeader(w);
+    place(bankTag,header.summary);
+    place(comparisonTag,header.comparison);
+    place(copyATag,header.copyA);
+    place(copyBTag,header.copyB);
+    place(addTag,header.add);
+    place(saveTag,header.save);
+    place(tabsTag,header.tabs);
 
     const int y=layout.footer+12;
     place(statusTag,{20,y,w-620,24});
@@ -110,9 +112,7 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
 
 void Synth1X::promptForLibraryUrl()
 {
-    UIView* view = (__bridge UIView*)GetUI()->GetWindow();
-    UIViewController* presenter = view.window.rootViewController;
-    if (!presenter) return;
+    if (!GetUI()) return;
     const std::weak_ptr<int> lifetime = dialogLifetime;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Add from URL"
         message:@"Enter a direct HTTPS link to a .sy1, .zip, .rar or .7z file. The full link is saved locally in plain text for Refresh. Avoid private tokens."
@@ -131,5 +131,70 @@ void Synth1X::promptForLibraryUrl()
             if (!lifetime.expired() && field.text.length)
                 addFromUrl(field.text.UTF8String);
         }]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    presentMobileDialog(GetUI()->GetWindow(), alert);
+}
+
+void Synth1X::promptForMobileSave(const std::string& folder)
+{
+    const std::weak_ptr<int> lifetime = dialogLifetime;
+    const auto generation = browserGeneration.load();
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Save to Library"
+        message:@"Enter a sound name and an optional folder, such as Live/Pads."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"Sound name";
+        field.text = [NSString stringWithUTF8String:mobilePresetName(currentPatch).c_str()];
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"Folder (optional)";
+        field.text = [NSString stringWithUTF8String:folder.c_str()];
+    }];
+    for (UITextField* field in alert.textFields) {
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UITextField* name = alert.textFields.firstObject;
+    UITextField* bank = alert.textFields.lastObject;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) {
+            if (lifetime.expired()) return;
+            NSCharacterSet* separators = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+            const auto path = mobilePresetPath([name.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "",
+                                               [bank.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "");
+            if (generation != browserGeneration.load())
+                browserStatus = "Comparison changed. Choose Save again.";
+            else if (path.empty())
+                browserStatus = "Enter a valid sound name and library folder.";
+            else {
+                writePreset(catalog.root() / path, true);
+                return;
+            }
+            refreshBrowser();
+        }]];
+    presentMobileDialog(GetUI()->GetWindow(), alert);
+}
+
+void Synth1X::exportMobilePreset()
+{
+    if (!GetUI()) return;
+    const std::weak_ptr<int> lifetime = dialogLifetime;
+    try
+    {
+        // Export a snapshot. Picking a destination must not clear the edited
+        // marker, replace the library selection or change either A/B slot.
+        exportMobileDocument(GetUI()->GetWindow(), mobilePresetName(currentPatch) + ".sy1",
+            presetText(currentPatch, browserGeneration.load(), nullptr),
+            [this, lifetime](std::string error) {
+                if (lifetime.expired()) return;
+                browserStatus = error.empty() ? "Preset exported." : error;
+                refreshBrowser();
+            });
+    }
+    catch (const std::exception& e)
+    {
+        browserStatus = e.what();
+        refreshBrowser();
+    }
 }

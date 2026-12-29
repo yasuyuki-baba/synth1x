@@ -12,7 +12,24 @@ enum AUv3Simulator {
                                             atomically: true, encoding: .utf8)
     }
 
+    // The fresh simulator starts with no library. Only the extension scans
+    // it, so reading its cache here checks both ends of the App Group.
+    private static func checkSharedLibrary() async throws {
+        guard let id = Bundle.main.bundleIdentifier,
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(id)")
+        else { throw CocoaError(.fileReadNoPermission) }
+        let cache = container.appendingPathComponent("Library/Application Support/Synth1X/Library/.tags.cache")
+        for _ in 0..<40 {
+            if let data = try? Data(contentsOf: cache), !data.isEmpty { return }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        throw NSError(domain: "Simulator", code: 3, userInfo: [
+            NSLocalizedDescriptionKey: "The AUv3 did not create a readable catalog in group.\(id)"
+        ])
+    }
+
     static func checkEditor(_ controller: UIViewController, unit: AUAudioUnit) async throws {
+        try await checkSharedLibrary()
         // Confirm the hosted view follows the simulator's physical orientation.
         func waitForView(landscape: Bool) async throws {
             let label = landscape ? "landscape" : "portrait"

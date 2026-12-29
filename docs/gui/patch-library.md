@@ -100,6 +100,30 @@ scoped, leave modified navigation keys to the host and coexist with PC-key
 performance while the software keyboard is open. No general Tab focus traversal
 is provided by this patch-selection feature.
 
+## iPhone and iPad
+
+Open **Add... → Add files...** to select one or more `.sy1` sounds or ZIP,
+RAR and 7z banks in Files. **Add folder...** imports supported files in a
+folder and its subfolders. These are independent copies. Import them again
+to pick up changes to the originals. **Refresh** scans the internal library
+and checks only [linked downloads](#add-from-url) for remote changes.
+
+The **Save** button offers the following actions.
+
+- **Save** updates the loose library patch after confirmation. For Init,
+  an archive entry or a linked file, it opens **Save as...**.
+- **Save as...** creates a library patch with a name and an optional
+  subfolder such as `Live/Pads`. Leave the folder blank for the library root.
+- **Export...** sends the current sound, including edits, to Files as a
+  Synth1X `.sy1` file. It preserves the library selection and edited marker.
+
+Tap a search or manual tag field to use the device keyboard. To assign a
+Program Change slot, load a favorite and choose **MIDI → Program Change... →
+Assign**. The app and DAW instances share the on-device library through an
+[App Group](../apple-auv3.md#check-the-ios-sound-library). Use **Refresh** to
+pick up changes from another instance. Choosing a different library root and
+opening the library folder in the file manager are desktop-only actions.
+
 ## Add from URL
 
 Choose **Add... → Add from URL...** and paste a direct HTTPS link to a

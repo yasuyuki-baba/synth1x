@@ -44,7 +44,8 @@ and launches the app with its embedded AUv3.
   The [simulator host](../tests/native/AUv3Simulator.swift) confirms the AU
   view follows the scene orientation and recalls each tab through the AU's
   saved session. The [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
-  tab, header position, labels and panel coverage.
+  tab, header position, labels and panel coverage. The host also reads the
+  new library cache created by the AUv3 through the shared App Group.
 - Listen to `iPad-midi.wav` and `iPhone-midi.wav` for a single Init note.
   A fresh launch of the host renders the installed AUv3 offline at 48 kHz
   with 256-frame blocks. The test sends MIDI note 60 at velocity 100,
@@ -92,7 +93,9 @@ or publish the app.
 1. Open the generated Synth1X.xcodeproj, configure signing for Synth1XApple
    and Synth1XUnit and run Synth1XApple. For custom registered identifiers,
    reconfigure with e.g. `cmake -S . -B build/iplug-auv3-ios -DSYNTH1X_APP_ID=your.bundle.id`.
-   The extension ID adds `.AUv3`.
+   The extension ID adds `.AUv3`. On iOS, register the App Group
+   `group.<app bundle identifier>` and enable it for both targets in the
+   provisioning profiles. The default is `group.io.github.yasuyuki-baba.Synth1XApple`.
 2. Verify the Synth1X panel appears. Show the keyboard, play notes and
    check that opening and closing the keyboard fits the whole panel.
    Rotate the device and try a small host view.
@@ -109,13 +112,27 @@ the space provided by the app or DAW, including split windows. The app keeps
 controls clear of the camera and home indicator. The separate desktop palette
 window is disabled.
 
-On iOS, **Add...** offers the document picker and
-[Add from URL...](gui/patch-library.md#add-from-url). The extension uses an
-ephemeral HTTPS session and keeps the downloaded file and link in its own
-sandbox across launches. **Refresh** checks linked files for updates.
-**Unlink URL...** stops updates and lets you keep or delete the cached file.
-Folder import and Save are unavailable. Desktop settings and libraries
-remain separate.
+## Check the iOS sound library
+
+The container app displays the AUv3 editor. Both targets use the same App
+Group. On first use, the extension copies its previous private library and
+settings when the group has no Synth1X data yet. The original stays intact.
+A development build without group access falls back to extension storage.
+The desktop library remains separate.
+
+1. In **Add...**, try **Add files...** with two patches and an archive,
+   then **Add folder...** with nested banks. Try both local Files storage
+   and iCloud Drive. Check duplicate names, cancellation, folder names and
+   reopening the editor after the original files move.
+2. Select a patch, edit it and use **Save → Save as...** with a new folder.
+   Check overwrite confirmation with **Save**. Export a further edit to Files
+   and reimport it. Check the edited marker before reimporting.
+3. Mark the saved sound as a favorite, edit tags and assign a free slot under
+   **MIDI → Program Change...**. Open another instance in a DAW. Refresh its
+   library and check that the same favorite, tags and slot are available.
+   Each instance keeps its own sound, A/B edits and filters.
+4. Check [Add from URL...](gui/patch-library.md#add-from-url), **Refresh** and
+   **Unlink URL...**. Try a refresh offline and play the cached patch again.
 
 The dedicated build leaves the desktop installer and Developer ID release
 workflow unchanged. Store distribution still requires signed device tests,

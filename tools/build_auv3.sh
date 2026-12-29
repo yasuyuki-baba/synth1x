@@ -33,14 +33,22 @@ for bundle in "$app" "$unit"; do
   plist="$bundle/${contents}Info.plist"
   plutil -lint "$plist"
   if [[ "$platform" == iOS ]]; then
-    python3 - "$plist" <<'PY'
+    python3 - "$plist" "$build/Synth1X/AppGroup.entitlements" <<'PY'
 import plistlib
 import sys
 
 with open(sys.argv[1], "rb") as file:
-    families = plistlib.load(file).get("UIDeviceFamily", [])
+    info = plistlib.load(file)
+families = info.get("UIDeviceFamily", [])
 if not isinstance(families, list) or 1 not in families or 2 not in families:
     sys.exit(f"{sys.argv[1]} must support iPhone and iPad, got UIDeviceFamily={families}")
+with open(sys.argv[2], "rb") as file:
+    groups = plistlib.load(file).get("com.apple.security.application-groups")
+app_id = info["CFBundleIdentifier"]
+if "NSExtension" in info:
+    app_id = app_id.removesuffix(".AUv3")
+if groups != ["group." + app_id]:
+    sys.exit(f"Incorrect App Group for {sys.argv[1]}: {groups}")
 PY
   fi
   executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")

@@ -12,6 +12,7 @@
 #include <array>
 #include <memory>
 #include <future>
+#include <functional>
 #include <mutex>
 #include <condition_variable>
 
@@ -84,6 +85,8 @@ private:
     int displayedOversampling=0;
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
 #ifdef OS_IOS
+    void promptForMobileSave(const std::string& folder);
+    void exportMobilePreset();
     void resizeMobileEditor(iplug::igraphics::IGraphics& graphics,int width,int height);
 #endif
     void layoutEditor(iplug::igraphics::IGraphics* graphics);
@@ -99,14 +102,14 @@ private:
     std::size_t libraryRows();
     void refreshBrowser();
     void showPresetMenu(iplug::igraphics::IControl* caller);
-    void promptForBank();
-    void promptForFolder();
+    void promptForImport(bool folder);
     void showImportMenu(iplug::igraphics::IControl* caller);
     void promptForLibraryUrl();
     void addFromUrl(const std::string& text);
     void startDownload(synth1x::host::LibraryUrl source);
     void cancelDownload();
-    void importBanks(std::vector<std::string> paths,
+    void importBanks(std::vector<std::string> paths);
+    void startImport(std::function<std::vector<std::string>()> readFiles,
                      std::unique_ptr<synth1x::host::DownloadedLibraryFile> download = {});
     void reloadCatalog(bool refreshUrls = false);
     void showUnlinkMenu(iplug::igraphics::IControl* caller);
@@ -131,6 +134,8 @@ private:
     bool loadCatalogPatch(const synth1x::host::CatalogPatch&);
     void pollMidiProgram();
     void showProgramAssignment(iplug::igraphics::IControl*, const std::string& id, float x, float y);
+    void populateProgramChoices(iplug::igraphics::IPopupMenu& choices, const std::string& id,
+                                const std::array<std::string, synth1x::host::PatchCatalog::programCount>& assignments);
     void showProgramAssignments(iplug::igraphics::IControl*);
     void stepPatch(int direction);
     void notifyHostOfPatch();
@@ -140,6 +145,7 @@ private:
     bool changeComparison(int slot, ComparisonAction action);
     void savePreset(bool saveAs);
     void showSaveMenu(iplug::igraphics::IControl*);
+    std::string presetText(const std::string& name, uint64_t generation, synth1x::host::PresetBrowserState* snapshot);
     void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {});
     synth1x::host::PresetBrowserState captureBrowser() const;
     bool consumeRestoredBrowser();

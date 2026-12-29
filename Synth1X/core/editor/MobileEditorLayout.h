@@ -14,6 +14,19 @@ inline EditorBounds mapEditorBounds(EditorBounds item,EditorBounds from,EditorBo
     return {x(item.x),y(item.y),x(item.x+item.width)-x(item.x),y(item.y+item.height)-y(item.y)};
 }
 
+struct MobileLibraryHeader
+{
+    EditorBounds summary, comparison, copyA, copyB, add, save, tabs;
+};
+
+inline MobileLibraryHeader mobileLibraryHeader(int width)
+{
+    const int tabs=std::min(360,width-520);
+    const int left=width-tabs-380;
+    return {{20,82,left-28,30},{left,82,72,30},{left+80,82,52,30},{left+140,82,52,30},
+            {left+200,82,80,30},{left+288,82,64,30},{width-tabs-20,82,tabs,30}};
+}
+
 struct MobileEditorLayout
 {
     int width,height,footer;

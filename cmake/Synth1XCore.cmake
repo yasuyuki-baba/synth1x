@@ -95,4 +95,8 @@ function(synth1x_add_core target)
     target_compile_features(${target} PUBLIC cxx_std_20)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 endfunction()
+if(IOS AND SYNTH1X_BUILD_IPLUG2)
+    # The AUv3 build adds an App Group path resolver to this target.
+    enable_language(OBJCXX)
+endif()
 synth1x_add_core(Synth1XCore)
