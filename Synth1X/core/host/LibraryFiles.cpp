@@ -11,6 +11,9 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <stdio.h>
+#elif defined(__linux__)
+#include <fcntl.h>
+#include <stdio.h>
 #endif
 
 namespace synth1x::host
@@ -32,27 +35,37 @@ std::string libraryPathUtf8(const fs::path& path)
     return {bytes.begin(), bytes.end()};
 }
 
-// A sibling temporary is renamed only after a complete write. Never truncate the
-// existing destination. Exclusive temporary creation avoids sharing instances.
+#ifdef SYNTH1X_MACOS_FILE_PICKER
+fs::path macReplacementDirectory(const fs::path& destination);
+#endif
+
+static fs::path createStagingDirectory(const fs::path& destination)
+{
+    std::error_code error;
+    fs::create_directories(destination.parent_path(), error);
+    static std::atomic<unsigned> serial{};
+    for (int attempt = 0; !error && attempt < 100; ++attempt)
+    {
+        const auto candidate = destination.parent_path() /
+            (libraryWritePrefix + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+             "-" + std::to_string(serial++));
+        if (fs::create_directory(candidate, error))
+            return candidate;
+    }
+#ifdef SYNTH1X_MACOS_FILE_PICKER
+    if (error == std::errc::permission_denied || error == std::errc::operation_not_permitted)
+        return macReplacementDirectory(destination);
+#endif
+    throw std::runtime_error(error ? error.message() : "Cannot create temporary directory.");
+}
+
+// Publish only a complete write. Never truncate the existing destination.
 bool writeLibraryFile(const fs::path &destination, const std::string &bytes, bool replace, std::string &error)
 {
     fs::path staging;
     try
     {
-        fs::create_directories(destination.parent_path());
-        static std::atomic<unsigned> serial{};
-        for (int attempt = 0; attempt < 100; ++attempt)
-        {
-            staging = destination.parent_path() /
-                      (libraryWritePrefix +
-                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" +
-                       std::to_string(serial++));
-            if (fs::create_directory(staging))
-                break;
-            staging.clear();
-        }
-        if (staging.empty())
-            throw std::runtime_error("Cannot create temporary directory.");
+        staging = createStagingDirectory(destination);
         auto temporary = staging / "data";
         {
             std::ofstream out(temporary, std::ios::binary);
@@ -74,8 +87,11 @@ bool writeLibraryFile(const fs::path &destination, const std::string &bytes, boo
 #else
         if (!replace)
         {
-            // Publish without overwriting a concurrently created destination.
-            fs::create_hard_link(temporary, destination);
+            // Keep no-replace semantics even on Linux volumes without hard links.
+#if defined(__linux__) && defined(RENAME_NOREPLACE)
+            if (renameat2(AT_FDCWD, temporary.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) != 0)
+#endif
+                fs::create_hard_link(temporary, destination);
         }
         else
             fs::rename(temporary, destination);
