@@ -81,12 +81,12 @@ DAW. Then [reopen your DAW and rescan](#load-and-play).
 The Linux build is experimental. It targets x86_64 on Ubuntu 24.04
 (glibc 2.39) or a compatible newer distribution. The editor requires X11
 and OpenGL 3. Wayland sessions need XWayland. Runtime dependencies include
-GTK3, FreeType, fontconfig, ALSA, JACK and PulseAudio.
+GTK3, FreeType, fontconfig, ALSA, JACK, PulseAudio and libcurl.
 
 On Ubuntu 24.04, install any missing runtime dependencies with this command.
 
 ```sh
-sudo apt-get install libgtk-3-0t64 libasound2t64 libjack-jackd2-0 libpulse0 libgl1
+sudo apt-get install libgtk-3-0t64 libasound2t64 libjack-jackd2-0 libpulse0 libgl1 libcurl4t64
 ```
 
 Extract `Synth1X-linux.tar.gz` on Linux to preserve permissions and symlinks.
