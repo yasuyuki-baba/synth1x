@@ -28,8 +28,11 @@ A hosted fallback runs only the desktop tests. The public workflow never
 schedules a job directly on the personal Mac.
 
 For a branch without a PR, the owner can dispatch **Mac build** in the
-private build repository with task `synth1x`, runner `auto` and the reviewed
-full commit SHA. Check the private run summary for the selected runner and
+private build repository with task `synth1x` and the reviewed full commit
+SHA. Select `local` when the Mac is online and idle. This goes directly to
+the Mac and will queue if it is unavailable. The `auto` option uses a
+GitHub-hosted Linux job to check availability and can fall back to a hosted
+desktop build. Check the private run summary for the selected runner and
 any missing iOS runtime. Download **AUv3-simulator-screenshots** from that
 run within 14 days. The suite creates fresh iPad and iPhone simulators
 and launches the app with its embedded AUv3.
