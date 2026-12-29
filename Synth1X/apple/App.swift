@@ -51,6 +51,13 @@ final class Player: ObservableObject {
             }
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: nil)
+            #if targetEnvironment(simulator)
+            // A headless runner can have no live audio output. Allocate the AU
+            // resources for the UI check using the MIDI test's offline format.
+            if CommandLine.arguments.contains("--check-rotation") {
+                try AUv3Simulator.enableOfflineMode(engine)
+            }
+            #endif
             try engine.start()
             editor = Editor(controller: controller)
         } catch {

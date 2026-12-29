@@ -83,14 +83,19 @@ enum AUv3Simulator {
         }
     }
 
+    private static let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    private static let frames: AVAudioFrameCount = 256
+
+    static func enableOfflineMode(_ engine: AVAudioEngine) throws {
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: frames)
+    }
+
     static func render(_ node: AVAudioUnit) throws {
         let engine = AVAudioEngine()
-        let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
-        let frames: AVAudioFrameCount = 256
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
-        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: frames)
+        try enableOfflineMode(engine)
         try engine.start()
         defer { engine.stop() }
         guard let send = node.auAudioUnit.scheduleMIDIEventBlock else { throw CocoaError(.featureUnsupported) }
