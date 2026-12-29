@@ -17,7 +17,7 @@ def find(items, name):
             return point
         if name.endswith(".sy1") and title.startswith(normalize(name[:-4])):
             return point
-        if name == "Synth1X" and title.startswith("synth"):
+        if name == "Synth1X" and title.startswith("synth") and len(title) > 5:
             return point
     return None
 
@@ -57,6 +57,8 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
             raise RuntimeError(f"Expected a fresh destination for {destination.name}")
         tap(points["save" if exporting else "add"])
         tap(points["export" if exporting else "files"])
+        # The remote service can take several seconds to present on first use.
+        time.sleep(2)
         selected = False
         visited = set()
         deadline = time.monotonic() + 45
@@ -72,8 +74,16 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
             if labels != last_labels:
                 print(f"{family} Files {stage}: {items[:40]}", flush=True)
                 last_labels = labels
+            # The editor logo and the destination folder have the same name.
+            # Never send picker taps to an opening or dismissed sheet.
+            if not items or any(name in labels for name in ("All banks", "Clear filters", "Oversampling")):
+                time.sleep(0.4)
+                continue
             folder = find(items, "Synth1X")
-            in_folder = find(items, source.name) or (folder and "Synth1X" in visited)
+            # The folder title is centered above the files. The same label
+            # under a folder icon on the parent screen is a navigation target.
+            in_folder = find(items, source.name) or (folder and
+                0.4 * screen[0] < folder[0] < 0.7 * screen[0] and folder[1] < screen[1] / 3)
             # Compact iOS toolbars can use a checkmark in place of the
             # action label. Only consider it while the local folder is open.
             checkmark = None
@@ -85,19 +95,25 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
                 confirm = find(items, "Open") or find(items, "Done") or checkmark
                 if not exporting and confirm and "Open" not in visited:
                     visited.add("Open")
+                    print(f"{family} Files {stage}: confirm at {confirm}", flush=True)
                     tap(confirm)
             elif exporting and in_folder and (find(items, "Save") or checkmark):
-                tap(find(items, "Save") or checkmark)
+                confirm = find(items, "Save") or checkmark
+                print(f"{family} Files {stage}: save at {confirm}", flush=True)
+                tap(confirm)
                 selected = True
             elif not exporting and find(items, destination.name):
-                tap(find(items, destination.name))
+                point = find(items, destination.name)
+                print(f"{family} Files {stage}: select at {point}", flush=True)
+                tap(point)
                 selected = True
             else:
                 # Start in Recents, Browse, or the previously selected folder.
                 for name in ("Synth1X", f"On My {family}", "Browse", "Locations", "Show Sidebar"):
                     point = find(items, name)
-                    if point and name not in visited:
+                    if point and not in_folder and name not in visited:
                         visited.add(name)
+                        print(f"{family} Files {stage}: {name} at {point}", flush=True)
                         tap(point)
                         break
                 else:
