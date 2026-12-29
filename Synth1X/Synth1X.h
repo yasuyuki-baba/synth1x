@@ -3,6 +3,7 @@
 #include "ProcessorBridge.h"
 #include "PatchCatalog.h"
 #include "host/PatchComparison.h"
+#include "host/LibraryUrl.h"
 #include "editor/ComputerKeyboard.h"
 #include "editor/EditorLibraryFilters.h"
 #include "editor/EditorLibraryStatus.h"
@@ -14,7 +15,7 @@
 #include <mutex>
 #include <condition_variable>
 
-namespace synth1x::editor::native {class EditorPaletteWindow;}
+namespace synth1x::editor::native {class EditorPaletteWindow; struct LibraryDownload;}
 
 class Synth1X final : public iplug::Plugin, public synth1x::editor::PaletteOwner
 {
@@ -101,7 +102,12 @@ private:
     void promptForBank();
     void promptForFolder();
     void showImportMenu(iplug::igraphics::IControl* caller);
-    void importBanks(std::vector<std::string> paths);
+    void promptForLibraryUrl();
+    void addFromUrl(const std::string& text);
+    void startDownload(synth1x::host::LibraryUrl source);
+    void cancelDownload();
+    void importBanks(std::vector<std::string> paths,
+                     std::unique_ptr<synth1x::host::DownloadedLibraryFile> download = {});
     void reloadCatalog(bool queueIfBusy = false);
     void showImportConflict();
     void pollLibraryJob();
@@ -154,6 +160,7 @@ private:
     struct LibraryJob {
         synth1x::host::PatchCatalog catalog;
         synth1x::host::PresetImportResult imported;
+        std::unique_ptr<synth1x::host::DownloadedLibraryFile> downloaded;
         std::string error;
         uint64_t generation = 0;
         std::string savedId, savedName;
@@ -161,6 +168,7 @@ private:
     };
     void applyLibraryJob(LibraryJob result);
     std::future<LibraryJob> libraryJob;
+    std::shared_ptr<synth1x::editor::native::LibraryDownload> activeDownload;
     synth1x::editor::LibraryOperation libraryOperation=synth1x::editor::LibraryOperation::scan;
     std::shared_ptr<ImportPrompt> importPrompt;
     bool conflictShown = false;

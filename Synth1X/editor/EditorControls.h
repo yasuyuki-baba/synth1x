@@ -10,6 +10,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace synth1x::editor::native
 {
@@ -22,6 +23,18 @@ class ActionButtonControl : public IVButtonControl
 public:
     ActionButtonControl(const IRECT& bounds, IActionFunction action, const char* label,
                         const IVStyle& style);
+};
+
+// On desktop the SDK sends URL text entry completion to the Add button.
+class LibraryAddControl final : public ActionButtonControl
+{
+public:
+    LibraryAddControl(const IRECT& bounds, IActionFunction action, const IVStyle& style,
+                      std::function<void(const char*)> submit)
+        : ActionButtonControl(bounds, std::move(action), "Add...", style), submit(std::move(submit)) {}
+    void OnTextEntryCompletion(const char* text, int) override { submit(text); }
+private:
+    std::function<void(const char*)> submit;
 };
 
 // Keep the complete filter label across changes to the toolbar width.

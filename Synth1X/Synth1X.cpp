@@ -242,6 +242,9 @@ bool Synth1X::consumeRestoredBrowser()
 }
 Synth1X::~Synth1X()
 {
+#if IPLUG_EDITOR
+    cancelDownload();
+#endif
 #if IPLUG_EDITOR && !defined(SYNTH1X_AUV3_BUILD)
     closePaletteEditor();
 #endif

@@ -5,7 +5,7 @@
 
 namespace synth1x::editor
 {
-enum class LibraryOperation { scan, addSounds, saveSound };
+enum class LibraryOperation { scan, download, addSounds, saveSound };
 struct EditorLibraryStatusInput
 {
     bool busy=false, ready=false, registeredOnly=false;
@@ -25,6 +25,9 @@ inline EditorLibraryStatus editorLibraryStatus(const EditorLibraryStatusInput& i
             case LibraryOperation::scan:
                 result.matches=input.ready ? "Updating library..." : "Loading library...";
                 result.emptyDetail="Scanning files and preparing automatic tags.";break;
+            case LibraryOperation::download:
+                result.matches="Downloading...";
+                result.emptyDetail="Use Cancel in the header to stop the download.";break;
             case LibraryOperation::addSounds:
                 result.matches="Adding sounds...";
                 result.emptyDetail="Registering sounds and preparing automatic tags.";break;

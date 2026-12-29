@@ -4,6 +4,8 @@
 #include "EditorStyle.h"
 #include "IPopupMenuControl.h"
 #include "EditorControlTags.h"
+#include "LibraryDownload.h"
+#include "host/LibraryFiles.h"
 #include "editor/EditorPages.h"
 #include "editor/EditorBankMenu.h"
 #include "editor/EditorLibraryNavigation.h"
@@ -22,6 +24,7 @@ using namespace iplug::igraphics;
 using namespace synth1x::editor::native;
 
 namespace {
+constexpr auto urlHint = "Paste a direct HTTPS link to a .sy1, .zip, .rar or .7z file and press Enter";
 std::vector<synth1x::editor::EditorBankMenuRow> libraryBankRows(const std::vector<synth1x::host::CatalogBank>& banks)
 {
     std::vector<std::pair<std::string,std::string>> entries;
@@ -102,6 +105,7 @@ void Synth1X::refreshBrowser()
         control->SetDisabled(libraryJob.valid());
         control->SetTooltip(tag==copyATag ? "Replace B with A, including edits." : "Replace A with B, including edits.");
     }
+    setButton(addTag, activeDownload ? "Cancel" : "Add...");
     setText(statusTag,browserStatus);
     setText(librarySearchTag, libraryFilter.query);
     std::string bankLabel = "All banks";
@@ -501,6 +505,7 @@ void Synth1X::pollLibraryJob()
         }
         catch (const std::exception &e)
         {
+            activeDownload.reset();
             browserStatus = e.what();
         }
         refreshBrowser();
@@ -519,7 +524,7 @@ void Synth1X::applyLibraryJob(LibraryJob result)
     const bool current = result.generation == browserGeneration.load();
     const bool succeeded = result.error.empty() &&
         (operation != LibraryOperation::addSounds || result.imported.catalogReady);
-    if (succeeded)
+    if (succeeded && operation != LibraryOperation::download)
     {
         catalog = std::move(result.catalog);
         catalogLoaded = true;
@@ -530,6 +535,21 @@ void Synth1X::applyLibraryJob(LibraryJob result)
             if (!succeeded)
                 browserStatus = result.error;
             break;
+        case LibraryOperation::download:
+        {
+            const auto request = std::move(activeDownload);
+            if (request->cancelled.load() || !current)
+                browserStatus = "Download cancelled.";
+            else if (!succeeded)
+            {
+                browserStatus = result.error;
+                if (auto* ui = GetUI())
+                    ui->ShowMessageBox(browserStatus.c_str(), "Add from URL", kMB_OK);
+            }
+            else
+                importBanks({}, std::move(result.downloaded));
+            break;
+        }
         case LibraryOperation::addSounds:
             if (current)
             {
@@ -591,7 +611,94 @@ void Synth1X::reloadCatalog(bool queueIfBusy)
     browserStatus.clear();
     refreshBrowser();
 }
-void Synth1X::importBanks(std::vector<std::string> paths)
+#ifndef OS_IOS
+void Synth1X::promptForLibraryUrl()
+{
+    auto* ui = GetUI();
+    if (!ui) return;
+    showPage(synth1x::editor::editorLibraryView);
+    auto* button = ui->GetControlWithTag(addTag);
+    button->SetTextEntryLength(8192);
+    ui->CreateTextEntry(*button, IText(Typography::input, COLOR_BLACK, "Synth1XUI", EAlign::Near),
+                        IRECT(20,136,1260,172), urlHint);
+}
+#endif
+
+void Synth1X::addFromUrl(const std::string& text)
+{
+    if (text.empty() || text == urlHint || !GetUI()) return;
+    try
+    {
+        auto source = synth1x::host::parseLibraryUrl(text);
+#ifdef OS_IOS
+        // The native URL prompt already has an explicit Download action.
+        startDownload(std::move(source));
+#else
+        // The SDK also commits text when clicking outside the field. Always
+        // confirm before contacting a server and keep query strings private.
+        const auto origin = source.url.substr(0, source.url.find('/', 8));
+        const auto message = "Download " + synth1x::host::libraryPathUtf8(source.filename) +
+                             " from " + origin + " and add it to the library?";
+        const std::weak_ptr<int> lifetime = dialogLifetime;
+        GetUI()->ShowMessageBox(message.c_str(), "Add from URL", kMB_YESNO,
+            [this, lifetime, source=std::move(source)](EMsgBoxResult result) mutable {
+                if (!lifetime.expired() && result == kYES)
+                    startDownload(std::move(source));
+            });
+#endif
+    }
+    catch (const std::exception& e)
+    {
+        browserStatus = e.what();
+        refreshBrowser();
+        GetUI()->ShowMessageBox(browserStatus.c_str(), "Add from URL", kMB_OK);
+    }
+}
+
+void Synth1X::startDownload(synth1x::host::LibraryUrl source)
+{
+    if (libraryJob.valid())
+    {
+        browserStatus = "Please wait for the current library operation.";
+        refreshBrowser();
+        return;
+    }
+    const auto generation = browserGeneration.load();
+    auto request = std::make_shared<LibraryDownload>(source.url, source.limit);
+    libraryJob = std::async(std::launch::async,
+        [source=std::move(source), request, generation, root=catalog.root()] {
+            LibraryJob job{synth1x::host::PatchCatalog(root)};
+            job.generation = generation;
+            downloadLibraryFile(*request);
+            job.error = std::move(request->error);
+            if (job.error.empty() && !request->cancelled.load())
+            {
+                try
+                {
+                    job.downloaded = std::make_unique<synth1x::host::DownloadedLibraryFile>(
+                        source, std::move(request->bytes));
+                }
+                catch (const std::exception& e)
+                {
+                    job.error = e.what();
+                }
+            }
+            return job;
+        });
+    activeDownload = std::move(request);
+    libraryOperation = synth1x::editor::LibraryOperation::download;
+    browserStatus = "Downloading sound file...";
+    showPage(synth1x::editor::editorLibraryView);
+    refreshBrowser();
+}
+
+void Synth1X::cancelDownload()
+{
+    if (activeDownload) activeDownload->cancelled.store(true);
+}
+
+void Synth1X::importBanks(std::vector<std::string> paths,
+                          std::unique_ptr<synth1x::host::DownloadedLibraryFile> download)
 {
     if (libraryJob.valid())
     {
@@ -605,8 +712,9 @@ void Synth1X::importBanks(std::vector<std::string> paths)
     auto generation = browserGeneration.load();
     libraryJob = std::async(
         std::launch::async,
-        [root, paths=std::move(paths), prompt, generation]
+        [root, paths=std::move(paths), prompt, generation, download=std::move(download)]() mutable
         {
+            if (download) paths.push_back(synth1x::host::libraryPathUtf8(download->path()));
             LibraryJob job{synth1x::host::PatchCatalog(root)};
             job.generation = generation;
             job.catalog.registerBatch(
@@ -636,12 +744,15 @@ void Synth1X::showImportMenu(IControl *caller)
 {
     presetMenu = std::make_unique<IPopupMenu>("Add sounds");
     presetMenu->AddItem("Add .zip/.rar/.7z bank or .sy1 file...");
+    presetMenu->AddItem("Add from URL...");
+#ifndef OS_IOS
     presetMenu->AddItem("Add folder of .sy1 sounds...");
     presetMenu->AddItem("Open library folder");
     presetMenu->AddItem("Save");
     presetMenu->AddItem("Save as...");
     presetMenu->AddItem("Show all sounds");
     presetMenu->AddItem("Choose library folder...");
+#endif
     presetMenu->SetFunction(
         [this](IPopupMenu *menu)
         {
@@ -649,19 +760,22 @@ void Synth1X::showImportMenu(IControl *caller)
             if (index == 0)
                 promptForBank();
             else if (index == 1)
+                promptForLibraryUrl();
+#ifndef OS_IOS
+            else if (index == 2)
                 promptForFolder();
-            else if (index == 3)
-                savePreset(false);
             else if (index == 4)
-                savePreset(true);
+                savePreset(false);
             else if (index == 5)
+                savePreset(true);
+            else if (index == 6)
             {
                 libraryFilter = {};
                 resultOffset = 0;
                 browserStatus.clear();
                 refreshBrowser();
             }
-            else if (index == 6)
+            else if (index == 7)
             {
                 if (libraryJob.valid())
                     return;
@@ -687,7 +801,7 @@ void Synth1X::showImportMenu(IControl *caller)
                         refreshBrowser();
                     });
             }
-            else if (index == 2)
+            else if (index == 3)
             {
                 try
                 {
@@ -707,6 +821,7 @@ void Synth1X::showImportMenu(IControl *caller)
                 }
                 refreshBrowser();
             }
+#endif
         });
     caller->GetUI()->CreatePopupMenu(*caller, *presetMenu, caller->GetRECT());
 }

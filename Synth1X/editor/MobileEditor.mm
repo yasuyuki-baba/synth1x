@@ -107,3 +107,29 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     place(autoTagsTag,library.autoTags);
     graphics.SetAllControlsDirty();
 }
+
+void Synth1X::promptForLibraryUrl()
+{
+    UIView* view = (__bridge UIView*)GetUI()->GetWindow();
+    UIViewController* presenter = view.window.rootViewController;
+    if (!presenter) return;
+    const std::weak_ptr<int> lifetime = dialogLifetime;
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Add from URL"
+        message:@"Enter a direct HTTPS link to a .sy1, .zip, .rar or .7z file."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"https://";
+        field.keyboardType = UIKeyboardTypeURL;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UITextField* field = alert.textFields.firstObject;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Download" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) {
+            if (!lifetime.expired() && field.text.length)
+                addFromUrl(field.text.UTF8String);
+        }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}

@@ -130,11 +130,14 @@ packages (Ubuntu/Debian names):
 
 ```sh
 sudo apt-get install ninja-build pkg-config \
-  libfreetype-dev libfontconfig-dev \
+  libfreetype-dev libfontconfig-dev libcurl4-openssl-dev \
   libx11-dev libx11-xcb-dev libxcb1-dev libxi-dev libxext-dev libxrender-dev \
   libxrandr-dev libxfixes-dev libxcursor-dev libgl-dev libgtk-3-dev \
   libasound2-dev libjack-jackd2-dev libpulse-dev
 ```
+
+Native Linux targets use libcurl 7.84 or newer for HTTPS library downloads.
+The SDK-free targets do not require libcurl.
 
 From the product root:
 

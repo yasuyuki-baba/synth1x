@@ -95,7 +95,7 @@ iplug_add_plugin(Synth1X
     FORMATS ${synth1x_iplug_formats}
     UI IGRAPHICS
     DEFINES _USE_MATH_DEFINES
-    LINK Synth1XCore Synth1XEditorFonts
+    LINK Synth1XCore Synth1XEditorFonts ${synth1x_download_library}
 )
 
 if(TARGET Synth1X-au)

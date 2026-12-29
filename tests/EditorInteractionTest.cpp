@@ -58,6 +58,10 @@ TEST(EditorLibraryStatus, RefreshRetainsKnownSizeAndReturnsToTheMatchingRange)
 TEST(EditorLibraryStatus, ImportAndSaveActivityEndsWhenTheJobFinishes)
 {
     EditorLibraryStatusInput input;input.ready=true;input.busy=true;input.sounds=8;input.matches=8;
+    input.operation=LibraryOperation::download;
+    const auto downloading=editorLibraryStatus(input);
+    EXPECT_EQ(downloading.summary,"8 sounds / Downloading...");
+    EXPECT_NE(downloading.emptyDetail.find("Cancel"),std::string::npos);
     input.operation=LibraryOperation::addSounds;
     EXPECT_EQ(editorLibraryStatus(input).matches,"Adding sounds...");
     input.operation=LibraryOperation::saveSound;

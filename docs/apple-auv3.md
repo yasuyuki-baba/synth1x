@@ -108,8 +108,10 @@ The host sets the zoom. On iOS the [editor layout](gui/README.md) adapts to
 the space provided by the app or DAW, including split windows. The app keeps
 controls clear of the camera and home indicator. The separate desktop palette
 window is disabled.
-On iOS the Add button uses the document picker for individual files. Folder
-import and Save are unavailable. Sandbox storage is separate from desktop
+On iOS, **Add...** offers the document picker and
+[Add from URL...](gui/patch-library.md#add-from-url). The extension uses
+an ephemeral HTTPS session and imports into its own library. Folder import
+and Save are unavailable. Sandbox storage is separate from desktop
 product settings and libraries.
 
 The dedicated build leaves the desktop installer and Developer ID release

@@ -100,6 +100,26 @@ scoped, leave modified navigation keys to the host and coexist with PC-key
 performance while the software keyboard is open. No general Tab focus traversal
 is provided by this patch-selection feature.
 
+## Add from URL
+
+Choose **Add... → Add from URL...** and paste a direct HTTPS link to a
+`.sy1` patch or a `.zip`, `.rar` or `.7z` bank. On desktop, press Enter
+and confirm the file and site. On iPhone or iPad, tap **Download**.
+Use **Cancel** in the header to stop the transfer. The current sound stays
+loaded. The existing conflict choices apply when the filename is in use.
+
+The link must point to a file with a supported extension in its path.
+Web pages and links requiring sign-in are unsupported. Query parameters
+can authorize a download but are never part of the saved filename.
+Only HTTPS redirects are allowed, up to five. Limits are 4 MiB per patch
+and 64 MiB per bank. A download must contain at least one readable sound
+with a patch version or parameter data. Use local file import for legacy
+patches containing only a title.
+
+The library stores a local copy. Refresh and session recall work offline
+and never fetch the URL again. If a host blocks networking, download the
+file in a browser and add it from disk.
+
 ## Files and registration
 
 The configured user directory is recursively scanned for `.sy1` files and `.sy1`

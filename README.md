@@ -39,8 +39,9 @@ had less than 0.1% error. See the [audio comparison](#synth1-audio-comparison)
 for the full range of results and what accounts for the largest differences.
 
 - Loads Synth1 patches (`.sy1`).
-- Browse ZIP, RAR, and 7z banks directly in a searchable library with tags
-  and favorites.
+- Import patches and ZIP, RAR, or 7z banks from disk or a
+  [direct HTTPS link](docs/gui/patch-library.md#add-from-url). Search by name,
+  filter by tags, and mark favorites.
 - Runs on Windows, macOS (Apple Silicon), and Linux (experimental) as VST3,
   CLAP, or standalone. AUv2 is available on macOS.
 - Free and open source under [GPL-3.0-or-later](LICENSE).

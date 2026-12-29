@@ -47,6 +47,10 @@ set_target_properties(Synth1XApple PROPERTIES
     XCODE_EMBED_APP_EXTENSIONS_CODE_SIGN_ON_COPY YES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XApple.plist.in")
 add_dependencies(Synth1XApple Synth1XUnit)
+if(NOT IOS)
+    set_target_properties(Synth1XUnit PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
+        "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.entitlements")
+endif()
 if(IOS)
     target_sources(Synth1XUnit PRIVATE editor/MobileEditor.mm)
     # Both bundles need native iPad support, including on the simulator.

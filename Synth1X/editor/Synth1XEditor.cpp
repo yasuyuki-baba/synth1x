@@ -178,12 +178,11 @@ void Synth1X::layoutEditor(IGraphics* graphics)
 #endif
     refreshEditorScale();
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
-#ifdef OS_IOS
-    // The iPlug2 iOS picker copies individual files. Its export API expects
-    // a file that already exists, not a destination directory for Save As.
-    graphics->AttachControl(new ActionButtonControl(IRECT(756,82,878,112),[this](IControl*) { promptForBank(); },"Add...",style),addTag);
-#else
-    graphics->AttachControl(new ActionButtonControl(IRECT(756,82,820,112),[this](IControl* caller) { showImportMenu(caller); },"Add...",style));
+    graphics->AttachControl(new LibraryAddControl(IRECT(756,82,820,112),[this](IControl* caller) {
+        if (activeDownload) cancelDownload();
+        else showImportMenu(caller);
+    },style,[this](const char* url) { addFromUrl(url); }),addTag);
+#ifndef OS_IOS
     graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style));
 #endif
     graphics->AttachControl(new PresetDisplayControl(rect(synth1x::editor::editorPresetDisplayBounds),[this](IControl* caller) {
@@ -539,6 +538,7 @@ void Synth1X::OnUIOpen()
 }
 void Synth1X::OnUIClose()
 {
+    cancelDownload();
 #ifndef SYNTH1X_AUV3_BUILD
     closePaletteEditor();
 #endif

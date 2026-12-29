@@ -45,6 +45,7 @@ add_executable(Synth1XPatchTests
     tests/PatchComparisonTest.cpp
     tests/PresetFilesTest.cpp
     tests/PatchLibraryTest.cpp
+    tests/LibraryUrlTest.cpp
     tests/ArchiveBankTest.cpp
     tests/EditorPaletteTest.cpp
     tests/EditorLayoutTest.cpp
