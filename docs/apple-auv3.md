@@ -20,23 +20,19 @@ Once the workflow is on the default branch you can also use **Run workflow**
 and choose a branch. The macOS and iOS device builds run on GitHub-hosted
 Macs without signing credentials.
 
-The simulator job is optional and skipped by default. To enable it for
-`main` and `feature/iplug-auv3`:
+The [owner PR workflow](../.github/workflows/owner-pr-mac.yml) checks
+simulators separately. When the owner's Mac is online and idle, the private
+build workflow checks out the verified PR head and runs the
+[simulator suite](../tools/check_auv3_simulator.sh) after the desktop tests.
+A hosted fallback runs only the desktop tests. The public workflow never
+schedules a job directly on the personal Mac.
 
-1. Register a dedicated Apple silicon Mac as a self-hosted Actions runner.
-   Keep the default `self-hosted`, `macOS` and `ARM64` labels and add
-   `auv3-simulator`. Install Xcode with an iOS runtime and both device
-   families, CMake 3.25+ and Python 3 in the runner's environment.
-2. With the runner online, go to **Settings > Secrets and variables > Actions >
-   Variables** and set the repository variable `AUV3_SIMULATOR_ENABLED` to
-   `true`. The next eligible run will build and test the simulator app.
-3. Set the variable to `false` or remove it before taking the Mac offline.
-   The switch does not probe runner availability. With it enabled, GitHub
-   queues the job until a matching runner is online.
-
-The simulator job installs the app into fresh iPad and iPhone simulators and
-launches its AUv3 host. Open the run summary and download
-**AUv3-simulator-screenshots** under Artifacts within 14 days.
+For a branch without a PR, the owner can dispatch **Mac build** in the
+private build repository with task `synth1x`, runner `auto` and the reviewed
+full commit SHA. Check the private run summary for the selected runner and
+any missing iOS runtime. Download **AUv3-simulator-screenshots** from that
+run within 14 days. The suite creates fresh iPad and iPhone simulators
+and launches the app with its embedded AUv3.
 
 - Compare `iPad.png` and `iPhone.png` with `iPad-landscape.png` and
   `iPhone-landscape.png` for clipping and legibility. Each orientation also
@@ -59,18 +55,15 @@ launches its AUv3 host. Open the run summary and download
   available. The tab checks use an empty library. Verify tab taps, patch selection,
   MIDI routing edits, physical audio output and DAW behavior separately.
 
-To repeat the simulator job locally, install an iOS Simulator runtime in Xcode
-and make sure iPhone and iPad models are available. Install AXe for
-rotation with `brew install cameroncooke/axe/axe`. CI uses AXe 2.4.1 only in
-the simulator job. No AXe code ships in the app or extension. The script creates and
-removes its own devices and writes results under
+To repeat the checks locally, install an iOS Simulator runtime in Xcode
+with iPhone and iPad models. The script downloads and verifies AXe 2.4.1
+in a temporary directory. No AXe code ships in the app or extension.
+It removes its own devices and writes results under
 `build/iplug-auv3-simulator/screenshots`.
 
 ```sh
 git submodule update --init modules/iPlug2
-bash tools/build_auv3.sh simulator
-python3 tools/smoke_auv3_simulator.py iPad
-python3 tools/smoke_auv3_simulator.py iPhone
+bash tools/check_auv3_simulator.sh
 ```
 
 ## Build for Mac and iOS devices
