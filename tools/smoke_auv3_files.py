@@ -65,7 +65,7 @@ def check_files(udid, family, documents, library, results, points, fixture):
         selected = False
         visited = set()
         deadline = time.monotonic() + 45
-        last_labels = []
+        last_labels = None
         while time.monotonic() < deadline:
             if destination.is_file():
                 if exporting or destination.name.encode() in (library / ".tags.cache").read_bytes():
@@ -106,10 +106,11 @@ def check_files(udid, family, documents, library, results, points, fixture):
                     time.sleep(0.4)
         raise RuntimeError(f"{family} Files {stage} timed out waiting for {destination.name}")
 
+    print(f"{family} Files tap targets: {points}", flush=True)
     source = documents / "PickerInput.sy1"
     exported = documents / "Smoke tone.sy1"
     if source.resolve().parent == library.resolve() or not (library / ".tags.cache").exists():
-        raise RuntimeError("Expected separate Files and App Group locations")
+        raise RuntimeError(f"Expected separate Files and App Group locations, got {documents} and {library}")
     try:
         picker("import", library / source.name)
         if (library / source.name).read_bytes() != fixture:
@@ -125,4 +126,6 @@ def check_files(udid, family, documents, library, results, points, fixture):
         print(f"{family} Files round trip passed", flush=True)
     except Exception:
         capture("failure")
+        subprocess.run([results.parent / "check-screen", results / f"{family}-files-failure.png", "Files"],
+                       timeout=30)
         raise

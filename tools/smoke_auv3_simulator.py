@@ -139,9 +139,7 @@ def capture(family):
             check_page(udid, RESULTS / f"{family}-files-start.png", "Library", "portrait")
             frame = json.loads((directory / "portrait-frame.json").read_bytes())
             targets = subprocess.check_output([BUILD / "file-targets", *map(str, frame)], timeout=10)
-            group = simctl("get_app_container", udid, bundle, "group." + bundle,
-                           capture_output=True, text=True).stdout.strip()
-            library = Path(group) / "Library/Application Support/Synth1X/Library"
+            library = Path((directory / "library-path.txt").read_text())
             check_files(udid, family, directory, library, RESULTS, json.loads(targets), fixture)
         finally:
             # Render in a fresh host with the same installed AU, independent of UI success.

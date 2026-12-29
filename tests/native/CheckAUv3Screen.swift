@@ -2,6 +2,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Vision
 
 func fail(_ message: String) -> Never {
     print(message)
@@ -10,11 +11,24 @@ func fail(_ message: String) -> Never {
 
 let pages = ["Synth", "MIDI", "Library"]
 guard CommandLine.arguments.count == 3,
-      let page = pages.firstIndex(of: CommandLine.arguments[2]),
       let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
     fail("Expected a readable simulator screenshot")
 }
+
+// The picker is a remote view. Keep text diagnostics when its accessibility
+// tree is empty and there is no screenshot artifact available.
+if CommandLine.arguments[2] == "Files" {
+    let request = VNRecognizeTextRequest()
+    try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    for item in request.results ?? [] {
+        if let text = item.topCandidates(1).first?.string {
+            print("Files screen \(Int(item.boundingBox.midX * 100))%, \(Int((1 - item.boundingBox.midY) * 100))%: \(text)")
+        }
+    }
+    exit(0)
+}
+guard let page = pages.firstIndex(of: CommandLine.arguments[2]) else { fail("Unknown tab") }
 
 // Sample at fixed cost across device sizes. Use sRGB to match EditorAppearance.h.
 let size = 400

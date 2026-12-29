@@ -18,7 +18,12 @@ enum AUv3Simulator {
         guard let id = Bundle.main.bundleIdentifier,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(id)")
         else { throw CocoaError(.fileReadNoPermission) }
-        let cache = container.appendingPathComponent("Library/Application Support/Synth1X/Library/.tags.cache")
+        let library = container.appendingPathComponent("Library/Application Support/Synth1X/Library")
+        let cache = library.appendingPathComponent(".tags.cache")
+        // The simulator app has already resolved its signed App Group.
+        // simctl can resolve the host's data container but miss this group.
+        try library.path.write(to: directory.appendingPathComponent("library-path.txt"),
+                               atomically: true, encoding: .utf8)
         for _ in 0..<40 {
             if let data = try? Data(contentsOf: cache), !data.isEmpty { return }
             try await Task.sleep(nanoseconds: 250_000_000)
