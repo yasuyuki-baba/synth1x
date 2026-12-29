@@ -32,9 +32,17 @@ private build repository with task `synth1x` and the reviewed full commit
 SHA. Select `local` when the Mac is online and idle. This goes directly to
 the Mac and will queue if it is unavailable. The `auto` option uses a
 GitHub-hosted Linux job to check availability and can fall back to a hosted
-desktop build. Check the private run summary for the selected runner and
-any missing iOS runtime. Download **AUv3-simulator-screenshots** from that
-run within 3 days. The suite creates fresh iPad and iPhone simulators
+desktop build. Check the private run summary for the selected runner,
+any missing iOS runtime and the local results directory.
+
+By default the personal Mac keeps simulator screenshots, MIDI renders
+and failure logs locally. For a GitHub copy, enable `upload_results`
+when dispatching the build, or run **Mac build** later with task
+`upload-auv3` and the private summary's `RUN_ID-ATTEMPT` key as the
+revision. The latter uses the saved files without rebuilding. Download
+**AUv3-simulator-screenshots** from the upload run within 3 days.
+
+The suite creates fresh iPad and iPhone simulators
 and launches the app with its embedded AUv3. The automated checks use
 offline rendering so the runner can operate without an audio output device.
 Normal launches still use live audio.
