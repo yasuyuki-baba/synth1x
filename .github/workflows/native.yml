@@ -2,6 +2,10 @@ name: Native Synth1X builds
 
 on:
   workflow_call:
+    inputs:
+      retention_days:
+        type: number
+        required: true
 
 permissions:
   contents: read
@@ -118,7 +122,7 @@ jobs:
           name: Synth1X-${{ matrix.platform }}
           path: dist/Synth1X-*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ inputs.retention_days }}
       - name: Preserve native build diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -131,4 +135,4 @@ jobs:
             build/plugin-validation/
             build/Testing/Temporary/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: ${{ inputs.retention_days }}

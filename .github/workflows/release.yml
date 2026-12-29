@@ -11,3 +11,5 @@ permissions:
 jobs:
   validate-and-package:
     uses: ./.github/workflows/build.yml
+    with:
+      retention_days: 14

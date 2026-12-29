@@ -66,7 +66,10 @@ Run `package_native.py` with `--installer` on Windows or macOS to build both
 outputs. Windows requires Inno Setup 6, installed in its default location or
 with `ISCC.exe` on `PATH`. macOS uses the system packaging tools.
 Before packaging, macOS checks every product with `lipo` and requires exactly
-arm64 code. Artifacts expire after 14 days and are identified by the workflow run/commit.
+arm64 code. GitHub keeps ordinary build packages and diagnostics for 3 days.
+[Release candidate packages](../.github/workflows/release.yml) keeps its artifacts
+for 14 days so publication can be retried. These limits leave published release
+assets and the separate signing workflow unchanged.
 
 Tag builds derive product and resource versions from the tag at configure time.
 Branch/PR builds use dated development labels; source files carry no maintained

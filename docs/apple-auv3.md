@@ -34,7 +34,7 @@ the Mac and will queue if it is unavailable. The `auto` option uses a
 GitHub-hosted Linux job to check availability and can fall back to a hosted
 desktop build. Check the private run summary for the selected runner and
 any missing iOS runtime. Download **AUv3-simulator-screenshots** from that
-run within 14 days. The suite creates fresh iPad and iPhone simulators
+run within 3 days. The suite creates fresh iPad and iPhone simulators
 and launches the app with its embedded AUv3.
 
 - Compare `iPad.png` and `iPhone.png` with `iPad-landscape.png` and
