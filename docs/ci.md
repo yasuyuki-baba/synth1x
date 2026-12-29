@@ -20,6 +20,10 @@ After the portable matrix passes, [native jobs](../.github/workflows/native.yml)
 build VST3, CLAP and standalone on all three platforms, plus AUv2 on macOS.
 See the [desktop guide](desktop-build.md) for toolchains and SDK setup.
 
+[Apple AUv3](apple-auv3.md) checks unsigned Xcode archives separately.
+The [TestFlight and App Store workflow](apple-store.md) runs only on
+manual dispatch from `main`. Desktop release tags do not trigger it.
+
 The [audio smoke tests](../tests/native/README.md) exercise state recall, MIDI
 and rendering through built plugins at 1x and 8x without opening an editor.
 The same CTest label also runs Linux parameter checks and macOS GUI tests for

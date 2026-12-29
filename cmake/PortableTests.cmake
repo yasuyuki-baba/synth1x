@@ -99,6 +99,10 @@ add_test(NAME BuildToolsTests
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_build_tools.py -v)
 set_tests_properties(BuildToolsTests PROPERTIES LABELS "portable;python" TIMEOUT 60)
 
+add_test(NAME AUv3ReleaseTests
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_auv3_release.py -v)
+set_tests_properties(AUv3ReleaseTests PROPERTIES LABELS "portable;python" TIMEOUT 60)
+
 # Stable aggregate names preserve existing ctest -R invocations.
 set_tests_properties(GainRegressionTests WaveComparisonTests MeasurementToolsTests
     PROPERTIES LABELS "portable;python")

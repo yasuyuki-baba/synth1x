@@ -17,8 +17,10 @@ Open [Apple AUv3](../.github/workflows/apple-auv3.yml) under Actions and
 select a run for the commit you want to inspect. Changes to the covered build
 and instrument paths trigger the workflow on the development branch and main.
 Once the workflow is on the default branch you can also use **Run workflow**
-and choose a branch. The macOS and iOS device builds run on GitHub-hosted
-Macs without signing credentials.
+and choose a branch. The macOS and iOS device builds produce unsigned
+Xcode archives on GitHub-hosted Macs. Each check requires an application
+archive with the AUv3 extension embedded in the app. To repeat these checks
+locally, append `--archive` to the build commands below.
 
 The [owner PR workflow](../.github/workflows/owner-pr-mac.yml) checks
 simulators separately. When the owner's Mac is online and idle, the private
@@ -154,7 +156,5 @@ The desktop library remains separate.
 4. Check [Add from URL...](gui/patch-library.md#add-from-url), **Refresh** and
    **Unlink URL...**. Try a refresh offline and play the cached patch again.
 
-The dedicated build leaves the desktop installer and Developer ID release
-workflow unchanged. Store distribution still requires signed device tests,
-archive validation, assets, privacy information and a
-[licensing review](publication/README.md).
+For signed distribution see [TestFlight and App Store](apple-store.md).
+The desktop installer and Developer ID release workflow remain separate.

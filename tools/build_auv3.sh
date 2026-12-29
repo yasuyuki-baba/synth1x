@@ -84,9 +84,6 @@ PY
   fi
   executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
   lipo "$bundle/${contents}${contents:+MacOS/}$executable" -verify_arch arm64
-  if [[ "${2:-}" == --store ]]; then
-    codesign --verify --strict "$bundle"
-  fi
 done
 # Confirm the principal class and iPlug2 classes are in the embedded binary.
 principal=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$plist")
