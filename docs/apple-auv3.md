@@ -36,7 +36,8 @@ desktop build. Check the private run summary for the selected runner,
 any missing iOS runtime and the local results directory.
 
 By default the personal Mac keeps simulator screenshots, MIDI renders
-and failure logs locally. For a GitHub copy, enable `upload_results`
+and failure logs locally. Each new save removes local simulator results
+older than 14 days. For a GitHub copy, enable `upload_results`
 when dispatching the build, or run **Mac build** later with task
 `upload-auv3` and the private summary's `RUN_ID-ATTEMPT` key as the
 revision. The latter uses the saved files without rebuilding. Download
