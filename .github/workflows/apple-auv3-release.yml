@@ -91,5 +91,5 @@ jobs:
         env:
           DESTINATION: ${{ inputs.destination }}
         run: |
-          printf 'AUv3 **%s** %s (%s) - **%s** succeeded for `%s`.\n' \
+          printf 'AUv3 **%s** %s (%s) - **%s** succeeded for commit %s.\n' \
             "$PLATFORM" "$VERSION" "$BUILD_NUMBER" "$DESTINATION" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
