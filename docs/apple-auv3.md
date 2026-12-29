@@ -35,7 +35,7 @@ GitHub-hosted Linux job to check availability and can fall back to a hosted
 desktop build. Check the private run summary for the selected runner and
 any missing iOS runtime. Download **AUv3-simulator-screenshots** from that
 run within 3 days. The suite creates fresh iPad and iPhone simulators
-and launches the app with its embedded AUv3. Both automated checks use
+and launches the app with its embedded AUv3. The automated checks use
 offline rendering so the runner can operate without an audio output device.
 Normal launches still use live audio.
 
@@ -48,6 +48,14 @@ Normal launches still use live audio.
   saved session. The [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
   tab, header position, labels and panel coverage. The host also reads the
   new library cache created by the AUv3 through the shared App Group.
+- After the tab checks, [the Files test](../tools/smoke_auv3_files.py) returns
+  to portrait and taps **Add... → Add files...**. It opens the local Synth1X
+  folder in the system picker, imports `PickerInput.sy1` and loads its first
+  Library row. **Save → Export...** writes `Smoke tone.sy1` to the same
+  folder. The test checks the converted patch name, version and controls,
+  imports the copy again and compares the files in the App Group byte for
+  byte. The `-files-` screenshots show the pickers and the loaded sound.
+  Only simulator builds expose the host's Documents folder in Files.
 - Listen to `iPad-midi.wav` and `iPhone-midi.wav` for a single Init note.
   A fresh launch of the host renders the installed AUv3 offline at 48 kHz
   with 256-frame blocks. The test sends MIDI note 60 at velocity 100,
@@ -58,8 +66,9 @@ Normal launches still use live audio.
   the held RMS in the last 80 blocks. The relative threshold allows for
   the Init delay tail.
 - On failure, inspect the job log, last screenshot and simulator log when
-  available. The tab checks use an empty library. Verify tab taps, patch selection,
-  MIDI routing edits, physical audio output and DAW behavior separately.
+  available. The Files check uses local storage on fresh English-language
+  simulators. Check iCloud Drive, third-party providers, MIDI routing edits,
+  physical audio output and DAW behavior separately.
 
 To repeat the checks locally, install an iOS Simulator runtime in Xcode
 with iPhone and iPad models. The script downloads and verifies AXe 2.4.1

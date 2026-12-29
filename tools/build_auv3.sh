@@ -33,7 +33,7 @@ for bundle in "$app" "$unit"; do
   plist="$bundle/${contents}Info.plist"
   plutil -lint "$plist"
   if [[ "$platform" == iOS ]]; then
-    python3 - "$plist" "$build/Synth1X/AppGroup.entitlements" <<'PY'
+    python3 - "$plist" "$build/Synth1X/AppGroup.entitlements" "$ios_platform" <<'PY'
 import plistlib
 import sys
 
@@ -47,6 +47,10 @@ with open(sys.argv[2], "rb") as file:
 app_id = info["CFBundleIdentifier"]
 if "NSExtension" in info:
     app_id = app_id.removesuffix(".AUv3")
+else:
+    for key in ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"):
+        if info.get(key, False) != (sys.argv[3] == "SIMULATOR"):
+            sys.exit(f"Unexpected {key} for {sys.argv[3]}")
 if groups != ["group." + app_id]:
     sys.exit(f"Incorrect App Group for {sys.argv[1]}: {groups}")
 PY

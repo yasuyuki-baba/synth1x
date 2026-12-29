@@ -18,6 +18,8 @@ if [[ -z "$ios" ]]; then
 fi
 
 bash tools/build_auv3.sh simulator
+xcrun --sdk macosx clang++ -std=c++20 -ISynth1X/core tests/native/AUv3FileTargets.cpp \
+  -o build/iplug-auv3-simulator/file-targets
 axe_dir=$(mktemp -d "${TMPDIR:-/tmp}/synth1x-axe.XXXXXX")
 trap 'rm -rf "$axe_dir"' EXIT
 (

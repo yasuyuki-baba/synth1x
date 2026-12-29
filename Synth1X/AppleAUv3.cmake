@@ -33,8 +33,14 @@ set_target_properties(Synth1XUnit PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.plist.in")
 
 add_executable(Synth1XApple MACOSX_BUNDLE apple/App.swift)
+set(SYNTH1X_SIMULATOR_DOCUMENTS "")
 if(IOS AND IPLUG2_IOS_PLATFORM STREQUAL "SIMULATOR")
     target_sources(Synth1XApple PRIVATE ../tests/native/AUv3Simulator.swift)
+    # Give the disposable test app a local Files location separate from the
+    # App Group. Device builds must keep their Documents directory private.
+    set(SYNTH1X_SIMULATOR_DOCUMENTS [=[
+    <key>UIFileSharingEnabled</key><true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>]=])
 endif()
 target_compile_options(Synth1XApple PRIVATE -parse-as-library)
 target_link_libraries(Synth1XApple PRIVATE "-framework AVFoundation" "-framework CoreAudioKit")

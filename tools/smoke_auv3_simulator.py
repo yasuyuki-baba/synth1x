@@ -11,6 +11,8 @@ import sys
 import time
 import wave
 
+from smoke_auv3_files import check_files
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build/iplug-auv3-simulator"
 RESULTS = BUILD / "screenshots"
@@ -124,9 +126,23 @@ def capture(family):
         time.sleep(3)  # Allow registration of the embedded AUv3 before discovery.
         directory = Path(simctl("get_app_container", udid, bundle, "data",
                                 capture_output=True, text=True).stdout.strip()) / "Documents"
-        simctl("launch", udid, bundle, "--check-rotation", timeout=240)
+        directory.mkdir(exist_ok=True)
+        fixture = (ROOT / "tests/native/patches/0-tone.sy1").read_bytes()
+        (directory / "PickerInput.sy1").write_bytes(fixture)
+        simctl("launch", udid, bundle, "--check-rotation", "-AppleLanguages", "(en)", timeout=240)
         try:
             check_editor(udid, family, directory)
+            # Leave the empty-library screenshots above unchanged. Return to
+            # portrait so AXe's taps use the host's recorded screen coordinates.
+            subprocess.run(["axe", "rotate", "right", "--timeout", "15", "--udid", udid],
+                           check=True, timeout=60)
+            check_page(udid, RESULTS / f"{family}-files-start.png", "Library", "portrait")
+            frame = json.loads((directory / "portrait-frame.json").read_bytes())
+            targets = subprocess.check_output([BUILD / "file-targets", *map(str, frame)], timeout=10)
+            group = simctl("get_app_container", udid, bundle, "group." + bundle,
+                           capture_output=True, text=True).stdout.strip()
+            library = Path(group) / "Library/Application Support/Synth1X/Library"
+            check_files(udid, family, directory, library, RESULTS, json.loads(targets), fixture)
         finally:
             # Render in a fresh host with the same installed AU, independent of UI success.
             (directory / "failure.txt").unlink(missing_ok=True)
