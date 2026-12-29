@@ -1,4 +1,5 @@
 #include "LibraryFiles.h"
+#include <archive_blake2.h>
 #include <atomic>
 #include <chrono>
 #include <fstream>
@@ -15,6 +16,15 @@
 namespace synth1x::host
 {
 namespace fs = std::filesystem;
+
+LibraryDigest libraryDigest(std::string_view bytes)
+{
+    LibraryDigest digest;
+    static_assert(digest.size() == BLAKE2S_OUTBYTES);
+    if (blake2s(digest.data(), digest.size(), bytes.data(), bytes.size(), nullptr, 0) != 0)
+        throw std::runtime_error("Cannot fingerprint the library file.");
+    return digest;
+}
 
 std::string libraryPathUtf8(const fs::path& path)
 {

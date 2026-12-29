@@ -8,6 +8,7 @@
 
 namespace synth1x::host
 {
+class DownloadedLibraryFile;
 struct UserPreset
 {
     std::string id, name, location, archiveEntry, text, error;
@@ -37,7 +38,7 @@ struct PresetImportResult
 class PresetFiles
 {
   public:
-    explicit PresetFiles(std::filesystem::path root);
+    explicit PresetFiles(std::filesystem::path root, std::filesystem::path settings = {});
     // A catalog scan supplies a counter to enable its disposable archive cache.
     bool scan(std::string &error, bool validateSources = true, std::size_t* reusedArchives = nullptr);
     PresetImportResult import(const std::filesystem::path &source, const ResolveConflict &resolve);
@@ -63,10 +64,10 @@ class PresetFiles
     static bool createLibraryFile(const std::filesystem::path&, const std::string&, std::string& error);
     // The catalog refreshes after the write and uses its validated entries to report imports.
     std::unordered_set<std::filesystem::path> copySources(const std::filesystem::path &, const ResolveConflict &,
-                                                          PresetImportResult &);
+                                                          PresetImportResult &, const DownloadedLibraryFile* = nullptr);
     bool writePreset(const std::filesystem::path &, const std::string &, bool replace, std::string &id,
                      std::string &error);
-    std::filesystem::path root;
+    std::filesystem::path root, settings;
     std::vector<UserPreset> items;
 };
 } // namespace synth1x::host

@@ -86,7 +86,7 @@ set(synth1x_core_sources
     Synth1X/core/patch/PatchFormat.cpp
     Synth1X/core/host/ProcessorBridge.cpp Synth1X/core/host/ProcessorState.cpp Synth1X/core/host/PatchLibrary.cpp
     Synth1X/core/host/EditorPaletteStore.cpp Synth1X/core/host/PatchComparison.cpp Synth1X/core/host/PatchTagInference.cpp Synth1X/core/host/PatchCatalog.cpp Synth1X/core/host/PresetFiles.cpp
-    Synth1X/core/host/LibraryFiles.cpp Synth1X/core/host/LibraryUrl.cpp Synth1X/core/host/UserSettings.cpp
+    Synth1X/core/host/LibraryFiles.cpp Synth1X/core/host/LibraryUrl.cpp Synth1X/core/host/LibraryUrlCache.cpp Synth1X/core/host/UserSettings.cpp
     Synth1X/core/host/PresetSession.cpp)
 function(synth1x_add_core target)
     add_library(${target} STATIC ${ARGN} ${synth1x_core_sources})

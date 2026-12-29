@@ -3,9 +3,9 @@
 #include "ProcessorBridge.h"
 #include "PatchLibrary.h"
 #include "LibraryFiles.h"
+#include "LibraryUrlCache.h"
 #include "patch/PatchFormat.h"
 #include "patch/PatchLoader.h"
-#include <archive_blake2.h>
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -44,15 +44,6 @@ std::string validate(const std::string &text)
 // Bump this revision when archive decoding or catalog entry construction changes.
 constexpr std::string_view archiveCacheHeader = "archive cache 1\n";
 constexpr std::size_t archiveCacheLimit = 128u * 1024u * 1024u;
-using ArchiveDigest = std::array<char, BLAKE2S_OUTBYTES>;
-
-ArchiveDigest archiveDigest(std::string_view bytes)
-{
-    ArchiveDigest digest;
-    if (blake2s(digest.data(), digest.size(), bytes.data(), bytes.size(), nullptr, 0) != 0)
-        throw std::runtime_error("Cannot fingerprint the archive.");
-    return digest;
-}
 void appendArchiveField(std::string& record, std::string_view field)
 {
     for (unsigned shift = 0; shift < 32; shift += 8)
@@ -107,7 +98,7 @@ public:
     }
 
     std::optional<std::vector<UserPreset>> restore(std::string_view relative,
-        const fs::path& file, const ArchiveDigest& source)
+        const fs::path& file, const LibraryDigest& source)
     {
         const auto found = records.find(relative);
         if (found == records.end())
@@ -117,7 +108,7 @@ public:
         if (snapshot.size() <= 2 * source.size() || !snapshot.starts_with(sourceKey))
             return std::nullopt;
         auto payload = snapshot.substr(2 * source.size());
-        const auto checksum = archiveDigest(payload);
+        const auto checksum = libraryDigest(payload);
         if (snapshot.substr(source.size(), checksum.size()) != std::string_view(checksum.data(), checksum.size()))
             return std::nullopt;
         try
@@ -150,7 +141,7 @@ public:
         }
     }
 
-    void store(std::string_view relative, const ArchiveDigest& source, std::span<const UserPreset> patches)
+    void store(std::string_view relative, const LibraryDigest& source, std::span<const UserPreset> patches)
     {
         std::size_t size = relative.size() + 8 + 2 * source.size();
         for (const auto& patch : patches)
@@ -169,7 +160,7 @@ public:
             appendArchiveField(snapshot, patch.text);
             appendArchiveField(snapshot, patch.error);
         }
-        const auto checksum = archiveDigest(std::string_view(snapshot).substr(2 * source.size()));
+        const auto checksum = libraryDigest(std::string_view(snapshot).substr(2 * source.size()));
         std::copy(checksum.begin(), checksum.end(), snapshot.begin() + source.size());
         keep(relative, snapshot);
     }
@@ -198,7 +189,8 @@ private:
 };
 
 } // namespace
-PresetFiles::PresetFiles(fs::path directory) : root(fs::weakly_canonical(fs::absolute(std::move(directory))))
+PresetFiles::PresetFiles(fs::path directory, fs::path userSettings)
+    : root(fs::weakly_canonical(fs::absolute(std::move(directory)))), settings(std::move(userSettings))
 {
 }
 bool PresetFiles::isManagedBank(const fs::path &directory, const fs::path &bank)
@@ -253,10 +245,10 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
             PatchLibrary bank;
             std::string failure;
             auto data = PatchLibrary::readSource(item.path(), failure);
-            std::optional<ArchiveDigest> digest;
+            std::optional<LibraryDigest> digest;
             if (useArchiveCache && isLibraryArchive(kind) && !data.empty())
             {
-                digest = archiveDigest(data);
+                digest = libraryDigest(data);
                 if (auto cached = archiveCache.restore(relative, item.path(), *digest))
                 {
                     for (auto& patch : *cached)
@@ -340,7 +332,8 @@ PresetImportResult PresetFiles::import(const fs::path &inputSource, const Resolv
     return result;
 }
 std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSource, const ResolveConflict &resolve,
-                                                     PresetImportResult &result)
+                                                     PresetImportResult &result,
+                                                     const DownloadedLibraryFile* download)
 {
     std::vector<fs::path> files;
     std::unordered_set<fs::path> registered;
@@ -366,12 +359,13 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
         std::sort(files.begin(), files.end());
         bool all = false;
         FileConflict policy = FileConflict::keepBoth;
+        const LibraryUrlCache cache(root, settings);
         for (const auto &file : files)
         {
             try
             {
                 fs::path destination;
-                if (inside(root, file))
+                if (!download && inside(root, file))
                     destination = fs::weakly_canonical(file);
                 else
                 {
@@ -405,9 +399,7 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                         else
                             replace = true;
                     }
-                    std::string failure;
-                    if (!writeLibraryFile(destination, readLibraryFile(file, PatchLibrary::maximumBankBytes), replace, failure))
-                        throw std::runtime_error(failure);
+                    cache.write(destination, readLibraryFile(file, PatchLibrary::maximumBankBytes), replace, download);
                 }
                 registered.insert(std::move(destination));
                 ++result.imported;
@@ -444,8 +436,7 @@ bool PresetFiles::writePreset(const fs::path &relative, const std::string &text,
             throw std::runtime_error("Save a .sy1 file inside the preset directory.");
         if (auto failure = validate(text); !failure.empty())
             throw std::runtime_error(failure);
-        if (!writeLibraryFile(root / relative, text, replace, error))
-            return false;
+        LibraryUrlCache(root, settings).write(root / relative, text, replace);
         id = identity(libraryPathUtf8((root / relative).lexically_normal().lexically_relative(root)));
         return true;
     }

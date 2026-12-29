@@ -539,6 +539,7 @@ void Synth1X::OnUIOpen()
 void Synth1X::OnUIClose()
 {
     cancelDownload();
+    unlinkMenuPending = false;
 #ifndef SYNTH1X_AUV3_BUILD
     closePaletteEditor();
 #endif

@@ -24,6 +24,17 @@ using namespace iplug::igraphics;
 using namespace synth1x::editor::native;
 
 namespace {
+synth1x::host::LibraryUrlResponse fetchLibraryUrl(const synth1x::host::LibraryUrl& source,
+    const synth1x::host::LibraryValidators& headers, std::atomic<bool>& stop)
+{
+    LibraryDownload request(source.url, source.limit, stop);
+    request.ifNoneMatch = headers.etag;
+    request.ifModifiedSince = headers.lastModified;
+    downloadLibraryFile(request);
+    if (!request.error.empty()) throw std::runtime_error(request.error);
+    return {std::move(request.bytes), {std::move(request.etag), std::move(request.lastModified)}, request.notModified};
+}
+
 constexpr auto urlHint = "Paste a direct HTTPS link to a .sy1, .zip, .rar or .7z file and press Enter";
 std::vector<synth1x::editor::EditorBankMenuRow> libraryBankRows(const std::vector<synth1x::host::CatalogBank>& banks)
 {
@@ -510,10 +521,21 @@ void Synth1X::pollLibraryJob()
         }
         refreshBrowser();
     }
+    // The native menu supports touch navigation and scrolling. Wait until
+    // the custom Add popup has finished its own callback and animation.
+    if (unlinkMenuPending && GetUI())
+    {
+        const auto* popup = GetUI()->GetPopupMenuControl();
+        if (!popup || popup->GetState() == IPopupMenuControl::kCollapsed)
+        {
+            unlinkMenuPending = false;
+            if (auto* caller = GetUI()->GetControlWithTag(addTag)) showUnlinkMenu(caller);
+        }
+    }
     if (catalogReloadPending && !libraryJob.valid())
     {
         catalogReloadPending = false;
-        reloadCatalog();
+        reloadCatalog(true);
     }
 }
 
@@ -526,19 +548,22 @@ void Synth1X::applyLibraryJob(LibraryJob result)
         (operation != LibraryOperation::addSounds || result.imported.catalogReady);
     if (succeeded && operation != LibraryOperation::download)
     {
+        if (current && operation == LibraryOperation::scan)
+            result.catalog.updateRegistration(libraryFilter, catalog);
         catalog = std::move(result.catalog);
         catalogLoaded = true;
     }
     switch (operation)
     {
         case LibraryOperation::scan:
-            if (!succeeded)
-                browserStatus = result.error;
+            activeDownload.reset();
+            if (!succeeded || !result.status.empty())
+                browserStatus = succeeded ? result.status : result.error;
             break;
         case LibraryOperation::download:
         {
             const auto request = std::move(activeDownload);
-            if (request->cancelled.load() || !current)
+            if (request->load() || !current)
                 browserStatus = "Download cancelled.";
             else if (!succeeded)
             {
@@ -592,25 +617,98 @@ void Synth1X::applyLibraryJob(LibraryJob result)
     }
 }
 
-void Synth1X::reloadCatalog(bool queueIfBusy)
+void Synth1X::reloadCatalog(bool refreshUrls)
 {
     if (libraryJob.valid())
     {
-        if(queueIfBusy){catalogReloadPending=true;browserStatus="Refresh queued...";refreshBrowser();}
+        if (refreshUrls)
+        {
+            catalogReloadPending = true;
+            browserStatus = "Refresh queued...";
+            refreshBrowser();
+        }
         return;
     }
-    auto root = catalog.root();
+    // Editor open, folder changes and MIDI lookups always use the disk snapshot.
+    auto stop = refreshUrls ? std::make_shared<std::atomic<bool>>(false) : nullptr;
     libraryJob = std::async(std::launch::async,
-                            [root]
-                            {
-                                LibraryJob job{synth1x::host::PatchCatalog(root)};
-                                job.catalog.reload(job.error);
-                                return job;
-                            });
-    libraryOperation=synth1x::editor::LibraryOperation::scan;
-    browserStatus.clear();
+        [root=catalog.root(), generation=browserGeneration.load(), stop] {
+            LibraryJob job{synth1x::host::PatchCatalog(root)};
+            job.generation = generation;
+            if (stop)
+            {
+                try
+                {
+                    const auto result = synth1x::host::LibraryUrlCache(root).refresh(
+                        [&](const auto& source, const auto& headers) {
+                            return fetchLibraryUrl(source, headers, *stop);
+                        }, *stop);
+                    if (stop->load())
+                        job.status = "URL refresh cancelled.";
+                    else if (result.updated || result.unchanged || result.failed)
+                    {
+                        job.status = "URLs: " + std::to_string(result.updated) + " updated, " +
+                            std::to_string(result.unchanged) + " unchanged, " + std::to_string(result.failed) + " failed.";
+                        if (result.failed) job.status += " " + result.firstError;
+                    }
+                }
+                catch (const std::exception& e)
+                {
+                    job.status = e.what();
+                }
+            }
+            job.catalog.reload(job.error);
+            return job;
+        });
+    activeDownload = std::move(stop);
+    libraryOperation = synth1x::editor::LibraryOperation::scan;
+    browserStatus = refreshUrls && !catalog.urlSources().empty() ? "Checking URLs for updates..." : "";
     refreshBrowser();
 }
+
+void Synth1X::showUnlinkMenu(IControl* caller)
+{
+    if (libraryJob.valid() || catalog.urlSources().empty()) return;
+    const std::weak_ptr<int> lifetime = dialogLifetime;
+    presetMenu = std::make_unique<IPopupMenu>("Unlink URL");
+    for (const auto& source : catalog.urlSources())
+    {
+        const auto name = synth1x::host::libraryPathUtf8(source.filename);
+        auto* actions = new IPopupMenu();
+        presetMenu->AddItem(name.c_str(), actions);
+        actions->AddItem("Keep file");
+        actions->SetFunction([this, lifetime, source](IPopupMenu* menu) {
+            if (!lifetime.expired() && menu->GetChosenItemIdx() == 0)
+                unlinkUrl(source, false);
+        });
+        auto* confirm = new IPopupMenu();
+        actions->AddItem("Delete file...", confirm);
+        confirm->AddItem(("Delete " + name).c_str());
+        confirm->SetFunction([this, lifetime, source](IPopupMenu* menu) {
+            if (!lifetime.expired() && menu->GetChosenItemIdx() == 0)
+                unlinkUrl(source, true);
+        });
+    }
+    showScrollableLibraryMenu(caller, caller->GetRECT());
+}
+
+void Synth1X::unlinkUrl(const synth1x::host::LibraryUrlSource& source, bool deleteFile)
+{
+    if (libraryJob.valid()) return;
+    libraryJob = std::async(std::launch::async,
+        [root=catalog.root(), generation=browserGeneration.load(), source, deleteFile] {
+            LibraryJob job{synth1x::host::PatchCatalog(root)};
+            job.generation = generation;
+            synth1x::host::LibraryUrlCache(root).unlink(source, deleteFile);
+            job.status = deleteFile ? "URL unlinked and cache removed." : "URL unlinked. Local file kept.";
+            job.catalog.reload(job.error);
+            return job;
+        });
+    libraryOperation = synth1x::editor::LibraryOperation::scan;
+    browserStatus = "Unlinking URL...";
+    refreshBrowser();
+}
+
 #ifndef OS_IOS
 void Synth1X::promptForLibraryUrl()
 {
@@ -638,7 +736,8 @@ void Synth1X::addFromUrl(const std::string& text)
         // confirm before contacting a server and keep query strings private.
         const auto origin = source.url.substr(0, source.url.find('/', 8));
         const auto message = "Download " + synth1x::host::libraryPathUtf8(source.filename) +
-                             " from " + origin + " and add it to the library?";
+                             " from " + origin + " and add it to the library?\n\n"
+                             "The full link is saved locally in plain text for Refresh. Avoid private tokens.";
         const std::weak_ptr<int> lifetime = dialogLifetime;
         GetUI()->ShowMessageBox(message.c_str(), "Add from URL", kMB_YESNO,
             [this, lifetime, source=std::move(source)](EMsgBoxResult result) mutable {
@@ -664,28 +763,25 @@ void Synth1X::startDownload(synth1x::host::LibraryUrl source)
         return;
     }
     const auto generation = browserGeneration.load();
-    auto request = std::make_shared<LibraryDownload>(source.url, source.limit);
+    auto stop = std::make_shared<std::atomic<bool>>(false);
     libraryJob = std::async(std::launch::async,
-        [source=std::move(source), request, generation, root=catalog.root()] {
+        [source=std::move(source), stop, generation, root=catalog.root()] {
             LibraryJob job{synth1x::host::PatchCatalog(root)};
             job.generation = generation;
-            downloadLibraryFile(*request);
-            job.error = std::move(request->error);
-            if (job.error.empty() && !request->cancelled.load())
+            try
             {
-                try
-                {
+                auto response = fetchLibraryUrl(source, {}, *stop);
+                if (!stop->load())
                     job.downloaded = std::make_unique<synth1x::host::DownloadedLibraryFile>(
-                        source, std::move(request->bytes));
-                }
-                catch (const std::exception& e)
-                {
-                    job.error = e.what();
-                }
+                        source, std::move(response.bytes), std::move(response.validators));
+            }
+            catch (const std::exception& e)
+            {
+                job.error = e.what();
             }
             return job;
         });
-    activeDownload = std::move(request);
+    activeDownload = std::move(stop);
     libraryOperation = synth1x::editor::LibraryOperation::download;
     browserStatus = "Downloading sound file...";
     showPage(synth1x::editor::editorLibraryView);
@@ -694,7 +790,8 @@ void Synth1X::startDownload(synth1x::host::LibraryUrl source)
 
 void Synth1X::cancelDownload()
 {
-    if (activeDownload) activeDownload->cancelled.store(true);
+    catalogReloadPending = false;
+    if (activeDownload) activeDownload->store(true);
 }
 
 void Synth1X::importBanks(std::vector<std::string> paths,
@@ -714,7 +811,6 @@ void Synth1X::importBanks(std::vector<std::string> paths,
         std::launch::async,
         [root, paths=std::move(paths), prompt, generation, download=std::move(download)]() mutable
         {
-            if (download) paths.push_back(synth1x::host::libraryPathUtf8(download->path()));
             LibraryJob job{synth1x::host::PatchCatalog(root)};
             job.generation = generation;
             job.catalog.registerBatch(
@@ -732,7 +828,7 @@ void Synth1X::importBanks(std::vector<std::string> paths,
                                ? prompt->choice
                                : synth1x::host::ConflictChoice{synth1x::host::FileConflict::skip, true};
                 },
-                job.imported);
+                job.imported, download.get());
             return job;
         });
     libraryOperation=synth1x::editor::LibraryOperation::addSounds;
@@ -753,11 +849,15 @@ void Synth1X::showImportMenu(IControl *caller)
     presetMenu->AddItem("Show all sounds");
     presetMenu->AddItem("Choose library folder...");
 #endif
+    const int unlinkIndex = presetMenu->NItems();
+    if (!catalog.urlSources().empty()) presetMenu->AddItem("Unlink URL...");
     presetMenu->SetFunction(
-        [this](IPopupMenu *menu)
+        [this, unlinkIndex](IPopupMenu *menu)
         {
             const auto index = menu->GetChosenItemIdx();
-            if (index == 0)
+            if (index == unlinkIndex)
+                unlinkMenuPending = true;
+            else if (index == 0)
                 promptForBank();
             else if (index == 1)
                 promptForLibraryUrl();
@@ -865,7 +965,8 @@ void Synth1X::savePreset(bool saveAs)
     }
     const auto found = std::find_if(catalog.patches().begin(), catalog.patches().end(),
                                     [this](const auto &p) { return p.id == selectedPatchId; });
-    if (!saveAs && found != catalog.patches().end() && !found->file.empty() && found->archiveEntry.empty())
+    if (!saveAs && found != catalog.patches().end() && !found->file.empty() && found->archiveEntry.empty() &&
+        !catalog.linked(found->file))
     {
         writePreset(found->file, true, currentPatch);
         return;

@@ -205,7 +205,7 @@ bool PatchCatalog::reload(std::string& error) {
             }
         }
         if(!directory.empty()) {
-            PresetFiles files(directory);if(!files.scan(error,false,&stats.reusedArchives))return false;
+            PresetFiles files(directory,settings);if(!files.scan(error,false,&stats.reusedArchives))return false;
             for(const auto& item:files.entries()) {
                 if(next.size()>=maximumCatalogPatches || item.text.size()>maximumCatalogBytes-total)throw std::runtime_error("The library exceeds its size limit.");
                 total+=item.text.size();auto relative=item.file.lexically_relative(files.directory());
@@ -294,20 +294,48 @@ bool PatchCatalog::reload(std::string& error) {
         if(newCache!=oldCache && !directory.empty()) {
             try {fs::create_directories(directory);replaceText(cachePath,newCache);}catch(...) { /* Read-only libraries still work. */ }
         }
+        // A missing or damaged URL list must never prevent offline browsing.
+        urls.clear();
+        linkedFiles.clear();
+        if (!directory.empty()) {
+            try {
+                urls = LibraryUrlCache(directory, settings).sources();
+                const auto root = fs::weakly_canonical(fs::absolute(directory));
+                for (const auto& source : urls)
+                    linkedFiles.insert(root / source.filename);
+            } catch (const std::exception&) { urls.clear(); linkedFiles.clear(); }
+        }
         cacheStats=stats;
         entries.swap(next);error.clear();return true;
     } catch(const std::exception& e) {error=e.what();return false;}
+}
+
+void PatchCatalog::updateRegistration(CatalogFilter& filter, const PatchCatalog& previous) const {
+    if (!filter.registeredOnly || previous.urls.empty()) return;
+    // A registered archive can gain or lose entries without changing its filename.
+    const std::unordered_set<std::string> ids(filter.registeredIds.begin(), filter.registeredIds.end());
+    std::unordered_set<fs::path> files;
+    for (const auto& patch : previous.entries)
+        if (ids.contains(patch.id) && previous.linked(patch.file))
+            files.insert(patch.file);
+    if (files.empty()) return;
+    filter.registeredIds.clear();
+    for (const auto& patch : entries)
+        if (files.contains(patch.file) || ids.contains(patch.id))
+            filter.registeredIds.push_back(patch.id);
+    if (filter.registeredIds.empty()) filter.registeredOnly = false;
 }
 
 bool PatchCatalog::registerFiles(const std::string& path,const ResolveConflict& resolve,PresetImportResult& result) {
     return registerBatch({path},resolve,result);
 }
 
-bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const ResolveConflict& resolve,PresetImportResult& result) {
+bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const ResolveConflict& resolve,
+                                 PresetImportResult& result, const DownloadedLibraryFile* download) {
     try {
         requireRoot(directory);
         result = {};
-        PresetFiles files(directory);
+        PresetFiles files(directory,settings);
         std::unordered_set<fs::path> registered;
         ConflictChoice choice;
         const ResolveConflict resolveBatch = [&](const auto& destination) {
@@ -318,6 +346,8 @@ bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const Res
             const fs::path source(std::u8string(path.begin(),path.end()));
             registered.merge(files.copySources(source,resolveBatch,result));
         }
+        if (download)
+            registered.merge(files.copySources(download->path(),resolveBatch,result,download));
         std::string error;
         result.catalogReady = reload(error);
         if (!result.catalogReady) {
@@ -335,7 +365,7 @@ bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const Res
 
 bool PatchCatalog::saveFile(const fs::path& relative,const std::string& text,bool replace,std::string& id,std::string& error) {
     try {
-        requireRoot(directory);PresetFiles files(directory);if(!files.writePreset(relative,text,replace,id,error))return false;
+        requireRoot(directory);PresetFiles files(directory,settings);if(!files.writePreset(relative,text,replace,id,error))return false;
         return reload(error);
     }catch(const std::exception& e){error=e.what();return false;}
 }

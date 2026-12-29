@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <string_view>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
@@ -7,6 +9,8 @@
 namespace synth1x::host
 {
 inline constexpr char libraryWritePrefix[] = ".patch-write-";
+using LibraryDigest = std::array<char, 32>;
+LibraryDigest libraryDigest(std::string_view bytes);
 std::string libraryPathUtf8(const std::filesystem::path& path);
 std::string readLibraryFile(const std::filesystem::path& path, std::uintmax_t maximumBytes);
 bool writeLibraryFile(const std::filesystem::path& destination, const std::string& bytes,

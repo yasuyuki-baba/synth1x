@@ -10,6 +10,27 @@ namespace
 {
 using HttpHandle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
+bool addCondition(HINTERNET file, const wchar_t* field, const std::string& value)
+{
+    if (value.empty()) return true;
+    std::wstring header(field);
+    header.append(value.begin(), value.end());
+    return WinHttpAddRequestHeaders(file, header.c_str(), static_cast<DWORD>(header.size()), WINHTTP_ADDREQ_FLAG_ADD);
+}
+
+std::string responseHeader(HINTERNET file, DWORD field)
+{
+    wchar_t value[4097];
+    DWORD size = sizeof(value);
+    if (!WinHttpQueryHeaders(file, field, nullptr, value, &size, nullptr)) return {};
+    std::string result;
+    for (DWORD i = 0; i < size / sizeof(wchar_t); ++i) {
+        if (value[i] < 32 || value[i] > 126) return {};
+        result += static_cast<char>(value[i]);
+    }
+    return result;
+}
+
 // Only one WinHTTP operation is pending at a time. Keep the worker interruptible
 // even during DNS, TLS negotiation or a stalled read.
 struct Transfer
@@ -93,6 +114,8 @@ void downloadLibraryFile(LibraryDownload& request)
     DWORD redirects = 5, policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     BOOL rejectCredentials = TRUE;
     if (!file ||
+        !addCondition(file.get(), L"If-None-Match: ", request.ifNoneMatch) ||
+        !addCondition(file.get(), L"If-Modified-Since: ", request.ifModifiedSince) ||
         !WinHttpSetOption(file.get(), WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)) ||
         !WinHttpSetOption(file.get(), WINHTTP_OPTION_REJECT_USERPWD_IN_URL, &rejectCredentials, sizeof(rejectCredentials)) ||
         !WinHttpSetOption(file.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) ||
@@ -107,11 +130,18 @@ void downloadLibraryFile(LibraryDownload& request)
         !transfer.wait(WinHttpReceiveResponse(file.get(), nullptr), request)) return;
 
     DWORD status = 0, size = sizeof(status);
-    if (!WinHttpQueryHeaders(file.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             nullptr, &status, &size, nullptr) || status != 200) {
+    const bool receivedStatus = WinHttpQueryHeaders(file.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                                   nullptr, &status, &size, nullptr);
+    if (receivedStatus && status == 304 && request.conditional()) {
+        request.notModified = true;
+        return;
+    }
+    if (!receivedStatus || status != 200) {
         request.error = "The server did not return the requested file.";
         return;
     }
+    request.etag = responseHeader(file.get(), WINHTTP_QUERY_ETAG);
+    request.lastModified = responseHeader(file.get(), WINHTTP_QUERY_LAST_MODIFIED);
     ULONGLONG length = 0;
     size = sizeof(length);
     const bool known = WinHttpQueryHeaders(file.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER64,

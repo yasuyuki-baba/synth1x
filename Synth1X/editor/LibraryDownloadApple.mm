@@ -41,8 +41,11 @@ static bool allowedURL(NSURL* url)
     didReceiveResponse:(NSURLResponse*)response
     completionHandler:(void (^)(NSURLSessionResponseDisposition))complete
 {
-    if (![response isKindOfClass:[NSHTTPURLResponse class]] ||
-        [(NSHTTPURLResponse*)response statusCode] != 200)
+    const NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ?
+        [(NSHTTPURLResponse*)response statusCode] : 0;
+    if (status == 304 && download->conditional())
+        download->notModified = true;
+    else if (status != 200)
         failure = "The server did not return the requested file.";
     else if (response.expectedContentLength > static_cast<int64_t>(download->limit))
         failure = "The download exceeds the file size limit.";
@@ -51,7 +54,7 @@ static bool allowedURL(NSURL* url)
 
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveData:(NSData*)data
 {
-    if (!download->append(data.bytes, data.length))
+    if (!download->notModified && !download->append(data.bytes, data.length))
         [task cancel];
 }
 
@@ -94,7 +97,14 @@ void downloadLibraryFile(LibraryDownload& request)
         delegate->finished = dispatch_semaphore_create(0);
         NSURLSession* session = [NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];
         NSOperationQueue* queue = session.delegateQueue;
-        NSURLSessionDataTask* task = [session dataTaskWithURL:url];
+        NSMutableURLRequest* message = [NSMutableURLRequest requestWithURL:url];
+        if (!request.ifNoneMatch.empty())
+            [message setValue:[NSString stringWithUTF8String:request.ifNoneMatch.c_str()]
+                forHTTPHeaderField:@"If-None-Match"];
+        if (!request.ifModifiedSince.empty())
+            [message setValue:[NSString stringWithUTF8String:request.ifModifiedSince.c_str()]
+                forHTTPHeaderField:@"If-Modified-Since"];
+        NSURLSessionDataTask* task = [session dataTaskWithRequest:message];
         [task resume];
         // Only the library worker waits. Invalidation is the final callback
         // on the session's serial delegate queue, including after cancellation.
@@ -106,8 +116,18 @@ void downloadLibraryFile(LibraryDownload& request)
             }
         }
         [queue waitUntilAllOperationsAreFinished];
-        if (!request.cancelled.load() && request.error.empty() && delegate->failure)
+        if (request.cancelled.load() || !request.error.empty()) return;
+        if (delegate->failure) {
             request.error = delegate->failure;
+            return;
+        }
+        if (!request.notModified) {
+            NSHTTPURLResponse* response = (NSHTTPURLResponse*)task.response;
+            if (const char* value = [response valueForHTTPHeaderField:@"ETag"].UTF8String)
+                request.etag = value;
+            if (const char* value = [response valueForHTTPHeaderField:@"Last-Modified"].UTF8String)
+                request.lastModified = value;
+        }
     }
 }
 }

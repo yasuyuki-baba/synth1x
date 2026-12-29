@@ -178,7 +178,12 @@ void Synth1X::pollMidiProgram()
     const int requested = pendingMidiProgram.exchange(-1, std::memory_order_relaxed);
     if (requested >= 0)
         waitingMidiProgram = requested;
-    if (waitingMidiProgram < 0 || libraryJob.valid())
+    if (waitingMidiProgram < 0)
+        return;
+    // A network refresh can take seconds. Keep serving known assignments
+    // from the current snapshot while its replacement is being prepared.
+    if (libraryJob.valid() && (requested < 0 || !activeDownload ||
+        libraryOperation != synth1x::editor::LibraryOperation::scan))
         return;
 
     const int number = waitingMidiProgram;
@@ -186,6 +191,7 @@ void Synth1X::pollMidiProgram()
     const auto id = catalog.readProgramAssignment(number, error);
     const auto* patch = id.empty() ? nullptr : catalog.findPatch(id);
 #if IPLUG_EDITOR
+    if (!id.empty() && !patch && libraryJob.valid()) return;
     if (!id.empty() && !patch && !midiProgramScanRequested) {
         midiProgramScanRequested = true;
         reloadCatalog();

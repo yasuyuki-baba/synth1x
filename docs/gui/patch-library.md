@@ -105,20 +105,37 @@ is provided by this patch-selection feature.
 Choose **Add... → Add from URL...** and paste a direct HTTPS link to a
 `.sy1` patch or a `.zip`, `.rar` or `.7z` bank. On desktop, press Enter
 and confirm the file and site. On iPhone or iPad, tap **Download**.
-Use **Cancel** in the header to stop the transfer. The current sound stays
-loaded. The existing conflict choices apply when the filename is in use.
+Synth1X validates the download and caches the file in the current library.
+If the filename is taken, choose **Replace**, **Keep both** or **Skip**.
+Use **Cancel** in the header to stop the transfer.
+
+**Avoid links containing access tokens or other secrets.** Synth1X saves
+each URL in plain text under `UrlSources/` in your user settings, grouped
+by library. The saved URL includes the query string and omits the fragment.
+Web pages and links requiring sign-in are unsupported. If a host blocks
+networking, add the file from disk.
 
 The link must point to a file with a supported extension in its path.
-Web pages and links requiring sign-in are unsupported. Query parameters
-can authorize a download but are never part of the saved filename.
 Only HTTPS redirects are allowed, up to five. Limits are 4 MiB per patch
 and 64 MiB per bank. A download must contain at least one readable sound
 with a patch version or parameter data. Use local file import for legacy
 patches containing only a title.
 
-The library stores a local copy. Refresh and session recall work offline
-and never fetch the URL again. If a host blocks networking, download the
-file in a browser and add it from disk.
+Opening the editor, recalling a session and sending a MIDI Program Change
+work offline. Only **Refresh** checks all linked files for updates.
+Synth1X uses `ETag` and `Last-Modified` headers when available to avoid
+downloading unchanged files. It downloads missing files in full. Network
+failures and invalid downloads leave the last good copy in place. Refresh
+preserves local edits and the sound you're playing.
+
+After a bank update, the **Registered sounds** filter reflects the bank's
+current entries. Sounds with the same relative file path and archive entry
+keep their favorites, tags and Program Change assignments.
+
+Choose **Add... → Unlink URL...** to stop checking a link. **Keep file**
+leaves a regular local copy. **Delete file** removes the cached copy if
+it has no local edits. Earlier one-time URL imports remain local until you
+add the URL again.
 
 ## Files and registration
 
@@ -177,8 +194,9 @@ editor with dialog lifetime guards.
 
 ## Saving and edited sounds
 
-**Save → Save** writes to the loaded loose library `.sy1`. Archive sources, Init and
-sources no longer in the library use Save as. **Save → Save as...** chooses a name
+**Save → Save** writes to the loaded loose library `.sy1`. Linked files, archive
+entries, Init and missing sources open **Save as...** instead. Save edits to
+a linked sound as a separate local file. **Save → Save as...** chooses a name
 and a destination within the configured directory, including its subfolders.
 Existing destinations require confirmation. Saving uses the existing Synth1X
 `ver=200` patch API, preserving fractional controls, reserved values and master
@@ -287,10 +305,15 @@ ZIP/RAR/7z/`.sy1` files remain discoverable alongside managed records.
 
 **Add... → Open library folder** reveals this folder. **Choose library folder...**
 changes the shared root without moving files. Other instances adopt the configured
-root on editor reopen. Back up the complete directory to retain metadata.
-Delete or rename files through the file manager opened by **Open library folder**,
-then Refresh to update the browser. The editor has no per-sound or per-bank Remove
-buttons. File deletion does not replace the sounding patch or saved project state. Separate instances see committed file/metadata changes on refresh.
+root on editor reopen. Back up the complete library directory to retain
+favorites, tags and Program Change assignments. URL links live separately
+in your user settings.
+
+For [linked files](#add-from-url), unlink the URL before moving or deleting
+the file to prevent Refresh from downloading it again. For local files, use
+**Open library folder** to rename or delete files, then choose **Refresh**.
+File deletion leaves the current sound and saved project state intact.
+Separate instances see committed file and metadata changes on refresh.
 
 Per-file and per-archive PatchLibrary limits still apply. The catalog retains its
 100,000-sound/512-MiB source limit; bank/display names remain bounded to 16 KiB.

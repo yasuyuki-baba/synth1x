@@ -115,7 +115,7 @@ void Synth1X::promptForLibraryUrl()
     if (!presenter) return;
     const std::weak_ptr<int> lifetime = dialogLifetime;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Add from URL"
-        message:@"Enter a direct HTTPS link to a .sy1, .zip, .rar or .7z file."
+        message:@"Enter a direct HTTPS link to a .sy1, .zip, .rar or .7z file. The full link is saved locally in plain text for Refresh. Avoid private tokens."
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"https://";

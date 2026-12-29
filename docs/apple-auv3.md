@@ -108,11 +108,14 @@ The host sets the zoom. On iOS the [editor layout](gui/README.md) adapts to
 the space provided by the app or DAW, including split windows. The app keeps
 controls clear of the camera and home indicator. The separate desktop palette
 window is disabled.
+
 On iOS, **Add...** offers the document picker and
-[Add from URL...](gui/patch-library.md#add-from-url). The extension uses
-an ephemeral HTTPS session and imports into its own library. Folder import
-and Save are unavailable. Sandbox storage is separate from desktop
-product settings and libraries.
+[Add from URL...](gui/patch-library.md#add-from-url). The extension uses an
+ephemeral HTTPS session and keeps the downloaded file and link in its own
+sandbox across launches. **Refresh** checks linked files for updates.
+**Unlink URL...** stops updates and lets you keep or delete the cached file.
+Folder import and Save are unavailable. Desktop settings and libraries
+remain separate.
 
 The dedicated build leaves the desktop installer and Developer ID release
 workflow unchanged. Store distribution still requires signed device tests,

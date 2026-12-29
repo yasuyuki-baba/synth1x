@@ -122,6 +122,8 @@ LibraryUrl parseLibraryUrl(const std::string& text)
         if (i >= start && i < end)
             name += static_cast<char>(c);
     }
+    if (url.size() > 8192)
+        throw std::runtime_error("The encoded URL is too long.");
     if (name.empty() || name.size() > 255 || name.front() == '.' || name.front() == ' ' ||
         name.find_first_of("/\\:*?\"<>|") != std::string::npos || reservedName(name))
         throw std::runtime_error("The link needs a valid file name.");
@@ -143,10 +145,21 @@ LibraryUrl parseLibraryUrl(const std::string& text)
                                                                     : PatchLibrary::maximumBankBytes};
 }
 
-DownloadedLibraryFile::DownloadedLibraryFile(const LibraryUrl& source, std::string bytes)
+void validateLibraryDownload(const LibraryUrl& source, std::string bytes)
 {
     if (bytes.empty() || bytes.size() > source.limit || source.filename != source.filename.filename() ||
         libraryFileKind(source.filename) == LibraryFileKind::unsupported)
+        throw std::runtime_error("Invalid download or file size.");
+    PatchLibrary bank;
+    std::string error;
+    if (!bank.openSource(source.filename, std::move(bytes), error) || !containsSound(bank))
+        throw std::runtime_error("The download contains no readable Synth1 sounds.");
+}
+
+DownloadedLibraryFile::DownloadedLibraryFile(const LibraryUrl& source, std::string bytes, LibraryValidators headers)
+    : url(source.url), validators(std::move(headers))
+{
+    if (parseLibraryUrl(url).filename != source.filename || bytes.empty() || bytes.size() > source.limit)
         throw std::runtime_error("Invalid download or file size.");
     const auto temp = fs::temp_directory_path();
     std::random_device random;
@@ -164,9 +177,7 @@ DownloadedLibraryFile::DownloadedLibraryFile(const LibraryUrl& source, std::stri
             std::string error;
             if (!writeLibraryFile(file, bytes, false, error))
                 throw std::runtime_error("Could not save the downloaded file.");
-            PatchLibrary bank;
-            if (!bank.openSource(source.filename, std::move(bytes), error) || !containsSound(bank))
-                throw std::runtime_error("The download contains no readable Synth1 sounds.");
+            validateLibraryDownload(source, std::move(bytes));
             return;
         }
         catch (...)

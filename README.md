@@ -40,8 +40,9 @@ for the full range of results and what accounts for the largest differences.
 
 - Loads Synth1 patches (`.sy1`).
 - Import patches and ZIP, RAR, or 7z banks from disk or a
-  [direct HTTPS link](docs/gui/patch-library.md#add-from-url). Search by name,
-  filter by tags, and mark favorites.
+  [direct HTTPS link](docs/gui/patch-library.md#add-from-url). Linked sounds
+  work offline. Choose **Refresh** to check for updates.
+- Search by name, filter by tags, and mark favorites.
 - Runs on Windows, macOS (Apple Silicon), and Linux (experimental) as VST3,
   CLAP, or standalone. AUv2 is available on macOS.
 - Free and open source under [GPL-3.0-or-later](LICENSE).

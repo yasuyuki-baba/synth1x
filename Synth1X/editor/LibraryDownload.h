@@ -10,13 +10,18 @@ namespace synth1x::editor::native
 // response. Enforce the limit even without a trustworthy Content-Length.
 struct LibraryDownload
 {
-    LibraryDownload(std::string address, std::size_t maximum)
-        : url(std::move(address)), limit(maximum) {}
+    LibraryDownload(std::string address, std::size_t maximum, std::atomic<bool>& stop)
+        : url(std::move(address)), limit(maximum), cancelled(stop) {}
 
     const std::string url;
     const std::size_t limit;
-    std::atomic<bool> cancelled{false};
+    std::atomic<bool>& cancelled;
     std::string bytes, error;
+    std::string ifNoneMatch, ifModifiedSince;
+    std::string etag, lastModified;
+    bool notModified = false;
+
+    bool conditional() const { return !ifNoneMatch.empty() || !ifModifiedSince.empty(); }
 
     bool append(const void* data, std::size_t size) noexcept
     {

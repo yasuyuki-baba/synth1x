@@ -15,7 +15,7 @@
 #include <mutex>
 #include <condition_variable>
 
-namespace synth1x::editor::native {class EditorPaletteWindow; struct LibraryDownload;}
+namespace synth1x::editor::native {class EditorPaletteWindow;}
 
 class Synth1X final : public iplug::Plugin, public synth1x::editor::PaletteOwner
 {
@@ -108,7 +108,9 @@ private:
     void cancelDownload();
     void importBanks(std::vector<std::string> paths,
                      std::unique_ptr<synth1x::host::DownloadedLibraryFile> download = {});
-    void reloadCatalog(bool queueIfBusy = false);
+    void reloadCatalog(bool refreshUrls = false);
+    void showUnlinkMenu(iplug::igraphics::IControl* caller);
+    void unlinkUrl(const synth1x::host::LibraryUrlSource& source, bool deleteFile);
     void showImportConflict();
     void pollLibraryJob();
     void stepBank(int direction);
@@ -161,14 +163,14 @@ private:
         synth1x::host::PatchCatalog catalog;
         synth1x::host::PresetImportResult imported;
         std::unique_ptr<synth1x::host::DownloadedLibraryFile> downloaded;
-        std::string error;
+        std::string error, status;
         uint64_t generation = 0;
         std::string savedId, savedName;
         std::array<double,synth1x::host::ProcessorBridge::parameterCount> savedBaseline{};
     };
     void applyLibraryJob(LibraryJob result);
     std::future<LibraryJob> libraryJob;
-    std::shared_ptr<synth1x::editor::native::LibraryDownload> activeDownload;
+    std::shared_ptr<std::atomic<bool>> activeDownload;
     synth1x::editor::LibraryOperation libraryOperation=synth1x::editor::LibraryOperation::scan;
     std::shared_ptr<ImportPrompt> importPrompt;
     bool conflictShown = false;
@@ -179,7 +181,7 @@ private:
     synth1x::host::PatchCatalog catalog {synth1x::host::PatchCatalog::userDirectory()};
     synth1x::host::CatalogFilter libraryFilter;
     bool catalogLoaded = false;
-    bool catalogReloadPending = false;
+    bool catalogReloadPending = false, unlinkMenuPending = false;
     std::atomic<int> pendingMidiProgram {-1};
     int waitingMidiProgram = -1;
     bool midiProgramScanRequested = false;
