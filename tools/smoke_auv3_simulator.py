@@ -124,11 +124,14 @@ def capture(family):
         simctl("bootstatus", udid, "-b", timeout=420)
         simctl("install", udid, app, timeout=300)
         time.sleep(3)  # Allow registration of the embedded AUv3 before discovery.
-        directory = Path(simctl("get_app_container", udid, bundle, "data",
-                                capture_output=True, text=True).stdout.strip()) / "Documents"
-        directory.mkdir(exist_ok=True)
+        container = Path(simctl("get_app_container", udid, bundle, "data",
+                                capture_output=True, text=True).stdout.strip())
+        directory = container / "Library/Caches"
+        directory.mkdir(parents=True, exist_ok=True)
+        documents = container / "Documents"
+        documents.mkdir(exist_ok=True)
         fixture = (ROOT / "tests/native/patches/0-tone.sy1").read_bytes()
-        (directory / "Demo.sy1").write_bytes(fixture)
+        (documents / "Demo.sy1").write_bytes(fixture)
         simctl("launch", udid, bundle, "--check-rotation", "-AppleLanguages", "(en)", timeout=240)
         try:
             check_editor(udid, family, directory)
@@ -140,7 +143,7 @@ def capture(family):
             frame = json.loads((directory / "portrait-frame.json").read_bytes())
             targets = subprocess.check_output([BUILD / "file-targets", *map(str, frame[:4])], timeout=10)
             library = Path((directory / "library-path.txt").read_text())
-            check_files(udid, family, directory, library, RESULTS, json.loads(targets), frame[4:], fixture)
+            check_files(udid, family, documents, library, RESULTS, json.loads(targets), frame[4:], fixture)
         finally:
             # Render in a fresh host with the same installed AU, independent of UI success.
             (directory / "failure.txt").unlink(missing_ok=True)

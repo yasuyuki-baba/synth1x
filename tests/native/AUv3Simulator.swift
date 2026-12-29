@@ -5,7 +5,8 @@ import UIKit
 
 @MainActor
 enum AUv3Simulator {
-    private static let directory = URL.documentsDirectory
+    // Keep simulator handshakes and MIDI data out of the visible Files folder.
+    private static let directory = URL.cachesDirectory
 
     static func reportFailure(_ error: Error) {
         try? String(describing: error as NSError).write(to: directory.appendingPathComponent("failure.txt"),

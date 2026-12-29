@@ -15,7 +15,7 @@ def find(items, name):
         title = normalize(label)
         if title == normalize(name):
             return point
-        if name.endswith(".sy1") and title.startswith(normalize(name[:-4])):
+        if name.endswith(".sy1") and title.startswith(normalize(name.split()[0].removesuffix(".sy1"))):
             return point
         if name == "Synth1X" and title.startswith("synth") and len(title) > 5:
             return point
@@ -49,8 +49,11 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
 
     def picker_text(stage):
         output = subprocess.check_output([results.parent / "check-screen", capture(stage), "Files"], timeout=30)
+        # iPad presents a centered sheet over the still-readable instrument.
+        # Exclude the underlying header, its Save button and the footer.
+        top, bottom = (0.22, 0.85) if family == "iPad" else (0.05, 1)
         return [(label, (round(x * screen[0]), round(y * screen[1])))
-                for label, x, y in json.loads(output) if y > 0.05]
+                for label, x, y in json.loads(output) if top < y < bottom]
 
     def picker(stage, destination, exporting=False):
         if destination.exists():
@@ -76,7 +79,9 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
                 last_labels = labels
             # The editor logo and the destination folder have the same name.
             # Never send picker taps to an opening or dismissed sheet.
-            if not items or any(name in labels for name in ("All banks", "Clear filters", "Oversampling")):
+            if (not items or "All banks" in labels or
+                    (family == "iPad" and not any(find(items, name) for name in
+                                                  ("On My iPad", "iCloud Drive", "Open", "Save")))):
                 time.sleep(0.4)
                 continue
             folder = find(items, "Synth1X")
