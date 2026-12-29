@@ -32,12 +32,11 @@ routes. Assign them in the MIDI tab to use them with a sound.
 
 ## Program Change in a host
 
-Assign numbers from a favorite sound's context menu in the Library. The
-**Program Change...** menu on the MIDI tab lists and removes assignments.
+Load a favorite and choose **MIDI → Program Change...** to
+[assign a number](gui/patch-library.md#program-change-slots).
 Instances using the same library share these assignments.
 
 In VST3, the host passes the number through the plugin's program parameter.
 Synth1X handles that number the same way as the MIDI message received in CLAP,
 AUv2, or standalone. A recall can wait for the library, and the latest number
 takes effect if several requests are pending.
-[Program Change setup](gui/patch-library.md#program-change-slots)

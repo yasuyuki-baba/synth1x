@@ -3,7 +3,7 @@
 #include "EditorControls.h"
 #include "EditorStyle.h"
 #include "editor/MobileEditorLayout.h"
-#include "editor/MobilePresetFile.h"
+#include "editor/EditorPresetFile.h"
 #include "MobileDocuments.h"
 #include <string_view>
 #import <UIKit/UIKit.h>
@@ -143,7 +143,7 @@ void Synth1X::promptForMobileSave(const std::string& folder)
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"Sound name";
-        field.text = [NSString stringWithUTF8String:mobilePresetName(currentPatch).c_str()];
+        field.text = [NSString stringWithUTF8String:suggestedPresetName(currentPatch).c_str()];
     }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"Folder (optional)";
@@ -161,7 +161,7 @@ void Synth1X::promptForMobileSave(const std::string& folder)
         handler:^(UIAlertAction*) {
             if (lifetime.expired()) return;
             NSCharacterSet* separators = NSCharacterSet.whitespaceAndNewlineCharacterSet;
-            const auto path = mobilePresetPath([name.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "",
+            const auto path = libraryPresetPath([name.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "",
                                                [bank.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "");
             if (generation != browserGeneration.load())
                 browserStatus = "Comparison changed. Choose Save again.";
@@ -174,27 +174,4 @@ void Synth1X::promptForMobileSave(const std::string& folder)
             refreshBrowser();
         }]];
     presentMobileDialog(GetUI()->GetWindow(), alert);
-}
-
-void Synth1X::exportMobilePreset()
-{
-    if (!GetUI()) return;
-    const std::weak_ptr<int> lifetime = dialogLifetime;
-    try
-    {
-        // Export a snapshot. Picking a destination must not clear the edited
-        // marker, replace the library selection or change either A/B slot.
-        exportMobileDocument(GetUI()->GetWindow(), mobilePresetName(currentPatch) + ".sy1",
-            presetText(currentPatch, browserGeneration.load(), nullptr),
-            [this, lifetime](std::string error) {
-                if (lifetime.expired()) return;
-                browserStatus = error.empty() ? "Preset exported." : error;
-                refreshBrowser();
-            });
-    }
-    catch (const std::exception& e)
-    {
-        browserStatus = e.what();
-        refreshBrowser();
-    }
 }

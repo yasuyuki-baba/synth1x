@@ -305,6 +305,8 @@ TEST(LibraryUrl, RegistrationHonorsConflictsAndProtectsTheChosenCacheFromSave)
     const auto file = catalog.urlSources().front().filename;
     EXPECT_EQ(file, "Lead (2).sy1");
     EXPECT_FALSE(catalog.saveFile(file, patch, true, id, error));
+    EXPECT_FALSE(PresetFiles(library.path, settings.path).exportCopy(library.path / file, patch, true, error));
+    EXPECT_NE(error.find("linked"), std::string::npos);
     ASSERT_TRUE(catalog.saveFile("My edit.sy1", patch, false, id, error)) << error;
     EXPECT_EQ(readLibraryFile(library.path / source.filename, source.limit), patch);
     EXPECT_EQ(readLibraryFile(library.path / file, source.limit), updatedPatch);

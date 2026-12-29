@@ -3,7 +3,7 @@
 #include "host/ProcessorBridge.h"
 #include "host/PatchTagInference.h"
 #include "editor/EditorLibraryInteraction.h"
-#include "editor/MobilePresetFile.h"
+#include "editor/EditorPresetFile.h"
 #include "patch/PatchFormat.h"
 #include <miniz.h>
 #include <atomic>
@@ -777,7 +777,7 @@ TEST(PatchCatalog, PickedCopiesSurviveTemporaryFilesAndASecondInstanceCanRecallE
     edited.name = "New Lead";
     const auto text = synth1x::formatContinuousPatch(edited);
     std::string id;
-    const auto destination = synth1x::editor::mobilePresetPath(edited.name, "Live/Leads");
+    const auto destination = synth1x::editor::libraryPresetPath(edited.name, "Live/Leads");
     ASSERT_TRUE(other.saveFile(destination, text, false, id, error)) << error;
     ASSERT_TRUE(other.setFavorite(id, true, error)) << error;
     ASSERT_TRUE(other.setTags(id, "Live", error)) << error;

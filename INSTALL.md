@@ -124,7 +124,8 @@ Open Synth1X and select your audio device and MIDI input in the app settings.
 Synth1X starts with Init and an empty library. You can add your own Synth1 patches.
 
 1. Open the **Library** tab.
-2. Choose **Add... → Add .zip/.rar/.7z bank or .sy1 file...** and select your file.
+2. Choose **Add... → Add files...** to select a `.sy1` patch or a ZIP, RAR or
+   7z bank. Use **Add folder...** for a whole folder.
 3. Click a patch name in the list to load it, then play a note.
 
 The default oversampling factor is 1x. Higher factors use more CPU and can change

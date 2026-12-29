@@ -58,10 +58,27 @@ Verify indentation, disabled parent headings, All banks and This folder, then op
 another menu to confirm custom popup rendering is restored. Check both Windows
 and macOS; portable presentation tests do not exercise native menu interaction.
 
-In a temporary library, use Save as with an existing preset. Decline
+In a temporary desktop library, use **Add... → Add files...** for one patch,
+drop multiple files on the list and use **Add folder...** for a nested bank.
+Check that **Show all sounds** clears the registration filter.
+
+Use **Save → Save as...** with an existing preset. Decline
 replacement and verify the original bytes are unchanged. Repeat and close
 the confirmation dialog without accepting. Then approve replacement and
 reload the saved sound. A new filename should save without prompting.
+
+Edit the loaded sound and use **Save → Export...** outside the library.
+Check that the selection, sound name, `*` marker and library count stay
+unchanged. Import the exported copy and verify that it contains the edit.
+On macOS AUv3, export to a folder outside the sandbox and check both a new
+file and a confirmed replacement. On Linux, try a name without the extension
+and check that declining replacement keeps the existing `.sy1` intact.
+
+Load a favorite and assign a free number under **MIDI → Program Change...**.
+Check that the Library row's right-click menu shows the number as occupied.
+Remove the assignment on the MIDI tab and verify that the number is free.
+Repeat with a non-favorite and check that assignment is unavailable.
+See also the [iOS library checks](../apple-auv3.md#check-the-ios-sound-library).
 
 Refresh a library with named Bass/Pad sounds and feature-rich patches. Check that
 manual tags use ordinary text and inferred tags use muted text in the same row.

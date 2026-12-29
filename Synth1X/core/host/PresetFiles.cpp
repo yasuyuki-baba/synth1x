@@ -434,9 +434,8 @@ bool PresetFiles::writePreset(const fs::path &relative, const std::string &text,
         if (relative.empty() || relative.is_absolute() || libraryFileKind(relative) != LibraryFileKind::patch ||
             !inside(root, root / relative))
             throw std::runtime_error("Save a .sy1 file inside the preset directory.");
-        if (auto failure = validate(text); !failure.empty())
-            throw std::runtime_error(failure);
-        LibraryUrlCache(root, settings).write(root / relative, text, replace);
+        if (!exportCopy(root / relative, text, replace, error))
+            return false;
         id = identity(libraryPathUtf8((root / relative).lexically_normal().lexically_relative(root)));
         return true;
     }
@@ -446,6 +445,27 @@ bool PresetFiles::writePreset(const fs::path &relative, const std::string &text,
         return false;
     }
 }
+bool PresetFiles::exportCopy(const fs::path& destination, const std::string& text, bool replace,
+                             std::string& error) const
+{
+    try
+    {
+        if (!destination.is_absolute() || libraryFileKind(destination) != LibraryFileKind::patch)
+            throw std::runtime_error("Choose a .sy1 file.");
+        if (auto failure = validate(text); !failure.empty())
+            throw std::runtime_error(failure);
+        // The file picker can also select a linked preset inside the library.
+        LibraryUrlCache(root, settings).write(destination, text, replace);
+        error.clear();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        error = e.what();
+        return false;
+    }
+}
+
 bool PresetFiles::saveStandaloneState(const std::vector<uint8_t> &bytes, std::string &error)
 {
     return writeLibraryFile(settingsDirectory() / "standalone.state", std::string(bytes.begin(), bytes.end()), true,

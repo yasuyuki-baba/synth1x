@@ -14,6 +14,7 @@
 #include <future>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <condition_variable>
 
 namespace synth1x::editor::native {class EditorPaletteWindow;}
@@ -86,7 +87,6 @@ private:
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
 #ifdef OS_IOS
     void promptForMobileSave(const std::string& folder);
-    void exportMobilePreset();
     void resizeMobileEditor(iplug::igraphics::IGraphics& graphics,int width,int height);
 #endif
     void layoutEditor(iplug::igraphics::IGraphics* graphics);
@@ -143,10 +143,12 @@ private:
     bool copyComparison(int source);
     enum class ComparisonAction { select, copy };
     bool changeComparison(int slot, ComparisonAction action);
-    void savePreset(bool saveAs);
+    enum class PresetAction { save, saveAs, exportCopy };
+    void savePreset(PresetAction action);
     void showSaveMenu(iplug::igraphics::IControl*);
     std::string presetText(const std::string& name, uint64_t generation, synth1x::host::PresetBrowserState* snapshot);
-    void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {});
+    void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {},
+                     std::optional<std::string> exportText = std::nullopt);
     synth1x::host::PresetBrowserState captureBrowser() const;
     bool consumeRestoredBrowser();
     void publishBrowser();

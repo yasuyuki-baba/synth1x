@@ -44,6 +44,9 @@ class PresetFiles
     PresetImportResult import(const std::filesystem::path &source, const ResolveConflict &resolve);
     bool save(const std::filesystem::path &relative, const std::string &text, bool replace, std::string &id,
               std::string &error);
+    // Write a standalone copy without changing library identity or scanning the destination.
+    bool exportCopy(const std::filesystem::path& destination, const std::string& text, bool replace,
+                    std::string& error) const;
     const std::vector<UserPreset> &entries() const { return items; }
     const std::filesystem::path &directory() const { return root; }
     // Recognize only actual legacy records, not folders merely named banks/tags/favorites.

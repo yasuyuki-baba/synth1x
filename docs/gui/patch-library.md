@@ -102,27 +102,12 @@ is provided by this patch-selection feature.
 
 ## iPhone and iPad
 
-Open **Add... → Add files...** to select one or more `.sy1` sounds or ZIP,
-RAR and 7z banks in Files. **Add folder...** imports supported files in a
-folder and its subfolders. These are independent copies. Import them again
-to pick up changes to the originals. **Refresh** scans the internal library
-and checks only [linked downloads](#add-from-url) for remote changes.
-
-The **Save** button offers the following actions.
-
-- **Save** updates the loose library patch after confirmation. For Init,
-  an archive entry or a linked file, it opens **Save as...**.
-- **Save as...** creates a library patch with a name and an optional
-  subfolder such as `Live/Pads`. Leave the folder blank for the library root.
-- **Export...** sends the current sound, including edits, to Files as a
-  Synth1X `.sy1` file. It preserves the library selection and edited marker.
-
-Tap a search or manual tag field to use the device keyboard. To assign a
-Program Change slot, load a favorite and choose **MIDI → Program Change... →
-Assign**. The app and DAW instances share the on-device library through an
+Tap a search or manual tag field to use the device keyboard.
+The app and DAW instances share the on-device library through an
 [App Group](../apple-auv3.md#check-the-ios-sound-library). Use **Refresh** to
-pick up changes from another instance. Choosing a different library root and
-opening the library folder in the file manager are desktop-only actions.
+pick up changes from another instance. Use Files to
+[import patches and banks](#files-and-registration) or
+[export a sound](#saving-and-edited-sounds).
 
 ## Add from URL
 
@@ -156,12 +141,23 @@ After a bank update, the **Registered sounds** filter reflects the bank's
 current entries. Sounds with the same relative file path and archive entry
 keep their favorites, tags and Program Change assignments.
 
-Choose **Add... → Unlink URL...** to stop checking a link. **Keep file**
-leaves a regular local copy. **Delete file** removes the cached copy if
+When the library has links, choose **Add... → Unlink URL...** to stop
+checking a link. **Keep file** leaves a regular local copy.
+**Delete file** removes the cached copy if
 it has no local edits. Earlier one-time URL imports remain local until you
 add the URL again.
 
 ## Files and registration
+
+Choose **Add... → Add files...** to import a `.sy1` patch or a ZIP, RAR or
+7z bank. The desktop file picker accepts one file at a time. To add several,
+drop them on the Library list. On iPhone and iPad, select one or more files
+in Files. **Add... → Add folder...** imports supported files in a folder and
+its subfolders.
+
+Synth1X copies external files into the library and keeps the folder hierarchy.
+Import them again to pick up changes to the originals. Files already in the
+library are used in place.
 
 The configured user directory is recursively scanned for `.sy1` files and `.sy1`
 entries in ZIP, RAR and 7z banks. External additions and replacements become visible on refresh or
@@ -172,7 +168,7 @@ other files from appearing. Selecting an invalid row preserves the current sound
 
 RAR banks support RAR4 stored/compressed entries and RAR5 stored/compressed and
 solid entries. Password-protected banks and RAR4 solid compression are unsupported
-and produce a visible source error. Import expects a single archive file. RAR and 7z
+and produce a visible source error. Each bank must fit in a single archive file. RAR and 7z
 reads use the same patch/bank size limits as ZIP; their limit also counts
 non-patch data and all headers because solid entries can require decoding earlier
 files. Japanese/Unicode filenames do not depend on the host process locale.
@@ -183,10 +179,7 @@ unsupported and remain visible with a source error. The decoder working-memory
 limit is 256 MiB; decoded headers, solid folders and BCJ2 substreams must each fit
 the 64-MiB bank limit. Header entry counts are bounded before allocation.
 
-Add a file or folder from **Add...**, or drop it on the list. Registration copies
-actual `.sy1`, ZIP, RAR and 7z files and leaves the source intact. Folder names and internal
-hierarchy are retained. Already stored files are referenced without copying. A
-bank is a directory: loose `.sy1` files in the same folder share a bank, and
+Loose `.sy1` files in the same folder share a bank, and
 archive entry subdirectories form banks under the archive's relative filename.
 For example, `Pads/Collection.zip/Analog/Soft` is distinct from
 `Leads/Collection.zip/Analog/Soft`. The bank menu shows directory and archive hierarchy in one indented list, without
@@ -210,24 +203,33 @@ collisions. Two different filenames may intentionally contain identical sounds.
 
 After registration, the browser clears other filters and shows exactly that
 registration's item IDs, including the entries of registered archives. The registration
-filter is indicated in the header. **Show all sounds**, or choosing a bank, clears
-that restriction. The result summary distinguishes registered/skipped files and
+filter is indicated in the header. Choose **Add... → Show all sounds** to
+clear all filters or select a bank to leave the registration view.
+The result summary distinguishes registered/skipped files and
 errors. No sound is automatically selected. Filesystem scans, registration and
 saving run on worker jobs outside rendering; conflict choices are handled by the
 editor with dialog lifetime guards.
 
 ## Saving and edited sounds
 
-**Save → Save** writes to the loaded loose library `.sy1`. Linked files, archive
-entries, Init and missing sources open **Save as...** instead. Save edits to
-a linked sound as a separate local file. **Save → Save as...** chooses a name
-and a destination within the configured directory, including its subfolders.
-Existing destinations require confirmation. Saving uses the existing Synth1X
-`ver=200` patch API, preserving fractional controls, reserved values and master
-volume. An archive itself is never modified. Complete writes are staged before file
-publication; failures retain the sounding state and its edit baseline.
+The **Save** menu offers three ways to write the active A/B sound, including
+edits. All three use the [Synth1X `.sy1` format](../patch-format.md)
+(`ver=200`), preserving fractional controls, reserved values and master volume.
 
-Successful saves select and reveal the saved file and establish a new baseline.
+- **Save** updates the loaded loose library patch after confirmation. For
+  linked files, archive entries, Init and missing sources, it opens **Save as...**.
+- **Save as...** writes a named patch in the library. On iPhone and iPad,
+  enter an optional subfolder such as `Live/Pads` or leave the folder blank
+  for the library root. Use a separate local file for edits to a linked sound
+  or an archive entry. Replacing an existing file requires confirmation.
+- **Export...** writes a copy to a location you choose. It leaves the current
+  sound, library selection and `*` marker unchanged. The copy retains its sound
+  name even if you change the filename. If you export into the library folder,
+  use **Refresh** to pick up the file.
+
+**Save** and **Save as...** stage the complete file before publishing it.
+A successful save selects and reveals the file and establishes a new baseline.
+Failed saves preserve the sounding state and its edit baseline.
 The current sound name shows `*` when its parameter values differ from the last
 load/save baseline; returning all values to that baseline clears it. Performance
 MIDI, tags, favorites and browser operations do not mark the sound edited. DAW
@@ -327,9 +329,10 @@ ZIP/RAR/7z/`.sy1` files remain discoverable alongside managed records.
 | macOS | `~/Library/Application Support/Synth1X/Library` |
 | Linux portable tools | `$XDG_DATA_HOME/Synth1X/Library` or `~/.local/share/Synth1X/Library` |
 
-**Add... → Open library folder** reveals this folder. **Choose library folder...**
-changes the shared root without moving files. Other instances adopt the configured
-root on editor reopen. Back up the complete library directory to retain
+On desktop, **Add... → Open library folder** reveals this folder.
+**Add... → Choose library folder...** changes the shared root without moving
+files. Other instances adopt the configured root on editor reopen.
+Back up the complete library directory to retain
 favorites, tags and Program Change assignments. URL links live separately
 in your user settings.
 
@@ -346,12 +349,14 @@ not host program ordinals; archive entries retain their source-bank ordinal.
 
 ## Program Change slots
 
-Mark a sound as a favorite, then right-click its row and choose a Program Change
-number. The numbers in the menu match the MIDI values 0 to 127. There is one
-bank. Patch filenames are independent of the assigned numbers.
+Load a sound in the Library and mark it as a favorite. Open
+**MIDI → Program Change...**, choose **Assign** with the sound's name and pick
+a free number. On desktop, you can also right-click a favorite's Library row
+to assign it directly. The numbers match MIDI values 0 to 127 in a single bank.
+Patch filenames are independent of the assigned numbers.
 
-Choose **Program Change...** on the MIDI tab to see the assigned numbers and
-sound names. To free a number, open its entry and select **Remove assignment**.
+The same MIDI menu lists assigned numbers and sound names. To free a number,
+open its entry and select **Remove assignment**.
 Removing a favorite leaves its assignment in place. If a sound is removed from
 the library, its slot stays available for removal from this menu.
 

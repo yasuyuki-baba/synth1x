@@ -1,6 +1,6 @@
 #include "editor/EditorResize.h"
 #include "editor/MobileEditorLayout.h"
-#include "editor/MobilePresetFile.h"
+#include "editor/EditorPresetFile.h"
 #include "editor/EditorDisplayScale.h"
 #include "editor/EditorLibraryScroll.h"
 #include "editor/EditorLibraryNavigation.h"
@@ -67,6 +67,8 @@ TEST(EditorLibraryStatus, ImportAndSaveActivityEndsWhenTheJobFinishes)
     EXPECT_EQ(editorLibraryStatus(input).matches,"Adding sounds...");
     input.operation=LibraryOperation::saveSound;
     EXPECT_EQ(editorLibraryStatus(input).matches,"Saving sound...");
+    input.operation=LibraryOperation::exportSound;
+    EXPECT_EQ(editorLibraryStatus(input).matches,"Exporting sound...");
     input.busy=false;input.registeredOnly=true;
     EXPECT_EQ(editorLibraryStatus(input).matches,"1 - 8 of 8 sounds");
     EXPECT_EQ(editorLibraryStatus(input).summary,"Registered / 8 sounds in library");
@@ -299,20 +301,22 @@ TEST(EditorResize, ParentOwnedBoundsKeepTheEffectsAndFooterVisible)
     }
 }
 
-TEST(MobilePresetFile, NamesStayInsideTheLibraryAndExportsUseOneFilename)
+TEST(EditorPresetFile, NamesStayInsideTheLibraryAndExportsUseOneFilename)
 {
-    EXPECT_EQ(mobilePresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1");
-    EXPECT_EQ(mobilePresetPath("Lead.SY1", ""), "Lead.sy1");
-    EXPECT_EQ(mobilePresetPath("A.B", "User/"), "User/A.B.sy1");
-    EXPECT_EQ(mobilePresetName("Lead/Bass:1"), "Lead_Bass_1");
-    EXPECT_EQ(mobilePresetName(""), "Untitled");
-    EXPECT_EQ(mobilePresetName("Pad.Sy1"), "Pad");
-    EXPECT_EQ(mobilePresetName("../Bank"), "_._Bank");
+    EXPECT_EQ(libraryPresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1");
+    EXPECT_EQ(libraryPresetPath("Lead.SY1", ""), "Lead.sy1");
+    EXPECT_EQ(libraryPresetPath("A.B", "User/"), "User/A.B.sy1");
+    EXPECT_EQ(suggestedPresetName("Lead/Bass:1"), "Lead_Bass_1");
+    EXPECT_EQ(suggestedPresetName(""), "Untitled");
+    EXPECT_EQ(suggestedPresetName("  .sy1"), "Untitled");
+    EXPECT_EQ(suggestedPresetName("透明.SY1"), "透明");
+    EXPECT_EQ(suggestedPresetName("Pad.Sy1"), "Pad");
+    EXPECT_EQ(suggestedPresetName("../Bank"), "_._Bank");
     for (auto name : {"", " ", ".sy1", "..", "../Pad", "X/Y", "X\\Y", "Lead\n2", "C:Drive"})
-        EXPECT_TRUE(mobilePresetPath(name, "").empty()) << name;
+        EXPECT_TRUE(libraryPresetPath(name, "").empty()) << name;
     for (auto folder : {"..", "/outside", "Live//Pads", "X/../Y", ".hidden", "X\\Y", "C:/Sound"})
-        EXPECT_TRUE(mobilePresetPath("Lead", folder).empty()) << folder;
-    EXPECT_TRUE(mobilePresetPath(std::string(252, 'a'), "").empty());
+        EXPECT_TRUE(libraryPresetPath("Lead", folder).empty()) << folder;
+    EXPECT_TRUE(libraryPresetPath(std::string(252, 'a'), "").empty());
 }
 
 TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)

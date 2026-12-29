@@ -119,7 +119,8 @@ See the [migration guide](MIGRATION.md) before upgrading.
 ## Using Synth1X
 
 - [Load the instrument and add your first patches](INSTALL.md#load-and-play)
-- [Browse the library by keyboard](docs/gui/patch-library.md#keyboard-patch-selection) or [save an edited sound](docs/gui/patch-library.md#saving-and-edited-sounds).
+- [Browse the library by keyboard](docs/gui/patch-library.md#keyboard-patch-selection)
+- [Save or export an edited sound](docs/gui/patch-library.md#saving-and-edited-sounds)
 - [Compare two sounds with A/B](docs/gui/patch-comparison.md)
 - [Assign a favorite sound to MIDI Program Change](docs/gui/patch-library.md#program-change-slots) or check the [MIDI Implementation Chart](docs/midi-implementation.md).
 
