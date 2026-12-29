@@ -26,5 +26,5 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-      - name: Build and check the app and extension
-        run: bash tools/build_auv3.sh ${{ matrix.platform }}
+      - name: Archive and check the unsigned app and extension
+        run: bash tools/build_auv3.sh ${{ matrix.platform }} --archive

@@ -9,7 +9,6 @@ if(IOS)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
     set(au_sdk iPlug2::AUv3)
-    set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/apple/Sandbox.entitlements")
 endif()
 get_target_property(au_sources ${au_sdk} INTERFACE_SOURCES)
 set_source_files_properties(${au_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -32,7 +31,8 @@ set_target_properties(Synth1XUnit PROPERTIES
     BUNDLE_EXTENSION appex
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.plist.in")
 
-add_executable(Synth1XApple MACOSX_BUNDLE apple/App.swift)
+add_executable(Synth1XApple MACOSX_BUNDLE apple/App.swift apple/Assets.xcassets)
+set_source_files_properties(apple/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set(SYNTH1X_SIMULATOR_DOCUMENTS "")
 if(IOS AND IPLUG2_IOS_PLATFORM STREQUAL "SIMULATOR")
     target_sources(Synth1XApple PRIVATE ../tests/native/AUv3Simulator.swift)
@@ -46,7 +46,9 @@ target_compile_options(Synth1XApple PRIVATE -parse-as-library)
 target_link_libraries(Synth1XApple PRIVATE "-framework AVFoundation" "-framework CoreAudioKit")
 set_target_properties(Synth1XApple PROPERTIES
     XCODE_GENERATE_SCHEME TRUE
+    XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
     XCODE_ATTRIBUTE_SWIFT_VERSION 5.0
+    XCODE_ATTRIBUTE_INSTALL_PATH /Applications
     XCODE_ATTRIBUTE_SKIP_INSTALL NO
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${SYNTH1X_APP_ID}"
     XCODE_EMBED_APP_EXTENSIONS Synth1XUnit
@@ -54,8 +56,22 @@ set_target_properties(Synth1XApple PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XApple.plist.in")
 add_dependencies(Synth1XApple Synth1XUnit)
 if(NOT IOS)
+    set_target_properties(Synth1XApple PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
+        "${CMAKE_CURRENT_SOURCE_DIR}/apple/Sandbox.entitlements")
     set_target_properties(Synth1XUnit PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
         "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.entitlements")
+endif()
+if(SYNTH1X_STORE_TEAM)
+    # Keep profile selection target-specific. The two bundle IDs cannot share a profile.
+    set_target_properties(Synth1XApple Synth1XUnit PROPERTIES
+        XCODE_ATTRIBUTE_CODE_SIGN_STYLE Manual
+        XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Distribution"
+        XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${SYNTH1X_STORE_TEAM}"
+        XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME YES)
+    set_target_properties(Synth1XApple PROPERTIES
+        XCODE_ATTRIBUTE_PROVISIONING_PROFILE_SPECIFIER "${SYNTH1X_APP_PROFILE}")
+    set_target_properties(Synth1XUnit PROPERTIES
+        XCODE_ATTRIBUTE_PROVISIONING_PROFILE_SPECIFIER "${SYNTH1X_UNIT_PROFILE}")
 endif()
 if(IOS)
     target_sources(Synth1XUnit PRIVATE editor/MobileEditor.mm editor/MobileDocuments.mm)
