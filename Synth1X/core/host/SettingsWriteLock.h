@@ -19,10 +19,10 @@ namespace synth1x::host
 class SettingsWriteLock
 {
 public:
-    explicit SettingsWriteLock(const std::filesystem::path& directory)
+    explicit SettingsWriteLock(const std::filesystem::path& directory, const char* filename = "settings.lock")
     {
         std::filesystem::create_directories(directory);
-        const auto path = directory / "settings.lock";
+        const auto path = directory / filename;
 #ifdef _WIN32
         handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,

@@ -1,4 +1,5 @@
 #pragma once
+#include "LibraryFiles.h"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -9,6 +10,7 @@
 namespace synth1x::host
 {
 class DownloadedLibraryFile;
+class LibraryWriteBatch;
 struct UserPreset
 {
     std::string id, name, location, archiveEntry, text, error;
@@ -33,6 +35,26 @@ struct PresetImportResult
     std::vector<std::string> errors;
     std::size_t imported = 0, skipped = 0;
     bool catalogReady = false;
+
+    // An existing bank can be selected in place even if the scan excluded
+    // it. Count each admitted file once and retain all its sound IDs.
+    void collect(const auto& entries, std::unordered_set<std::filesystem::path> sources, bool atLimit)
+    {
+        for (const auto& entry : entries)
+        {
+            if (!sources.contains(entry.file)) continue;
+            ids.push_back(entry.id);
+            if (!entry.error.empty()) errors.push_back(entry.location + ": " + entry.error);
+        }
+        imported = sources.size();
+        if (!atLimit) return;
+        for (const auto& entry : entries)
+            sources.erase(entry.file);
+        imported -= sources.size();
+        skipped += sources.size();
+        for (const auto& file : sources)
+            errors.push_back("Library limit reached. Skipped " + libraryPathUtf8(file.filename()));
+    }
 };
 // File operations are non-RT. Archives remain intact and are never extracted.
 class PresetFiles
@@ -40,7 +62,9 @@ class PresetFiles
   public:
     explicit PresetFiles(std::filesystem::path root, std::filesystem::path settings = {});
     // A catalog scan supplies a counter to enable its disposable archive cache.
-    bool scan(std::string &error, bool validateSources = true, std::size_t* reusedArchives = nullptr);
+    bool scan(std::string &error, bool validateSources = true, std::size_t* reusedArchives = nullptr,
+              LibrarySize used = {});
+    const std::string& scanWarning() const { return warning; }
     PresetImportResult import(const std::filesystem::path &source, const ResolveConflict &resolve);
     bool save(const std::filesystem::path &relative, const std::string &text, bool replace, std::string &id,
               std::string &error);
@@ -67,10 +91,12 @@ class PresetFiles
     static bool createLibraryFile(const std::filesystem::path&, const std::string&, std::string& error);
     // The catalog refreshes after the write and uses its validated entries to report imports.
     std::unordered_set<std::filesystem::path> copySources(const std::filesystem::path &, const ResolveConflict &,
-                                                          PresetImportResult &, const DownloadedLibraryFile* = nullptr);
+                                                          PresetImportResult &, LibraryWriteBatch&,
+                                                          const DownloadedLibraryFile* = nullptr);
     bool writePreset(const std::filesystem::path &, const std::string &, bool replace, std::string &id,
                      std::string &error);
     std::filesystem::path root, settings;
     std::vector<UserPreset> items;
+    std::string warning;
 };
 } // namespace synth1x::host

@@ -35,6 +35,13 @@ def validate_inputs(version, build, team, app_id):
             "Set SYNTH1X_APP_ID to the registered app bundle ID")
 
 
+def check_host_audio(entitlements, *, required, source):
+    if required:
+        require(entitlements.get("inter-app-audio") is True, f"Missing inter-app-audio in {source}")
+    else:
+        require("inter-app-audio" not in entitlements, f"Unexpected inter-app-audio in {source}")
+
+
 def profile_id(profile, platform, team, app_id, bundle):
     entitlements = profile["Entitlements"]
     identity = entitlements.get("application-identifier") or entitlements.get("com.apple.application-identifier")
@@ -51,6 +58,9 @@ def profile_id(profile, platform, team, app_id, bundle):
     if platform == "ios":
         require(f"group.{app_id}" in entitlements.get("com.apple.security.application-groups", []),
                 f"Missing shared App Group for {bundle}")
+        # Profiles are allowlists. The extension can leave an allowed capability unused.
+        if bundle == app_id:
+            check_host_audio(entitlements, required=True, source=f"the profile for {bundle}")
     return str(uuid.UUID(profile["UUID"])).upper()
 
 
@@ -82,8 +92,13 @@ def check_archive(archive, platform, app_id, version, build):
         if platform == "ios":
             require(f"group.{app_id}" in signed.get("com.apple.security.application-groups", []),
                     f"Missing signed App Group in {path.name}")
+            check_host_audio(signed, required=path == app, source=f"the signature of {path.name}")
         else:
             require(signed.get("com.apple.security.app-sandbox"), f"Missing sandbox in {path.name}")
+            if path == unit:
+                for key in ("com.apple.security.files.user-selected.read-write",
+                            "com.apple.security.files.bookmarks.app-scope"):
+                    require(signed.get(key) is True, f"Missing {key} in the signature of {path.name}")
 
 
 @contextmanager

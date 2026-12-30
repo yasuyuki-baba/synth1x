@@ -567,6 +567,31 @@ TEST(PatchCatalog, AutomaticTagsRecallOverridesAndManualSpellingWinsWithoutEditi
     EXPECT_EQ(bank.patches().front().text,warm);
 }
 
+TEST(PatchCatalog, TagEditsPreserveOtherInstancesChangesWithoutRefreshing) {
+    CatalogFiles files;
+    std::ofstream(files.dir / "Warm.sy1") << warm;
+    PatchCatalog first(files.dir), second(files.dir);
+    std::string error;
+    ASSERT_TRUE(first.reload(error)) << error;
+    ASSERT_TRUE(second.reload(error)) << error;
+    ASSERT_EQ(first.patches().size(), 1u);
+    const auto id = first.patches().front().id;
+
+    ASSERT_TRUE(first.setTags(id, "Live", error)) << error;
+    ASSERT_TRUE(second.hideAutomaticTag(id, "Pad", error)) << error;
+    EXPECT_EQ(second.patches().front().tags, std::vector<std::string>{"Live"});
+
+    ASSERT_TRUE(first.setTags(id, "Studio", error)) << error;
+    EXPECT_EQ(first.patches().front().hiddenTags, std::vector<std::string>{"Pad"});
+    ASSERT_TRUE(second.restoreAutomaticTags(id, error)) << error;
+    EXPECT_EQ(second.patches().front().tags, std::vector<std::string>{"Studio"});
+
+    ASSERT_TRUE(first.reload(error)) << error;
+    ASSERT_EQ(first.patches().size(), 1u);
+    EXPECT_EQ(first.patches().front().tags, std::vector<std::string>{"Studio"});
+    EXPECT_TRUE(first.patches().front().hiddenTags.empty());
+}
+
 TEST(PatchCatalog, InferenceUsesResolvedDialsForLegacyAndContinuousSources) {
     CatalogFiles files;const auto root=files.dir/"Library";fs::create_directories(root);
     ProcessorBridge bridge;std::string error;ASSERT_TRUE(bridge.loadPatch(warm,error));

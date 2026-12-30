@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "editor/ComputerKeyboard.h"
+#include "editor/KeyboardTouches.h"
 #include <string_view>
 #include <vector>
 
@@ -46,4 +47,42 @@ TEST(EditorKeyboard, OctaveChangesReleaseOriginalPitchesAndAreBoundedWithoutRepe
     keyboard.key('L',false,false,send);keyboard.release(send);
     EXPECT_EQ(events.back(),(std::pair<int,int>{38,0}));
     const auto count=events.size();keyboard.release(send);EXPECT_EQ(events.size(),count);
+}
+
+TEST(EditorKeyboard, LostCaptureReleasesOnlyOrphanedKeysAndIgnoresLateUps) {
+    using synth1x::editor::KeyboardTouches;
+    KeyboardTouches touches;
+    std::vector<std::pair<int, int>> events;
+    const auto send = [&](int key, int velocity) { events.emplace_back(key, velocity); };
+    for (auto id : {1, 2, 3}) {
+        touches.begin(id, send);
+        touches.move(id, id == 3 ? 64 : 60, 90, send);
+    }
+    const KeyboardTouches::ID remaining[]{2};
+    touches.releaseMissing(remaining, send);
+    touches.end(3, send);
+    touches.move(2, 62, 80, send);
+    touches.releaseMissing({}, send); // A popup cleared every capture.
+    touches.move(2, 65, 80, send);
+    touches.end(2, send);
+    touches.releaseMissing({}, send);
+    EXPECT_TRUE(touches.empty());
+    EXPECT_EQ(events, (decltype(events){{60, 90}, {64, 90}, {64, 0}, {60, 0}, {62, 80}, {62, 0}}));
+}
+
+TEST(EditorKeyboard, RetapBeforeIdleReleasesThePreviousNoteEvenWithAReusedId) {
+    using synth1x::editor::KeyboardTouches;
+    for (KeyboardTouches::ID id : {1, 2}) {
+        KeyboardTouches touches;
+        std::vector<std::pair<int, int>> events;
+        const auto send = [&](int key, int velocity) { events.emplace_back(key, velocity); };
+        touches.begin(1, send);
+        touches.move(1, 60, 100, send);
+        // The framework has captured the new finger before dispatching down.
+        touches.releaseMissing({&id, 1}, send);
+        touches.begin(id, send);
+        touches.move(id, 60, 70, send);
+        touches.end(id, send);
+        EXPECT_EQ(events, (decltype(events){{60, 100}, {60, 0}, {60, 70}, {60, 0}}));
+    }
 }

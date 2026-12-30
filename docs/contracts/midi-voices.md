@@ -19,6 +19,9 @@ pressure and pitch bend on each channel. Process every point in a mapped
 controller queue at its sample offset. For simultaneous points, preserve the
 host's queue order and each queue's point order.
 
+The AUv3 adapter delivers events timestamped before the current render block
+at sample zero in arrival order. It passes all in-block offsets through unchanged.
+
 CC7 drives the shared output-gain target at the input event's sample offset,
 including when both routes are disabled. Use the Synth1 channel-volume targets
 with the existing output gain smoothing. The initial value is 64, and the

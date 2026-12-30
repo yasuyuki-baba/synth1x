@@ -6,6 +6,7 @@
 
 namespace synth1x::host
 {
+class LibraryWriteBatch;
 struct LibraryUrlSource
 {
     std::filesystem::path filename;
@@ -35,16 +36,19 @@ class LibraryUrlCache
 {
 public:
     LibraryUrlCache(const std::filesystem::path& library, const std::filesystem::path& settings = {});
+    // Only a bookmark resolved by the OS can authorize moving a URL list.
+    void restoreMovedLibrary(const std::filesystem::path& bookmarkedRoot) const;
     std::vector<LibraryUrlSource> sources() const;
     void write(const std::filesystem::path& destination, const std::string& bytes,
-               bool replace, const DownloadedLibraryFile* download = nullptr) const;
+               bool replace, const DownloadedLibraryFile* download = nullptr,
+               LibraryWriteBatch* batch = nullptr) const;
     LibraryRefreshResult refresh(const LibraryFetch& fetch, const std::atomic<bool>& cancelled) const;
     void unlink(const LibraryUrlSource& source, bool deleteFile) const;
 
 private:
     void save(const std::vector<LibraryUrlSource>& records) const;
     bool refreshOne(const LibraryUrlSource& source, const LibraryFetch& fetch,
-                    const std::atomic<bool>& cancelled) const;
+                    const std::atomic<bool>& cancelled, LibraryWriteBatch& writes) const;
 
     std::filesystem::path root, index;
 };

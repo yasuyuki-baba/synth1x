@@ -1,8 +1,9 @@
-"""Candidate archive contracts with self-authored bundles and notice files."""
+"""Candidate archive contracts with self-authored bundles and no SDK requirement."""
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,23 @@ installers = importlib.util.module_from_spec(INSTALLER_SPEC)
 sys.modules[INSTALLER_SPEC.name] = installers
 INSTALLER_SPEC.loader.exec_module(installers)
 
+MAC_NOTICES = {
+    'Red-Sweater-LICENSE.txt': 'Synth1X/resources/RED-SWEATER-LICENSE.txt',
+    'Destroy-FX-LICENSE.txt': 'Synth1X/resources/DESTROY-FX-LICENSE.txt',
+}
+LIBARCHIVE_NOTICES = 'third_party/libarchive/NOTICES'
+
+
+class LicenseNotices(unittest.TestCase):
+    def test_libarchive_preserves_required_notices_beyond_leading_headers(self):
+        path = packager.ROOT / LIBARCHIVE_NOTICES
+        notices = path.read_text(encoding='utf-8')
+        for source in (path.parent / 'libarchive').glob('*.[ch]'):
+            text = source.read_text(encoding='utf-8', errors='replace')
+            for block in re.findall(r'/\*.*?\*/', text, re.DOTALL):
+                if re.search(r'redistributions in binary|appear in all copies', block, re.I):
+                    self.assertTrue(block in notices, f'Missing license block from {source.name}')
+
 
 class MacInstallerSigning(unittest.TestCase):
     def test_signs_component_copies_then_outer_containers_only_when_requested(self):
@@ -38,10 +56,14 @@ class MacInstallerSigning(unittest.TestCase):
                 payload.mkdir()
                 for suffix, _, _ in installers.MAC_PRODUCTS:
                     (payload / f'Synth1X.{suffix}').mkdir()
-                for filename in ('LICENSE', 'README.txt', 'INSTALL.md', 'MIGRATION.md',
+                for filename in ('LICENSE', 'INSTALL.md', 'MIGRATION.md',
                                  'migrate-synth2.sh', 'dependencies.json'):
                     (payload / filename).write_text('fixture', encoding='utf-8')
+                source_url = b'https://github.com/yasuyuki-baba/synth1x/tree/' + b'a' * 40
+                (payload / 'README.txt').write_bytes(source_url)
                 (payload / 'notices').mkdir()
+                for name, source in MAC_NOTICES.items():
+                    shutil.copyfile(packager.ROOT / source, payload / 'notices' / name)
                 keychain = root / 'signing.keychain-db'
                 signing = installers.MacSigning(keychain, 'APP', 'INSTALLER') if signed else None
                 calls = []
@@ -73,6 +95,12 @@ class MacInstallerSigning(unittest.TestCase):
                     os.umask(previous_umask)
                 bundle_signatures = [a for a in calls if a[:2] == ['codesign', '--force']]
                 productbuild = next(a for a in calls if a[0] == 'productbuild')
+                create = next(a for a in calls if a[:2] == ['hdiutil', 'create'])
+                image = create[3]
+                self.assertIn(source_url, (image / 'README.txt').read_bytes())
+                for name, source in MAC_NOTICES.items():
+                    self.assertEqual((image / 'notices' / name).read_bytes(),
+                                     (packager.ROOT / source).read_bytes())
                 if signed:
                     self.assertEqual(len(bundle_signatures), 4)
                     for sign in bundle_signatures:
@@ -83,7 +111,6 @@ class MacInstallerSigning(unittest.TestCase):
                     self.assertIn('INSTALLER', productbuild)
                     dmg_signature = next(a for a in calls if a[:2] == ['codesign', '--timestamp'])
                     self.assertEqual(dmg_signature[-1], dmg)
-                    create = next(a for a in calls if a[:2] == ['hdiutil', 'create'])
                     self.assertLess(calls.index(productbuild), calls.index(create))
                     self.assertLess(calls.index(create), calls.index(dmg_signature))
                     self.assertTrue(any(a[:2] == ['pkgutil', '--check-signature'] for a in calls))
@@ -172,7 +199,7 @@ class CandidatePackages(unittest.TestCase):
         for name in [
             'LICENSE', 'INSTALL.md', 'tools/migrate-synth2.ps1', 'tools/migrate-synth2.sh',
             'third_party/miniz/LICENSE', 'third_party/tinyxml2/LICENSE',
-            'third_party/libarchive/COPYING', 'third_party/libarchive/NOTICES',
+            'third_party/libarchive/COPYING',
             'third_party/xz/COPYING', 'third_party/xz/COPYING.0BSD',
             'Synth1X/resources/IPLUG2-LICENSE.txt', 'Synth1X/resources/RTMIDI-LICENSE.txt',
             'Synth1X/resources/fonts/LICENSE.txt',
@@ -189,6 +216,8 @@ class CandidatePackages(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('Self-authored placeholder notice\n')
+        for name in [LIBARCHIVE_NOTICES, *MAC_NOTICES.values()]:
+            shutil.copyfile(packager.ROOT / name, self.root / name)
 
     def binary(self, relative):
         path = self.build / 'out' / relative
@@ -220,6 +249,10 @@ class CandidatePackages(unittest.TestCase):
                 self.assertIn(name, names)
             self.assertNotIn('Synth1X/unrelated.pdb', names)
             self.assertNotIn('Synth1X/notices/MetalNanoVG-LICENSE', names)
+            for name in MAC_NOTICES:
+                self.assertNotIn('Synth1X/notices/' + name, names)
+            self.assertEqual(archive.read('Synth1X/notices/libarchive-NOTICES'),
+                             (packager.ROOT / LIBARCHIVE_NOTICES).read_bytes())
             self.assertFalse(any('/Extras/' in name or '/example/' in name for name in names))
             self.assertEqual(archive.read('Synth1X/INSTALL.md'),
                              (self.root / 'INSTALL.md').read_bytes())
@@ -248,6 +281,13 @@ class CandidatePackages(unittest.TestCase):
                                   self.manifest, self.output)
         with tarfile.open(result) as archive:
             self.assertIn('Synth1X/notices/MetalNanoVG-LICENSE', archive.getnames())
+            self.assertIn(b'https://github.com/yasuyuki-baba/synth1x/tree/' + b'a' * 40,
+                          archive.extractfile('Synth1X/README.txt').read())
+            for name, source in MAC_NOTICES.items():
+                self.assertEqual(archive.extractfile('Synth1X/notices/' + name).read(),
+                                 (packager.ROOT / source).read_bytes())
+            self.assertEqual(archive.extractfile('Synth1X/notices/libarchive-NOTICES').read(),
+                             (packager.ROOT / LIBARCHIVE_NOTICES).read_bytes())
             link = archive.getmember('Synth1X/Synth1X.app/Contents/current')
             self.assertTrue(link.issym())
             self.assertEqual(link.linkname, 'MacOS/Synth1X')
@@ -291,6 +331,10 @@ class CandidatePackages(unittest.TestCase):
                              (self.root / 'tools/migrate-synth2.sh').read_bytes())
             self.assertIn('Synth1X/notices/NanoVG-LICENSE.txt', archive.getnames())
             self.assertNotIn('Synth1X/notices/MetalNanoVG-LICENSE', archive.getnames())
+            for name in MAC_NOTICES:
+                self.assertNotIn('Synth1X/notices/' + name, archive.getnames())
+            self.assertEqual(archive.extractfile('Synth1X/notices/libarchive-NOTICES').read(),
+                             (packager.ROOT / LIBARCHIVE_NOTICES).read_bytes())
             self.assertNotIn('Synth1X/unrelated.so', archive.getnames())
 
     def test_linux_rejects_a_missing_or_wrong_architecture_bundle(self):

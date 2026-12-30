@@ -4,6 +4,7 @@
 #include "IPlug_include_in_plug_src.h"
 #include "ParameterSetup.h"
 #if defined(SYNTH1X_AUV3_BUILD)
+#include "apple/AUv3Midi.h"
 #include "editor/EditorResize.h"
 #elif IPLUG_EDITOR
 #include "editor/EditorPaletteWindow.h"
@@ -14,6 +15,15 @@
 #include <limits>
 
 using namespace iplug;
+
+std::filesystem::path Synth1X::configuredLibraryRoot()
+{
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+    return macLibrary.restore();
+#else
+    return synth1x::host::PatchCatalog::userDirectory();
+#endif
+}
 
 Synth1X::Synth1X(const InstanceInfo& info)
     : iplug::Plugin(info, MakeConfig(synth1x::host::ProcessorBridge::parameterCount+1, 1))
@@ -146,7 +156,11 @@ void Synth1X::ProcessMidiMsg(const IMidiMsg& message)
             pendingMidiProgram.store(message.mData1, std::memory_order_relaxed);
         return;
     }
-    processor.enqueueMidi(message.mOffset, message.mStatus, message.mData1, message.mData2);
+    int offset = message.mOffset;
+#if defined(SYNTH1X_AUV3_BUILD)
+    offset = synth1x::host::auv3MidiOffset(offset);
+#endif
+    processor.enqueueMidi(offset, message.mStatus, message.mData1, message.mData2);
 }
 void Synth1X::ProcessBlock(sample**, sample** outputs, int frames)
 {

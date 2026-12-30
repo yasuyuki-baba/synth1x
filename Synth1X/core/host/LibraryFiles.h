@@ -8,6 +8,46 @@
 
 namespace synth1x::host
 {
+// Limits apply to decoded patch text, including every member of a bank.
+struct LibrarySize
+{
+    static constexpr std::size_t maximumPatches = 100000;
+    static constexpr std::size_t maximumBytes = 512u * 1024u * 1024u;
+    std::size_t count = 0, bytes = 0;
+
+    template<class Patches>
+    static LibrarySize bank(const Patches& patches)
+    {
+        LibrarySize size{patches.size(), 0};
+        for (const auto& patch : patches)
+            size.bytes += patch.text.size();
+        return size;
+    }
+
+    bool include(LibrarySize source)
+    {
+        if (count > maximumPatches || bytes > maximumBytes ||
+            source.count > maximumPatches - count || source.bytes > maximumBytes - bytes)
+            return false;
+        count += source.count;
+        bytes += source.bytes;
+        return true;
+    }
+
+    // An older library may need several replacements to fit. Each step must
+    // reduce at least one excess without creating or increasing another.
+    bool allowsWrite(LibrarySize next) const
+    {
+        if (next.count <= maximumPatches && next.bytes <= maximumBytes)
+            return true;
+        if ((next.count > maximumPatches && next.count > count) ||
+            (next.bytes > maximumBytes && next.bytes > bytes))
+            return false;
+        return (count > maximumPatches && next.count < count) ||
+               (bytes > maximumBytes && next.bytes < bytes);
+    }
+};
+
 inline constexpr char libraryWritePrefix[] = ".patch-write-";
 using LibraryDigest = std::array<char, 32>;
 LibraryDigest libraryDigest(std::string_view bytes);

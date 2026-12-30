@@ -12,14 +12,19 @@ the self-hosted simulator checks have no access to its signing credentials.
    `io.github.yasuyuki-baba.Synth1X.AUv3`. For a different app ID,
    keep the `.AUv3` suffix on the extension. Enable the same
    `group.<app-bundle-id>` App Group on both iOS IDs. The default is
-   `group.io.github.yasuyuki-baba.Synth1X`.
+   `group.io.github.yasuyuki-baba.Synth1X`. Enable
+   [Inter-App Audio](https://developer.apple.com/documentation/bundleresources/entitlements/inter-app-audio)
+   on the iOS container app ID so the app can open the audio unit on a device.
+   Only the device app requests `inter-app-audio`. The AUv3 extension and
+   simulator builds omit it.
 2. Create the **Synth1X** app record in App Store Connect. Use the same app ID and add
    both platforms for universal purchase. Record the numeric Apple ID from
    App Information.
 3. Create two [App Store Connect provisioning profiles](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
    per platform, one per bundle. Select the Apple Distribution certificate
-   that will sign the build. Recreate the iOS profiles after any changes to
-   App Groups.
+   that will sign the build. Regenerate affected iOS profiles after changing
+   App Groups or Inter-App Audio and update the corresponding GitHub secrets.
+   The iOS app profile must allow `inter-app-audio` before signing.
 4. Export the distribution certificate and its private key as a password-protected
    PKCS#12 file. For macOS include the Mac Installer Distribution certificate
    and its private key in the same file. The Developer ID identities used for
@@ -93,3 +98,22 @@ Before distribution, verify the app icon and metadata, privacy declarations
 and required-reason API usage, [licensing](publication/README.md), signed
 device behavior and real DAW hosting. A successful local export cannot
 establish App Store acceptance.
+
+## Verify macOS library access
+
+The signed macOS AUv3 extension needs read/write access to user-selected
+files and permission to create app-scoped bookmarks. The export check
+verifies both entitlements on the extension. The extension stores the
+bookmark in its own settings directory and retains access while the
+instrument is loaded, including when its editor is closed.
+
+In a signed build, use **Add… → Choose library folder…** to select a folder
+outside the sandbox. Save a patch, quit the host and reopen it. Verify
+that the patch loads and that another save succeeds without a new prompt.
+Add a URL sound, quit the host and extension, then rename the library folder
+in Finder. Reopen the host and check that **Refresh** still updates that
+sound and **Save** still offers **Save as...**. The extension uses the path
+in the saved bookmark to move the link list when macOS resolves the folder
+at its new location. An existing list at the destination must remain intact.
+If the folder becomes inaccessible or a previous build only stored its
+path, select the folder again to grant access.
