@@ -3,7 +3,7 @@
 #include "IVKeyboardControl.h"
 #ifdef OS_IOS
 #include <algorithm>
-#include <unordered_map>
+#include "core/editor/KeyboardTouches.h"
 #include <vector>
 #endif
 
@@ -11,6 +11,12 @@ namespace synth1x::editor::native
 {
 class ScreenKeyboardControl final : public iplug::igraphics::IVKeyboardControl
 {
+#ifdef OS_IOS
+    auto keySender()
+    {
+        return [this](int key, int velocity) { sendKey(key, velocity); };
+    }
+#endif
 public:
     using IVKeyboardControl::IVKeyboardControl;
 
@@ -23,38 +29,29 @@ public:
 
     void OnMouseDown(float x, float y, const iplug::igraphics::IMouseMod& mod) override
     {
-        // IGraphics already captured this new touch. UIKit may have reused an
-        // ID whose previous press lost capture before the next idle update.
-        endTouch(mod.touchID);
         releaseUncapturedTouches();
-        activeTouches.try_emplace(mod.touchID, -1);
+        touches.begin(mod.touchID, keySender());
         moveTouch(x, y, mod.touchID);
     }
 
     void OnMouseUp(float, float, const iplug::igraphics::IMouseMod& mod) override
     {
-        endTouch(mod.touchID);
+        touches.end(mod.touchID, keySender());
     }
 
     void OnTouchCancelled(float, float, const iplug::igraphics::IMouseMod& mod) override
     {
-        endTouch(mod.touchID);
+        touches.end(mod.touchID, keySender());
     }
 
     void releaseUncapturedTouches()
     {
         // A popup can clear IGraphics capture without sending a cancellation.
-        if (activeTouches.empty())
+        if (touches.empty())
             return;
         capturedTouches.clear();
         GetUI()->GetTouches(this, capturedTouches);
-        for (auto touch = activeTouches.begin(); touch != activeTouches.end();)
-        {
-            const auto id = touch->first;
-            ++touch;
-            if (std::find(capturedTouches.begin(), capturedTouches.end(), id) == capturedTouches.end())
-                endTouch(id);
-        }
+        touches.releaseMissing(capturedTouches, keySender());
     }
 #endif
 
@@ -90,8 +87,7 @@ public:
     void releaseKey()
     {
 #ifdef OS_IOS
-        while (!activeTouches.empty())
-            endTouch(activeTouches.begin()->first);
+        touches.releaseMissing({}, keySender());
 #else
         OnMouseUp(0, 0, {});
 #endif
@@ -100,14 +96,8 @@ public:
 #ifdef OS_IOS
 private:
     using TouchID = iplug::igraphics::ITouchID;
-    std::unordered_map<TouchID, int> activeTouches;
+    KeyboardTouches touches;
     std::vector<TouchID> capturedTouches;
-
-    bool keyIsHeld(int key) const
-    {
-        return std::any_of(activeTouches.begin(), activeTouches.end(),
-                           [key](const auto& touch) { return touch.second == key; });
-    }
 
     // Use the base keyboard's laid-out geometry and give black keys priority.
     int keyAt(float x, float y) const
@@ -143,36 +133,15 @@ private:
 
     void moveTouch(float x, float y, TouchID id)
     {
-        const auto touch = activeTouches.find(id);
-        if (touch == activeTouches.end())
-            return;
-
-        const int oldKey = touch->second;
-        const int newKey = keyAt(x, y);
-        if (oldKey == newKey)
-            return;
-
-        const bool alreadyHeld = keyIsHeld(newKey);
-        touch->second = newKey;
-        if (oldKey >= 0 && !keyIsHeld(oldKey))
-            sendKey(oldKey, 0);
-        if (newKey >= 0 && !alreadyHeld)
+        const int key = keyAt(x, y);
+        int velocity = 0;
+        if (key >= 0)
         {
-            const float height = mRECT.H() * (mIsBlackKeyList.Get()[newKey] ? mBKHeightRatio : 1.f);
+            const float height = mRECT.H() * (mIsBlackKeyList.Get()[key] ? mBKHeightRatio : 1.f);
             const float position = (y - mRECT.T) / (0.95f * height);
-            sendKey(newKey, std::clamp(static_cast<int>(std::clamp(position, 0.f, 1.f) * 127.f), 1, 127));
+            velocity = std::clamp(static_cast<int>(std::clamp(position, 0.f, 1.f) * 127.f), 1, 127);
         }
-    }
-
-    void endTouch(TouchID id)
-    {
-        const auto touch = activeTouches.find(id);
-        if (touch == activeTouches.end())
-            return;
-        const int key = touch->second;
-        activeTouches.erase(touch);
-        if (key >= 0 && !keyIsHeld(key))
-            sendKey(key, 0);
+        touches.move(id, key, velocity, keySender());
     }
 #endif
 };
