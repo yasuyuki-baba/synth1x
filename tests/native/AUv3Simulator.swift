@@ -10,6 +10,25 @@ enum AUv3Simulator {
     // Synthetic events must reach the container without notifying the OS or AU.
     static let audioEvents = NotificationCenter()
 
+    private struct ExpectedStartFailure: Error {}
+    private static var preparedUnit: AVAudioUnit?
+
+    // Fail once with the instrument already attached. The runner presses Retry.
+    static func checkStartupRetry(_ engine: AVAudioEngine) throws {
+        guard CommandLine.arguments.contains("--check-startup-retry") else { return }
+        let units = engine.attachedNodes.compactMap { $0 as? AVAudioUnit }
+        guard units.count == 1, let unit = units.first, preparedUnit == nil || preparedUnit === unit else {
+            throw NSError(domain: "Simulator", code: 5, userInfo: [
+                NSLocalizedDescriptionKey: "Expected one unchanged instrument during startup retry"
+            ])
+        }
+        if preparedUnit == nil {
+            preparedUnit = unit
+            throw ExpectedStartFailure()
+        }
+        preparedUnit = nil
+    }
+
     private static func checkAudioRecovery(_ engine: AVAudioEngine, unit: AUAudioUnit) async throws {
         let session = AVAudioSession.sharedInstance()
         func post(_ name: Notification.Name, _ object: AnyObject, _ info: [String: UInt] = [:],
@@ -43,6 +62,7 @@ enum AUv3Simulator {
     }
 
     static func reportFailure(_ error: Error) {
+        if error is ExpectedStartFailure { return }
         try? String(describing: error as NSError).write(to: directory.appendingPathComponent("failure.txt"),
                                             atomically: true, encoding: .utf8)
     }

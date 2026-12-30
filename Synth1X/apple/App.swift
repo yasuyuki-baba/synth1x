@@ -26,6 +26,8 @@ struct Editor: UIViewControllerRepresentable {
 final class Player: ObservableObject {
     fileprivate let engine = AVAudioEngine()
     private var audioEvents: AnyCancellable?
+    private var starting = false
+    private var preparedEditor: Editor?
     #if targetEnvironment(simulator)
     private(set) var testUnit: AUAudioUnit?
     #endif
@@ -92,40 +94,53 @@ final class Player: ObservableObject {
         }
     }
 
+    func retryStartup() {
+        // Returning to the progress view starts its task again.
+        failure = nil
+    }
+
     func start() async {
-        guard editor == nil else { return }
+        guard editor == nil, !starting else { return }
+        starting = true
+        defer { starting = false }
         do {
             #if os(iOS)
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback)
             try session.setActive(true)
             #endif
-            let description = AudioComponentDescription(
-                componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53315833, // S1X3
-                componentManufacturer: 0x42414241, componentFlags: 0, componentFlagsMask: 0)
-            let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
-            #if targetEnvironment(simulator)
-            if CommandLine.arguments.contains("--check-midi") {
-                try await AUv3Simulator.render(node)
-                return
+            // A failed engine start leaves the AU and its editor attached.
+            // Retry activation and start on the same graph.
+            if preparedEditor == nil {
+                let description = AudioComponentDescription(
+                    componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53315833, // S1X3
+                    componentManufacturer: 0x42414241, componentFlags: 0, componentFlagsMask: 0)
+                let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
+                #if targetEnvironment(simulator)
+                if CommandLine.arguments.contains("--check-midi") {
+                    try await AUv3Simulator.render(node)
+                    return
+                }
+                testUnit = node.auAudioUnit
+                #endif
+                guard let controller = await node.auAudioUnit.requestViewController() else {
+                    throw CocoaError(.coderInvalidValue)
+                }
+                engine.attach(node)
+                engine.connect(node, to: engine.mainMixerNode, format: nil)
+                preparedEditor = Editor(controller: controller)
             }
-            testUnit = node.auAudioUnit
-            #endif
-            guard let controller = await node.auAudioUnit.requestViewController() else {
-                throw CocoaError(.coderInvalidValue)
-            }
-            engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: nil)
             #if targetEnvironment(simulator)
-            // A headless runner can have no live audio output. Allocate the AU
-            // resources for the UI check using the MIDI test's offline format.
-            if CommandLine.arguments.contains("--check-rotation") {
+            // A headless runner can have no live audio output.
+            if CommandLine.arguments.contains("--check-rotation"), !engine.isInManualRenderingMode {
                 try AUv3Simulator.enableOfflineMode(engine)
             }
+            try AUv3Simulator.checkStartupRetry(engine)
             #endif
             try engine.start()
             observeAudio()
-            editor = Editor(controller: controller)
+            editor = preparedEditor
+            preparedEditor = nil
         } catch {
             failure = error.localizedDescription
             #if targetEnvironment(simulator)
@@ -160,7 +175,12 @@ struct Synth1XApp: App {
                     }
                 }
         } else if let message = player.failure {
-            Text("Could not open Synth1X AUv3. \(message)").padding()
+            VStack {
+                Text("Could not open Synth1X AUv3. \(message)")
+                Button("Retry") { player.retryStartup() }
+                    .accessibilityIdentifier("startup-retry")
+            }
+            .padding()
         } else {
             ProgressView("Starting Synth1X").task { await player.start() }
         }

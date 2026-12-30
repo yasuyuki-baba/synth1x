@@ -165,8 +165,11 @@ def capture(family):
         documents.mkdir(exist_ok=True)
         fixture = (ROOT / "tests/native/patches/0-tone.sy1").read_bytes()
         (documents / "Demo.sy1").write_bytes(fixture)
-        simctl("launch", udid, bundle, "--check-rotation", "-AppleLanguages", "(en)", timeout=240)
+        simctl("launch", udid, bundle, "--check-rotation", "--check-startup-retry",
+               "-AppleLanguages", "(en)", timeout=240)
         try:
+            subprocess.run(["axe", "tap", "--id", "startup-retry", "--wait-timeout", "40",
+                            "--udid", udid], check=True, timeout=55)
             check_editor(udid, family, directory)
             # Leave the empty-library screenshots above unchanged. Return to
             # portrait so AXe's taps use the host's recorded screen coordinates.

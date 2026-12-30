@@ -13,6 +13,10 @@ The app displays **Synth1X** on both platforms. Its macOS bundle is
 Remove any previous experimental Synth1X AUv3 app before testing. Prototype
 session formats and parameter addresses can change.
 
+If the app cannot start audio, check the output device and tap **Retry**.
+The app reuses the instrument if it was already attached. After an interruption,
+use **Resume Audio** if playback does not restart automatically.
+
 ## Check the editor on GitHub Actions
 
 Open [Apple AUv3](../.github/workflows/apple-auv3.yml) under Actions and
@@ -61,7 +65,9 @@ Normal launches still use live audio.
   saved session. The [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
   tab, header position, labels and panel coverage. The host also reads the
   new library cache created by the AUv3 through the shared App Group.
-- Before playing, the simulator stops the offline engine and sends the app
+- The simulator forces the first start to fail after the instrument is attached.
+  AXe taps **Retry** and the app checks that the same single instrument remains.
+  Before playing, the simulator stops the offline engine and sends the app
   synthetic configuration, route and interruption notifications. It checks
   that the same AU remains attached, stays paused during interruption and
   resumes when the session permits it.
