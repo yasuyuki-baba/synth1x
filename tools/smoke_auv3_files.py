@@ -4,6 +4,7 @@ import json
 import math
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 
 def find(items, name):
@@ -15,7 +16,7 @@ def find(items, name):
         title = normalize(label)
         if title == normalize(name):
             return point
-        if name.endswith(".sy1") and title.startswith(normalize(name.split()[0].removesuffix(".sy1"))):
+        if name.endswith((".sy1", ".sy1x")) and title.startswith(normalize(name.rsplit(".", 1)[0].split()[0])):
             return point
         if name == "Synth1X" and title.startswith("synth") and len(title) > 5:
             return point
@@ -23,13 +24,15 @@ def find(items, name):
 
 
 def check_export(data):
-    lines = data.decode().splitlines()
-    if lines[:2] != ["ver=200", 'name="Smoke tone"']:
-        raise RuntimeError(f"Incorrect exported patch header: {lines[:2]}")
-    controls = {int(key): float(value) for key, value in (line.split(",", 1) for line in lines[2:])}
+    root = ET.fromstring(data)
+    if (root.tag != "Synth1XPatch" or root.get("schemaVersion") != "1" or root.get("patchFormat") != "200"
+            or root.findtext("Metadata/Name") != "Smoke tone"):
+        raise RuntimeError("Incorrect exported XML patch header")
+    dials = root.findall("Dials/Param")
+    controls = {int(dial.attrib["id"]): float(dial.attrib["value"]) for dial in dials}
     # The legacy fixture is converted on export. Check its distinctive dials
     # instead of assuming the original bytes should survive that conversion.
-    if (len(lines) != 130 or set(controls) != set(range(129)) - {126}
+    if (len(dials) != 128 or set(controls) != set(range(129)) - {126}
             or not all(map(math.isfinite, controls.values()))
             or any(controls[key] != value for key, value in {19: 127, 20: 0, 27: 127, 29: 100}.items())):
         raise RuntimeError("Exported controls do not match the loaded smoke sound")
@@ -127,7 +130,7 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
 
     print(f"{family} Files tap targets: {points}", flush=True)
     source = documents / "Demo.sy1"
-    exported = documents / "Smoke tone.sy1"
+    exported = documents / "Smoke tone.sy1x"
     if source.resolve().parent == library.resolve() or not (library / ".tags.cache").exists():
         raise RuntimeError(f"Expected separate Files and App Group locations, got {documents} and {library}")
     try:

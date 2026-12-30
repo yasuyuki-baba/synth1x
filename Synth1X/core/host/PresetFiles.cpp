@@ -18,12 +18,12 @@
 namespace synth1x::host
 {
 namespace fs = std::filesystem;
-namespace
-{
-std::string identity(const std::string &path, const std::string &entry = {})
+std::string PresetFiles::identity(const std::string &path, const std::string &entry)
 {
     return std::to_string(path.size()) + ":" + path + entry;
 }
+namespace
+{
 bool inside(const fs::path &parent, const fs::path &child)
 {
     auto p = fs::weakly_canonical(parent), c = fs::weakly_canonical(child);
@@ -39,10 +39,19 @@ std::string validate(const std::string &text)
     std::string error;
     if (!validator.loadPatch(text, error))
         return error;
+    if (validator.currentPatchName().size() > PatchLibrary::maximumNameBytes)
+        return "The patch name exceeds the library name limit.";
     return {};
 }
+void validateWrite(const fs::path& path, const std::string& text)
+{
+    if (isXmlPatchFile(path) != isXmlPatch(text))
+        throw std::runtime_error("The patch format does not match the filename extension.");
+    if (auto failure = validate(text); !failure.empty())
+        throw std::runtime_error(failure);
+}
 // Bump this revision when archive decoding or catalog entry construction changes.
-constexpr std::string_view archiveCacheHeader = "archive cache 1\n";
+constexpr std::string_view archiveCacheHeader = "archive cache 2\n";
 constexpr std::size_t archiveCacheLimit = 128u * 1024u * 1024u;
 void appendArchiveField(std::string& record, std::string_view field)
 {
@@ -123,12 +132,12 @@ public:
                 const auto text = takeArchiveField(payload);
                 const auto error = takeArchiveField(payload);
                 if (patches.size() == PatchLibrary::maximumPatches || entry.empty() ||
-                    name.size() > 16384 || text.empty() || text.size() > PatchLibrary::maximumPatchBytes ||
+                    name.size() > PatchLibrary::maximumNameBytes || text.empty() || text.size() > PatchLibrary::maximumPatchBytes ||
                     text.size() > PatchLibrary::maximumBankBytes - total)
                     return std::nullopt;
                 total += text.size();
                 const std::string archiveEntry(entry);
-                patches.push_back({identity(relativePath, archiveEntry), std::string(name),
+                patches.push_back({PresetFiles::identity(relativePath, archiveEntry), std::string(name),
                     relativePath + " / " + archiveEntry, archiveEntry, std::string(text),
                     std::string(error), file, static_cast<int>(patches.size())});
             }
@@ -201,7 +210,7 @@ bool PresetFiles::isManagedBank(const fs::path &directory, const fs::path &bank)
 }
 bool PresetFiles::isManagedPatch(const fs::path &directory, const fs::path &file)
 {
-    if (libraryFileKind(file) != LibraryFileKind::patch || !fs::is_regular_file(fs::symlink_status(file)))
+    if (libraryExtension(file) != ".sy1" || !fs::is_regular_file(fs::symlink_status(file)))
         return false;
     const auto bank = file.parent_path();
     if (!isManagedBank(directory, bank))
@@ -265,19 +274,24 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
             {
                 auto docName = patch.name;
                 const auto& entry = patch.entry;
-                try
+                auto problem = patch.error;
+                if (problem.empty())
                 {
-                    const auto name = synth1x::isContinuousPatch(patch.text)
-                                          ? synth1x::parseContinuousPatch(patch.text).name
-                                          : parsePatchDocument(patch.text).name;
-                    if (!name.empty())
-                        docName = name;
+                    try
+                    {
+                        std::string name;
+                        if (isXmlPatch(patch.text)) name = parseXmlPatch(patch.text).name;
+                        else if (isContinuousPatch(patch.text)) name = parseContinuousPatch(patch.text).name;
+                        else name = parsePatchDocument(patch.text).name;
+                        if (!name.empty()) docName = std::move(name);
+                    }
+                    catch (const std::exception&)
+                    {
+                        // Validation below reports invalid legacy sources.
+                    }
                 }
-                catch (const std::exception &)
-                {
-                }
-                auto problem = validateSources ? validate(patch.text) : std::string{};
-                if (docName.size() > 16384)
+                if (problem.empty() && validateSources) problem = validate(patch.text);
+                if (docName.size() > PatchLibrary::maximumNameBytes)
                 {
                     docName = libraryPathUtf8(file.filename());
                     problem = "The patch name exceeds the library name limit.";
@@ -347,7 +361,7 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
         else
         {
             if (libraryFileKind(source) == LibraryFileKind::unsupported)
-                throw std::runtime_error("Choose a .sy1 file, ZIP, RAR, 7z or folder.");
+                throw std::runtime_error("Choose a .sy1 or .sy1x file, ZIP, RAR, 7z or folder.");
             files.push_back(source);
         }
         std::sort(files.begin(), files.end());
@@ -394,7 +408,12 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                         else
                             replace = true;
                     }
-                    cache.write(destination, readLibraryFile(file, PatchLibrary::maximumBankBytes), replace, download, &batch);
+                    const auto bytes = readLibraryFile(file, PatchLibrary::maximumBankBytes);
+                    // Unreadable new imports can appear as error rows. Never let
+                    // one overwrite a playable local preset on Replace.
+                    if (replace && !download && libraryFileKind(file) == LibraryFileKind::patch)
+                        validateWrite(file, bytes);
+                    cache.write(destination, bytes, replace, download, &batch);
                 }
                 registered.insert(std::move(destination));
             }
@@ -427,7 +446,7 @@ bool PresetFiles::writePreset(const fs::path &relative, const std::string &text,
     {
         if (relative.empty() || relative.is_absolute() || libraryFileKind(relative) != LibraryFileKind::patch ||
             !inside(root, root / relative))
-            throw std::runtime_error("Save a .sy1 file inside the preset directory.");
+            throw std::runtime_error("Save a .sy1x file inside the preset directory.");
         if (!exportCopy(root / relative, text, replace, error))
             return false;
         id = identity(libraryPathUtf8((root / relative).lexically_normal().lexically_relative(root)));
@@ -445,9 +464,8 @@ bool PresetFiles::exportCopy(const fs::path& destination, const std::string& tex
     try
     {
         if (!destination.is_absolute() || libraryFileKind(destination) != LibraryFileKind::patch)
-            throw std::runtime_error("Choose a .sy1 file.");
-        if (auto failure = validate(text); !failure.empty())
-            throw std::runtime_error(failure);
+            throw std::runtime_error("Choose a .sy1x file.");
+        validateWrite(destination, text);
         // The file picker can also select a linked preset inside the library.
         LibraryUrlCache(root, settings).write(destination, text, replace);
         error.clear();

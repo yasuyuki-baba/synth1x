@@ -114,7 +114,7 @@ void stageFile(NSURL* url, const fs::path& destination)
 {
     const auto kind = libraryFileKind(destination);
     if (kind == LibraryFileKind::unsupported)
-        throw std::runtime_error("Choose a .sy1, .zip, .rar or .7z file.");
+        throw std::runtime_error("Choose a .sy1x, .sy1, .zip, .rar or .7z file.");
     fs::create_directories(destination.parent_path());
     readDocument(url, [&](const fs::path& source) {
         const auto limit = isLibraryArchive(kind) ? PatchLibrary::maximumBankBytes : PatchLibrary::maximumPatchBytes;
@@ -145,7 +145,7 @@ void stageFolder(NSURL* url, const fs::path& destination)
 
 void pickMobileDocuments(void* view, bool folder, std::function<void(ReadMobileDocuments)> selected)
 {
-    // Providers can identify an unregistered .sy1 simply as public.data.
+    // Providers can identify an unregistered .sy1x or .sy1 simply as public.data.
     // Validate the actual extensions before copying anything to the library.
     UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[folder ? UTTypeFolder : UTTypeData] asCopy:NO];
@@ -173,10 +173,10 @@ void pickMobileDocuments(void* view, bool folder, std::function<void(ReadMobileD
     });
 }
 
-void confirmMobileReplace(void* view, std::function<void()> replace)
+void confirmMobileReplace(void* view, const std::string& message, std::function<void()> replace)
 {
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Replace existing preset?"
-        message:@"This will overwrite the copy in your library." preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithUTF8String:message.c_str()] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Replace" style:UIAlertActionStyleDestructive
         handler:^(UIAlertAction*) { replace(); }]];
@@ -189,7 +189,7 @@ void exportMobileDocument(void* view, std::string filename, std::string contents
     __weak UIView* editor = (__bridge UIView*)view;
     runDocumentTask(^{
         const fs::path name(filename);
-        if (name.has_parent_path() || libraryFileKind(name) != LibraryFileKind::patch)
+        if (name.has_parent_path() || !isXmlPatchFile(name))
             throw std::runtime_error("Invalid preset filename.");
         auto staging = std::make_shared<Staging>();
         const auto path = staging->root / name;

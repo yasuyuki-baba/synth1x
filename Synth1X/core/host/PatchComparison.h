@@ -18,6 +18,7 @@ public:
     void reset(const ProcessorBridge&,const PresetBrowserState&);
     bool select(int slot,ProcessorBridge&,PresetBrowserState&);
     bool copyFrom(int slot,ProcessorBridge&,PresetBrowserState&);
+    void remapLibraryId(const std::string& from,const std::string& to);
     // Called only after the complete session has been decoded and validated.
     void recall(int slot,PatchComparisonSound other);
 private:

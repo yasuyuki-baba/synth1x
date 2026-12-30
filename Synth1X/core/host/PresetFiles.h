@@ -73,6 +73,7 @@ class PresetFiles
                     std::string& error) const;
     const std::vector<UserPreset> &entries() const { return items; }
     const std::filesystem::path &directory() const { return root; }
+    static std::string identity(const std::string& path, const std::string& entry = {});
     // Recognize only actual legacy records, not folders merely named banks/tags/favorites.
     static bool isManagedBank(const std::filesystem::path& root, const std::filesystem::path& bank);
     static bool isManagedPatch(const std::filesystem::path& root, const std::filesystem::path& file);

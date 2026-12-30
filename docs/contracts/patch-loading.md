@@ -2,7 +2,7 @@
 
 ## Required behavior
 
-Save Synth1X patches as version 200. Accept explicit legacy source versions 1–113
+Write new Synth1X patches as `.sy1x` XML with patch format 200. Accept explicit legacy source versions 1–113
 and supported named unversioned files, in addition to version 200.
 This includes 99 and 101–103 through the legacy conversion path. The independently
 observed native conversion paths cover 100 and 104–113, including 112; that
@@ -16,7 +16,9 @@ source selector in readback, saved state and version 200 exports.
 
 Version 200 is a complete snapshot of resolved host dials, retaining fractional
 float values. It bypasses legacy file-version conversion. `ProcessorBridge::savePatch`
-exports this format; `loadPatch` and library selection accept it. The explicit
+returns the existing version 200 line format. `loadPatch` and library selection
+accept both this text and schema 1 XML. Invalid XML must never fall through to
+the legacy title-only loader. The explicit
 Synth1 semantic export API continues to write integer version 113 files.
 See [the version 200 format](../patch-format.md) for syntax and parameter coverage.
 The patch format number is independent of processor state version 3 and of the
@@ -52,7 +54,7 @@ history and must not be discarded merely because the visible value is unchanged.
 Select render policy from control meanings and observed history, never patch names,
 bank ordinals, filenames or source hashes.
 
-Bank selection is transactional. Invalid .sy1/ZIP input must preserve the previous
+Bank selection is transactional. Invalid .sy1, .sy1x or ZIP input must preserve the previous
 library, selected source and processor state. State recall must not require the
 original external bank file. File and ZIP access occurs outside audio callbacks.
 The processor starts with Init independently of the library. The library starts

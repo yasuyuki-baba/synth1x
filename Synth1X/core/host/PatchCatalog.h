@@ -51,6 +51,8 @@ public:
                        const DownloadedLibraryFile* download = nullptr);
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
+    // Explicit Save only. The caller keeps the original selection across the confirmation dialog.
+    bool replaceTextPatch(const CatalogPatch& original, const std::string& xml, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);
     std::string readProgramAssignment(int number, std::string& error) const;
     bool readProgramAssignments(std::array<std::string, programCount>&, std::string& error) const;

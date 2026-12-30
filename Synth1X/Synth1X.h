@@ -150,7 +150,8 @@ private:
     void savePreset(PresetAction action);
     void showSaveMenu(iplug::igraphics::IControl*);
     std::string presetText(const std::string& name, uint64_t generation, synth1x::host::PresetBrowserState* snapshot);
-    void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {},
+    void writePreset(const std::filesystem::path&, bool confirm,
+                     const synth1x::host::CatalogPatch* source = nullptr,
                      std::optional<std::string> exportText = std::nullopt);
     synth1x::host::PresetBrowserState captureBrowser() const;
     bool consumeRestoredBrowser();
@@ -176,7 +177,7 @@ private:
         std::unique_ptr<synth1x::host::DownloadedLibraryFile> downloaded;
         std::string error, status;
         uint64_t generation = 0;
-        std::string savedId, savedName;
+        std::string savedId, savedName, replacedId;
         std::array<double,synth1x::host::ProcessorBridge::parameterCount> savedBaseline{};
     };
     void applyLibraryJob(LibraryJob result);

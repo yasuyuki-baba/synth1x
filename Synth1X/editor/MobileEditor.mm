@@ -115,7 +115,7 @@ void Synth1X::promptForLibraryUrl()
     if (!GetUI()) return;
     const std::weak_ptr<int> lifetime = dialogLifetime;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Add from URL"
-        message:@"Enter a direct HTTPS link to a .sy1, .zip, .rar or .7z file. The full link is saved locally in plain text for Refresh. Avoid private tokens."
+        message:@"Enter a direct HTTPS link to a .sy1x, .sy1, .zip, .rar or .7z file. The full link is saved locally in plain text for Refresh. Avoid private tokens."
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"https://";
@@ -139,7 +139,7 @@ void Synth1X::promptForMobileSave(const std::string& folder)
     const std::weak_ptr<int> lifetime = dialogLifetime;
     const auto generation = browserGeneration.load();
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Save to Library"
-        message:@"Enter a sound name and an optional folder, such as Live/Pads."
+        message:@"Enter a name for the .sy1x file and an optional folder, such as Live/Pads."
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"Sound name";
@@ -164,7 +164,7 @@ void Synth1X::promptForMobileSave(const std::string& folder)
             const auto path = libraryPresetPath([name.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "",
                                                [bank.text stringByTrimmingCharactersInSet:separators].UTF8String ?: "");
             if (generation != browserGeneration.load())
-                browserStatus = "Comparison changed. Choose Save again.";
+                browserStatus = "Sound changed. Choose Save again.";
             else if (path.empty())
                 browserStatus = "Enter a valid sound name and library folder.";
             else {

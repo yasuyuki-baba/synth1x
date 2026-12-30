@@ -72,7 +72,13 @@ Check that the selection, sound name, `*` marker and library count stay
 unchanged. Import the exported copy and verify that it contains the edit.
 On macOS AUv3, export to a folder outside the sandbox and check both a new
 file and a confirmed replacement. On Linux, try a name without the extension
-and check that declining replacement keeps the existing `.sy1` intact.
+and check that declining replacement keeps the existing `.sy1x` intact.
+
+Open an original Synth1 patch and check that **Save** opens **Save as...**.
+For a local Synth1X `ver=200` file, cancel the conversion once and check that
+the original remains. Confirm it and check that the new `.sy1x` file replaces
+the `.sy1` file and retains its favorite, tags and Program Change assignment.
+Repeat with an existing `.sy1x` sibling and check that neither file changes.
 
 Load a favorite and assign a free number under **MIDI → Program Change...**.
 Check that the Library row's right-click menu shows the number as occupied.

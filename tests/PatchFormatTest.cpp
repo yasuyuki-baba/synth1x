@@ -234,3 +234,121 @@ TEST(PatchFormat, HeadersDoNotChangeLoadedControlsOrAudio)
     plain.prepare(44100,64);colored.prepare(44100,64);
     for(int block=0;block<450;++block)EXPECT_EQ(render(plain,block),render(colored,block));
 }
+
+TEST(PatchFormat, XmlDetectionKeepsLegacyTitlesAndRejectsUnknownMarkup)
+{
+    for(const auto* text:{"<Lead>\nver=113\n", " <Lead>\n# title\ncolor=red\n19,64\n",
+                          "<Pad>\nver=200\n", "ver=200\nname=\"<Lead>\"\n", "Warm <Pad>\n", ""})
+        EXPECT_FALSE(synth1x::isXmlPatch(text))<<text;
+    for(const auto* text:{" \t\r\n<Unknown/>", "\xef\xbb\xbf <Synth1XPatch/>",
+                          "<?xml version=\"1.0\"?>\nver=113", "<Synth1XPatch\nver=113", "<html>Login</html>"})
+    {
+        EXPECT_TRUE(synth1x::isXmlPatch(text))<<text;
+        EXPECT_THROW(synth1x::parseXmlPatch(text),std::runtime_error)<<text;
+    }
+}
+
+TEST(PatchFormat, XmlRoundTripsEveryFloatAndOrderedMetadata)
+{
+    const ScopedCommaLocale locale;
+    ProcessorBridge processor;
+    auto patch=synth1x::parseContinuousPatch(processor.savePatch());
+    patch.name=R"(日本語 "Sound" <Lead> & #1; \)";
+    patch.metadata={"author=山田 & Jo","color=blue","future=<x> #opaque; =data",
+                    "color=green","future=second","author=Another","opaque="};
+    for(int i=0;i<129;++i)if(i!=126)
+    {
+        const auto& info=processor.parameter(i);
+        patch.values[i]=static_cast<float>(info.minimum+(info.maximum-info.minimum)*0.10837296);
+    }
+    patch.values[0]=-0.f;
+    patch.values[1]=std::numeric_limits<float>::denorm_min();
+    patch.values[19]=37.25f;
+    patch.values[86]=65535.f;
+    patch.values[87]=-1.f;
+    const auto xml=synth1x::formatXmlPatch(patch);
+    EXPECT_TRUE(synth1x::isXmlPatch(xml));
+    EXPECT_NE(xml.find(R"(<Synth1XPatch schemaVersion="1" patchFormat="200">)"),xml.npos);
+    EXPECT_NE(xml.find("<Author>山田 &amp; Jo</Author>"),xml.npos);
+    EXPECT_NE(xml.find("<Color>blue</Color>"),xml.npos);
+    EXPECT_NE(xml.find("<Header>future=second</Header>"),xml.npos);
+    EXPECT_NE(xml.find(R"(<Param id="19" value="37.25"/>)"),xml.npos);
+    EXPECT_EQ(xml.find(R"(id="126")"),xml.npos);
+    const auto decoded=synth1x::parseXmlPatch("\xef\xbb\xbf"+xml);
+    EXPECT_EQ(decoded.name,patch.name);
+    EXPECT_EQ(decoded.metadata,patch.metadata);
+    EXPECT_EQ(synth1x::patchColor(decoded.metadata),0x00ff00u);
+    EXPECT_EQ(decoded.values[126],113.f);
+    for(int i=0;i<129;++i)if(i!=126)
+        EXPECT_EQ(std::bit_cast<uint32_t>(decoded.values[i]),std::bit_cast<uint32_t>(patch.values[i]))<<i;
+    EXPECT_EQ(synth1x::formatContinuousPatch(decoded),synth1x::formatContinuousPatch(patch));
+    EXPECT_EQ(synth1x::formatXmlPatch(decoded),xml);
+}
+
+namespace
+{
+// An independent, compact fixture in reverse dial order.
+std::string xmlFixture(const std::string& fields,const std::string& firstDial)
+{
+    std::string xml=R"(<Synth1XPatch patchFormat='200' schemaVersion='1'><Metadata>)"+fields+"</Metadata><Dials>";
+    for(int i=128;i>0;--i)if(i!=126)
+        xml+="<Param value='0' id='"+std::to_string(i)+"'/>";
+    return xml+firstDial+"</Dials></Synth1XPatch>";
+}
+constexpr auto dialZero="<Param id='0' value='1.25e+1'/>";
+}
+
+TEST(PatchFormat, XmlReadsCompactFilesAndEntitiesWithNoDeclaration)
+{
+    auto patch=synth1x::parseXmlPatch(xmlFixture("<Name>A &lt;&#x65e5;&#26412;&gt;</Name><!-- comment -->"
+        "<Author/><Header>key=&quot;text&quot;</Header>",dialZero));
+    EXPECT_EQ(patch.values[0],12.5f);
+    EXPECT_EQ(patch.name,"A <日本>");
+    EXPECT_EQ(patch.metadata,(std::vector<std::string>{"author=","key=\"text\""}));
+    EXPECT_EQ(synth1x::parseXmlPatch(xmlFixture("",dialZero)).name,"Untitled");
+}
+
+TEST(PatchFormat, XmlRequiresASingleSupportedCompleteSnapshot)
+{
+    const auto valid=xmlFixture("<Name>Test</Name>",dialZero);
+    for(const auto& [original,replacement]:std::array<std::pair<const char*,const char*>,10>{{
+        {"schemaVersion='1'","schemaVersion='2'"},{"patchFormat='200'","patchFormat='113'"},
+        {"patchFormat='200'","patchFormat='200x'"},{"patchFormat='200'","extra='200'"},
+        {"<Metadata>","<Metadata/><Metadata>"},{"<Dials>","<Extra/><Dials>"},
+        {"<Dials>","text<Dials>"},{"<Dials>","<Dials extra='1'>"},
+        {"</Dials>","</Dials><Dials/>"},{"</Synth1XPatch>","</Synth1XPatch><Other/>"}}})
+    {
+        auto text=valid;
+        text.replace(text.find(original),std::string_view(original).size(),replacement);
+        EXPECT_THROW(synth1x::parseXmlPatch(text),std::runtime_error)<<replacement;
+    }
+    for(const auto* dial:{"","<Param id='0' value='0'/><Param id='0' value='1'/>",
+         "<Param id='-1' value='0'/>","<Param id='126' value='113'/>","<Param id='129' value='1'/>",
+         "<Param id='0' value='128'/>","<Param id='0' value='-1'/>","<Param id='0'/>",
+         "<Param id='0' value='1' bogus=''/>","<Param id='0' value='0'>a</Param>",
+         "<Param id='0' value='1,5'/>","<Param id='0' value='nan'/>","<Param id='0' value='1e-1000'/>"})
+        EXPECT_THROW(synth1x::parseXmlPatch(xmlFixture("",dial)),std::runtime_error)<<dial;
+    auto patch=synth1x::parseXmlPatch(valid);
+    patch.values[128]=1.25f;
+    EXPECT_THROW(synth1x::formatXmlPatch(patch),std::runtime_error);
+}
+
+TEST(PatchFormat, XmlRejectsInvalidEncodingAndMetadataThatWouldAlterState)
+{
+    for(const auto* fields:{"<Name>A</Name><Name>B</Name>","<Name><Child/></Name>","<Unknown/>",
+        "<Name>Bad\xc0\xaf</Name>","<Name>&#0;</Name>","<Name>&#xD800;</Name>",
+        "<Name>&broken;</Name>","<Author>Bad&#10;ver=113</Author>","<Color>blue&#13;1,2</Color>",
+        "<Header>ver=113</Header>","<Header> name=duplicate</Header>","<Header>1,2#=value</Header>",
+        "<Header>missing delimiter</Header>","<Header>Foo=1\n2,3</Header>"})
+        EXPECT_THROW(synth1x::parseXmlPatch(xmlFixture(fields,dialZero)),std::runtime_error)<<fields;
+    const auto valid=xmlFixture("",dialZero);
+    EXPECT_THROW(synth1x::parseXmlPatch("<?xml version='1.0' encoding='ISO-8859-1'?>"+valid),std::runtime_error);
+    EXPECT_THROW(synth1x::parseXmlPatch("<!DOCTYPE Synth1XPatch>"+valid),std::runtime_error);
+    EXPECT_THROW(synth1x::parseXmlPatch(valid+'\0'),std::runtime_error);
+    auto patch=synth1x::parseXmlPatch(valid);
+    for(const auto* line:{"name=bad","ver=200","\tver=113","author=a\n0,0","color=\xff"})
+    {
+        patch.metadata={line};
+        EXPECT_THROW(synth1x::formatXmlPatch(patch),std::runtime_error)<<line;
+    }
+}

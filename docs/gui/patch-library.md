@@ -112,7 +112,7 @@ pick up changes from another instance. Use Files to
 ## Add from URL
 
 Choose **Add... → Add from URL...** and paste a direct HTTPS link to a
-`.sy1` patch or a `.zip`, `.rar` or `.7z` bank. On desktop, press Enter
+`.sy1` or `.sy1x` patch or a `.zip`, `.rar` or `.7z` bank. On desktop, press Enter
 and confirm the file and site. On iPhone or iPad, tap **Download**.
 Synth1X validates the download and caches the file in the current library.
 If the filename is taken, choose **Replace**, **Keep both** or **Skip**.
@@ -149,7 +149,7 @@ add the URL again.
 
 ## Files and registration
 
-Choose **Add... → Add files...** to import a `.sy1` patch or a ZIP, RAR or
+Choose **Add... → Add files...** to import a `.sy1` or `.sy1x` patch or a ZIP, RAR or
 7z bank. The desktop file picker accepts one file at a time. To add several,
 drop them on the Library list. On iPhone and iPad, select one or more files
 in Files. **Add... → Add folder...** imports supported files in a folder and
@@ -159,8 +159,8 @@ Synth1X copies external files into the library and keeps the folder hierarchy.
 Import them again to pick up changes to the originals. Files already in the
 library are used in place.
 
-The configured user directory is recursively scanned for `.sy1` files and `.sy1`
-entries in ZIP, RAR and 7z banks. External additions and replacements become visible on refresh or
+The configured user directory is recursively scanned for `.sy1` and `.sy1x`
+files, including entries in ZIP, RAR and 7z banks. External additions and replacements become visible on refresh or
 editor reopen. A manual Refresh requested during another library job is queued
 and rescans after that job completes. Archives remain single files: they are read in memory and never expanded
 or rewritten. Invalid sources remain visible with an error and do not prevent
@@ -179,7 +179,7 @@ unsupported and remain visible with a source error. The decoder working-memory
 limit is 256 MiB; decoded headers, solid folders and BCJ2 substreams must each fit
 the 64-MiB bank limit. Header entry counts are bounded before allocation.
 
-Loose `.sy1` files in the same folder share a bank, and
+Loose `.sy1` and `.sy1x` files in the same folder share a bank, and
 archive entry subdirectories form banks under the archive's relative filename.
 For example, `Pads/Collection.zip/Analog/Soft` is distinct from
 `Leads/Collection.zip/Analog/Soft`. The bank menu shows directory and archive hierarchy in one indented list, without
@@ -213,11 +213,17 @@ editor with dialog lifetime guards.
 ## Saving and edited sounds
 
 The **Save** menu offers three ways to write the active A/B sound, including
-edits. All three use the [Synth1X `.sy1` format](../patch-format.md)
-(`ver=200`), preserving fractional controls, reserved values and master volume.
+edits. All three write [Synth1X XML patches](../patch-format.md) (`.sy1x`),
+preserving fractional controls, reserved values and master volume.
 
-- **Save** updates the loaded loose library patch after confirmation. For
-  linked files, archive entries, Init and missing sources, it opens **Save as...**.
+- **Save** asks before overwriting a local `.sy1x` file. For a local Synth1X
+  `.sy1` file with `ver=200`, it offers to replace the file with a `.sy1x`
+  file in the same folder. Confirming saves the edits and transfers the
+  favorite, manual tags, hidden tags and Program Change assignments. Cancel
+  to leave the original untouched. If the destination already exists or you
+  want to keep both versions, choose **Save as...** and use a different name.
+  For original Synth1 patches, linked files, archive entries, Init and missing
+  sources, **Save** opens **Save as...**.
 - **Save as...** writes a named patch in the library. On iPhone and iPad,
   enter an optional subfolder such as `Live/Pads` or leave the folder blank
   for the library root. Use a separate local file for edits to a linked sound
@@ -256,10 +262,10 @@ digest with the cache. A match reuses the entries without decoding the archive.
 Changed banks and missing or damaged cache entries are decoded from the source.
 The cache is published atomically, pruned on scan, and bounded to 128 MiB.
 
-The disposable `.tags.cache` in the library root compares exact source bytes,
-including archive-entry contents, so same-size/same-timestamp edits are detected. The
-cache has an explicit inference/loading revision; rule or loading changes must
-bump that revision. Cache publication is atomic. Missing, corrupt or incompatible
+The disposable `.tags.cache` in the library root compares the full text of each
+sound, including archive entries. For XML patches it compares the decoded
+version 200 text, so indentation changes alone keep the cached tags.
+Rule or loading changes must bump the cache revision. Cache publication is atomic. Missing, corrupt or incompatible
 caches rebuild; an unwritable cache does not block library use. The cache is bounded
 to 64 MiB; entries beyond the bound remain usable and are reclassified next scan.
 It contains copies of source text and derived tags, reasons and errors, while manual tags and
@@ -321,7 +327,7 @@ Metadata IDs use relative file plus archive-entry identity; safe encoded keys pr
 path/underscore collisions. Existing managed `banks/bank-*` directories and their
 metadata remain readable with their original IDs and ordinals. Only recognized
 legacy records are excluded from file indexing to avoid duplicates. Ordinary
-ZIP/RAR/7z/`.sy1` files remain discoverable alongside managed records.
+ZIP/RAR/7z banks and `.sy1` or `.sy1x` files remain discoverable alongside managed records.
 
 | Platform | Default library folder |
 | --- | --- |
@@ -396,6 +402,6 @@ state and the sounding patch are instance-owned.
 
 ## Developer references
 
-- [Patch file format and opaque headers](../patch-format.md#opaque-headers)
+- [Patch metadata and opaque headers](../patch-format.md#metadata-and-opaque-headers)
 - [Automated library and editor checks](../validation/coverage.md#loading-state-and-editor)
 - [Manual library and keyboard checks](../validation/manual-platform.md#library-and-keyboard-interaction)

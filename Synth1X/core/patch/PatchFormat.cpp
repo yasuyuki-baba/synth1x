@@ -2,6 +2,7 @@
 #include "PatchLoader.h"
 #include "Synth1SourceRange.h"
 #include "serialization/FiniteNumber.h"
+#include <tinyxml2.h>
 #include <charconv>
 #include <cmath>
 #include <iomanip>
@@ -47,6 +48,32 @@ void validate(int index,float value)
         || value>(index==128 ? 1 : sourceMaximum(index)))
         throw std::runtime_error("Patch value is outside the supported parameter range");
 }
+
+struct PatchDials
+{
+    std::array<bool,129> seen{};
+    void read(ContinuousPatch& patch,int index,float value)
+    {
+        validate(index,value);
+        if(seen[index])throw std::runtime_error("Duplicate patch parameter");
+        patch.values[index]=value;seen[index]=true;
+    }
+    void finish(ContinuousPatch& patch) const
+    {
+        // Complete snapshots avoid defaults changing the sound in future releases.
+        for(int i=0;i<129;++i)if(i!=126 && !seen[i])throw std::runtime_error("Incomplete Synth1X patch");
+        patch.values[126]=113;
+        if(patch.name.empty())patch.name="Untitled";
+    }
+};
+
+void validateHeader(const std::string& line)
+{
+    const auto equals=line.find('=');
+    if(line.find_first_of("\r\n")!=std::string::npos || equals==std::string::npos || equals==0
+        || line.front()=='#' || line.front()==';' || line.substr(0,equals)=="ver" || line.substr(0,equals)=="name")
+        throw std::runtime_error("Invalid opaque patch header");
+}
 }
 bool isContinuousPatch(std::string_view text)
 {
@@ -66,7 +93,7 @@ bool isContinuousPatch(std::string_view text)
 }
 ContinuousPatch parseContinuousPatch(std::string_view text)
 {
-    ContinuousPatch patch;patch.metadata=readPatchMetadata(text);std::array<bool,129> seen{};
+    ContinuousPatch patch;patch.metadata=readPatchMetadata(text);PatchDials dials;
     std::istringstream input{std::string(text)};bool header=false,first=true,named=false;
     for(std::string line;std::getline(input,line);)
     {
@@ -94,15 +121,10 @@ ContinuousPatch parseContinuousPatch(std::string_view text)
         if(!header || comma==std::string::npos)throw std::runtime_error("Malformed Synth1X patch entry");
         const int index=number<int>(trimPatchLine(line.substr(0,comma)));
         const float value=number<float>(trimPatchLine(line.substr(comma+1)));
-        validate(index,value);
-        if(seen[index])throw std::runtime_error("Duplicate patch parameter");
-        patch.values[index]=value;seen[index]=true;
+        dials.read(patch,index,value);
     }
     if(!header)throw std::runtime_error("Missing Synth1X patch version");
-    // Complete snapshots avoid defaults changing the sound in future releases.
-    for(int i=0;i<129;++i)if(i!=126 && !seen[i])throw std::runtime_error("Incomplete Synth1X patch");
-    patch.values[126]=113;
-    if(patch.name.empty())patch.name="Untitled";
+    dials.finish(patch);
     return patch;
 }
 std::string formatContinuousPatch(const ContinuousPatch& patch)
@@ -114,13 +136,234 @@ std::string formatContinuousPatch(const ContinuousPatch& patch)
     out<<"ver="<<currentPatchFormatVersion<<"\nname="<<std::quoted(patch.name.empty() ? "Untitled" : patch.name)<<'\n';
     for(const auto& line:patch.metadata)
     {
-        const auto equals=line.find('=');
-        if(line.find_first_of("\r\n")!=std::string::npos || equals==std::string::npos || equals==0
-            || line.front()=='#' || line.front()==';' || line.substr(0,equals)=="ver" || line.substr(0,equals)=="name")
-            throw std::runtime_error("Invalid opaque patch header");
+        validateHeader(line);
         out<<line<<'\n';
     }
     for(int i=0;i<129;++i)if(i!=126){validate(i,patch.values[i]);out<<i<<','<<patch.values[i]<<'\n';}
     return out.str();
+}
+
+bool isXmlPatch(std::string_view text)
+{
+    if(text.starts_with("\xef\xbb\xbf"))text.remove_prefix(3);
+    const auto start=text.find_first_not_of(" \t\r\n");
+    if(start==text.npos || text[start]!='<')return false;
+    text.remove_prefix(start);
+    if(text.starts_with("<?") || text.starts_with("<!") || text.starts_with("<Synth1XPatch"))return true;
+    // A legacy title may start with '<', e.g. "<Lead>". Require evidence
+    // of a line-based patch before treating apparent markup as a title.
+    for(auto end=text.find('\n');end!=text.npos;end=text.find('\n'))
+    {
+        text.remove_prefix(end+1);
+        const auto line=trimPatchLine(text.substr(0,text.find('\n')));
+        if(line.empty())continue;
+        if(line.starts_with("ver="))return false;
+        if(line.starts_with('<'))return true;
+        if(line.find('=')!=line.npos)continue;
+        return line.find(',')==line.npos || line.find_first_of("0123456789")!=0;
+    }
+    return true;
+}
+
+namespace
+{
+bool xmlCharacter(unsigned code)
+{
+    return code==9 || code==10 || code==13 || (code>=32 && code<=0xd7ff) ||
+        (code>=0xe000 && code<=0xfffd) || (code>=0x10000 && code<=0x10ffff);
+}
+
+// tinyxml2 accepts arbitrary bytes and can decode a character reference
+// to a NUL, truncating a field before the patch validator sees it.
+void validateUtf8(std::string_view text)
+{
+    for(std::size_t i=0;i<text.size();)
+    {
+        const unsigned char first=text[i++];
+        const unsigned count=first<0x80 ? 0 : first<0xe0 ? 1 : first<0xf0 ? 2 : 3;
+        if((first>=0x80 && first<0xc2) || first>0xf4 || count>text.size()-i)
+            throw std::runtime_error("Invalid UTF-8 patch text");
+        unsigned code=count ? first & (0x3f >> count) : first;
+        for(unsigned n=0;n<count;++n)
+        {
+            const unsigned char next=text[i++];
+            if((next & 0xc0)!=0x80)throw std::runtime_error("Invalid UTF-8 patch text");
+            code=(code<<6) | (next & 0x3f);
+        }
+        if((count==2 && code<0x800) || (count==3 && code<0x10000) || !xmlCharacter(code))
+            throw std::runtime_error("Invalid XML patch character");
+    }
+}
+
+void validateEntities(std::string_view text)
+{
+    for(auto pos=text.find_first_of("<&");pos!=text.npos;pos=text.find_first_of("<&",pos+1))
+    {
+        const auto rest=text.substr(pos);
+        if(rest.starts_with("<!--") || rest.starts_with("<![CDATA["))
+        {
+            pos=text.find(rest.starts_with("<!--") ? "-->" : "]]>",pos+4);
+            if(pos==text.npos)throw std::runtime_error("Unterminated XML comment or CDATA");
+            continue;
+        }
+        if(text[pos]!='&')continue;
+        const auto end=text.find(';',pos);
+        if(end==text.npos)throw std::runtime_error("Missing XML entity terminator");
+        const auto entity=text.substr(pos+1,end-pos-1);
+        if(entity=="amp" || entity=="lt" || entity=="gt" || entity=="quot" || entity=="apos")continue;
+        if(!entity.starts_with('#'))throw std::runtime_error("Unknown XML patch entity");
+        const bool hex=entity.starts_with("#x");
+        const auto digits=entity.substr(hex ? 2 : 1);
+        unsigned code{};
+        const auto result=std::from_chars(digits.data(),digits.data()+digits.size(),code,hex ? 16 : 10);
+        if(digits.size()>(hex ? 6u : 7u) || result.ec!=std::errc{} ||
+            result.ptr!=digits.data()+digits.size() || !xmlCharacter(code))
+            throw std::runtime_error("Invalid XML character reference");
+    }
+}
+
+void validateDeclaration(const char* declaration)
+{
+    // tinyxml2 exposes the declaration as an opaque string.
+    tinyxml2::XMLDocument doc;
+    const auto tag="<"+std::string(declaration)+"/>";
+    if(doc.Parse(tag.c_str())!=tinyxml2::XML_SUCCESS || !doc.RootElement() ||
+       std::string_view(doc.RootElement()->Name())!="xml" || !doc.RootElement()->Attribute("version","1.0"))
+        throw std::runtime_error("Unsupported XML declaration");
+    const auto* encoding=doc.RootElement()->Attribute("encoding");
+    if(encoding && std::string_view(encoding)!="UTF-8" && std::string_view(encoding)!="utf-8")
+        throw std::runtime_error("XML patches require UTF-8");
+}
+
+template<class Visit>
+void visitElements(const tinyxml2::XMLNode& parent,Visit visit)
+{
+    for(auto* node=parent.FirstChild();node;node=node->NextSibling())
+    {
+        if(node->ToComment())continue;
+        if(node->ToDeclaration() && parent.ToDocument() && node==parent.FirstChild())
+        {
+            validateDeclaration(node->Value());
+            continue;
+        }
+        if(!node->ToElement())throw std::runtime_error("Unexpected XML patch content");
+        visit(*node->ToElement());
+    }
+}
+
+void validateXmlHeader(const std::string& line)
+{
+    validateHeader(line);
+    // The state codec trims whitespace and strips comments. Do not let a
+    // header become a reserved field or a dial when converted to that format.
+    if(line.front()==' ' || line.front()=='\t' || line.find_first_of("#;")<line.find('='))
+        throw std::runtime_error("Invalid XML patch header");
+}
+
+void readMetadata(const tinyxml2::XMLElement& metadata,ContinuousPatch& patch)
+{
+    bool named=false;
+    visitElements(metadata,[&](const tinyxml2::XMLElement& field)
+    {
+        const auto* child=field.FirstChild();
+        if(field.FirstAttribute() || (child && (!child->ToText() || child->NextSibling())))
+            throw std::runtime_error("Expected plain text patch metadata");
+        const std::string value=child ? child->Value() : "";
+        if(value.find_first_of("\r\n")!=value.npos)throw std::runtime_error("Multiline patch metadata");
+        const std::string_view tag=field.Name();
+        if(tag=="Name" && !named) {patch.name=value;named=true;return;}
+        if(tag=="Author")patch.metadata.push_back("author="+value);
+        else if(tag=="Color")patch.metadata.push_back("color="+value);
+        else if(tag=="Header")patch.metadata.push_back(value);
+        else throw std::runtime_error("Invalid or duplicate XML patch metadata field");
+        validateXmlHeader(patch.metadata.back());
+    });
+}
+
+bool hasTwoAttributes(const tinyxml2::XMLElement& element)
+{
+    const auto* first=element.FirstAttribute();
+    return first && first->Next() && !first->Next()->Next();
+}
+}
+
+ContinuousPatch parseXmlPatch(std::string_view text)
+{
+    validateUtf8(text);
+    validateEntities(text);
+    tinyxml2::XMLDocument doc(true,tinyxml2::PEDANTIC_WHITESPACE);
+    if(doc.Parse(text.data(),text.size())!=tinyxml2::XML_SUCCESS)
+        throw std::runtime_error("Malformed Synth1X XML patch");
+    const auto* root=doc.RootElement();
+    if(!root || std::string_view(root->Name())!="Synth1XPatch" || !hasTwoAttributes(*root) ||
+        !root->Attribute("schemaVersion","1") || !root->Attribute("patchFormat",std::to_string(currentPatchFormatVersion).c_str()))
+        throw std::runtime_error("Unsupported Synth1X XML patch format");
+    visitElements(doc,[&](const auto& node)
+    {
+        if(&node!=root)throw std::runtime_error("Multiple XML patch roots");
+    });
+    const auto* metadata=root->FirstChildElement("Metadata");
+    const auto* dials=root->FirstChildElement("Dials");
+    if(!metadata || !dials)throw std::runtime_error("Missing XML patch metadata or dials");
+    visitElements(*root,[&](const auto& node)
+    {
+        if(node.FirstAttribute() || (&node!=metadata && &node!=dials))
+            throw std::runtime_error("Unexpected XML patch section");
+    });
+
+    ContinuousPatch patch;
+    readMetadata(*metadata,patch);
+    PatchDials values;
+    visitElements(*dials,[&](const tinyxml2::XMLElement& item)
+    {
+        const auto* id=item.Attribute("id");
+        const auto* value=item.Attribute("value");
+        if(std::string_view(item.Name())!="Param" || !id || !value || !hasTwoAttributes(item) || item.FirstChild())
+            throw std::runtime_error("Malformed XML patch parameter");
+        values.read(patch,number<int>(id),number<float>(value));
+    });
+    values.finish(patch);
+    return patch;
+}
+
+std::string formatXmlPatch(const ContinuousPatch& patch)
+{
+    tinyxml2::XMLPrinter out;
+    out.PushDeclaration("xml version=\"1.0\" encoding=\"UTF-8\"");
+    out.OpenElement("Synth1XPatch");
+    out.PushAttribute("schemaVersion",1);
+    out.PushAttribute("patchFormat",currentPatchFormatVersion);
+    out.OpenElement("Metadata");
+    const auto field=[&](const char* tag,const std::string& value)
+    {
+        validateUtf8(value);
+        if(value.find_first_of("\r\n")!=value.npos)throw std::runtime_error("Multiline patch metadata");
+        out.OpenElement(tag);out.PushText(value.c_str());out.CloseElement();
+    };
+    field("Name",patch.name.empty() ? "Untitled" : patch.name);
+    for(const auto& line:patch.metadata)
+    {
+        validateXmlHeader(line);
+        if(line.starts_with("author="))field("Author",line.substr(7));
+        else if(line.starts_with("color="))field("Color",line.substr(6));
+        else field("Header",line);
+    }
+    out.CloseElement();
+    out.OpenElement("Dials");
+    std::ostringstream value;
+    value.imbue(std::locale::classic());
+    value<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    for(int i=0;i<129;++i)if(i!=126)
+    {
+        validate(i,patch.values[i]);
+        value.str("");value<<patch.values[i];
+        out.OpenElement("Param");
+        out.PushAttribute("id",i);
+        out.PushAttribute("value",value.str().c_str());
+        out.CloseElement();
+    }
+    out.CloseElement();
+    out.CloseElement();
+    return out.CStr();
 }
 }

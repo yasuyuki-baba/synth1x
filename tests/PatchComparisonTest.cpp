@@ -148,3 +148,19 @@ TEST(PatchComparison, EscapedPatchTextCanExceedTheSourceLimitInEitherSlot)
     EXPECT_FALSE(recalled.tryRestoreState(malformed.data(),malformed.size()));
     EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize()+'\0'+"ignored",browser));
 }
+
+TEST(PatchComparison, XmlConversionRemapsOnlyTheLibraryReference)
+{
+    ProcessorBridge processor;
+    PresetBrowserState view;
+    load(processor, view, "Pad", 88);
+    PatchComparison comparison;
+    comparison.reset(processor, view);
+    auto before = comparison.other();
+    comparison.remapLibraryId("unrelated", "other");
+    EXPECT_EQ(comparison.other().identity.selectedId, view.selectedId);
+    comparison.remapLibraryId(view.selectedId, "new.sy1x");
+    EXPECT_EQ(comparison.other().identity.selectedId, "new.sy1x");
+    EXPECT_EQ(comparison.other().state, before.state);
+    EXPECT_EQ(comparison.other().identity.baseline, before.identity.baseline);
+}

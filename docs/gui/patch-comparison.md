@@ -32,7 +32,7 @@ unsaved edits and their baselines, without requiring external patch files. Older
 single-sound sessions initialize both sides from their restored sound and select
 A. Both sound payloads and their metadata must validate before recall changes the
 processor, browser or comparison. The wrapper v3 envelope embeds the sounding
-session plus the inactive sound; v1/v2 remain readable. Individual .sy1 exports
+session plus the inactive sound; v1/v2 remain readable. Individual `.sy1x` exports
 contain the selected sound and do not include the comparison workspace.
 
 Snapshots contain controls and source-loading context. Running oscillator phases,

@@ -1,3 +1,5 @@
+#include "patch/PatchFormat.h"
+#include "host/ProcessorBridge.h"
 #include "host/LibraryUrl.h"
 #include "host/LibraryUrlCache.h"
 #include "../Synth1X/editor/LibraryDownload.h"
@@ -476,4 +478,47 @@ TEST_F(LibraryUrlRefresh, RecountsBanksChangedByAnotherInstanceBetweenTwoDownloa
     EXPECT_NE(result.firstError.find("limit"), std::string::npos);
     EXPECT_EQ(readLibraryFile(destination, source.limit), updatedPatch);
     EXPECT_EQ(readLibraryFile(zip, bank.limit), original);
+}
+
+TEST(LibraryUrl, XmlCacheKeepsDownloadedBytesAndRejectsInvalidRefresh)
+{
+    testfiles::Directory library, settings;
+    ProcessorBridge processor;
+    std::string error;
+    ASSERT_TRUE(processor.loadPatch(patch, error));
+    const auto plain = processor.savePatch();
+    const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(plain));
+    const auto source = parseLibraryUrl("https://example.org/Lead.SY1X?test=1");
+    EXPECT_EQ(source.limit, PatchLibrary::maximumPatchBytes);
+    auto oversized = synth1x::parseContinuousPatch(plain);
+    oversized.name.assign(PatchLibrary::maximumNameBytes + 1, 'a');
+    EXPECT_THROW(validateLibraryDownload(source, synth1x::formatXmlPatch(oversized)), std::runtime_error);
+    EXPECT_THROW(validateLibraryDownload(source, plain), std::runtime_error);
+    EXPECT_THROW(validateLibraryDownload(source, "<html>Login</html>"), std::runtime_error);
+    DownloadedLibraryFile download(source, xml);
+    PatchCatalog catalog(library.path, settings.path);
+    PresetImportResult imported;
+    ASSERT_TRUE(catalog.registerBatch({}, {}, imported, &download));
+    ASSERT_EQ(catalog.patches().size(), 1u);
+    const auto& loaded = catalog.patches().front();
+    EXPECT_TRUE(catalog.linked(loaded.file));
+    EXPECT_EQ(loaded.patch.text, plain);
+    EXPECT_EQ(readLibraryFile(loaded.file, source.limit), xml);
+    std::atomic<bool> stop{false};
+    LibraryUrlCache cache(library.path, settings.path);
+    const auto bad = cache.refresh([](const auto&, const auto&) {
+        return LibraryUrlResponse{"<Synth1XPatch/>", {}};
+    }, stop);
+    EXPECT_EQ(bad.failed, 1u);
+    EXPECT_EQ(readLibraryFile(loaded.file, source.limit), xml);
+    processor.setNormalizedValue(19, 0.257);
+    const auto updated = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(processor.savePatch()));
+    const auto good = cache.refresh([&](const auto&, const auto&) {
+        return LibraryUrlResponse{updated, {}};
+    }, stop);
+    EXPECT_EQ(good.updated, 1u);
+    EXPECT_EQ(readLibraryFile(loaded.file, source.limit), updated);
+    ASSERT_TRUE(catalog.reload(error)) << error;
+    ASSERT_EQ(catalog.patches().size(), 1u);
+    EXPECT_EQ(catalog.patches().front().patch.text, processor.savePatch());
 }

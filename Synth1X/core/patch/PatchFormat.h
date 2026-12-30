@@ -18,4 +18,9 @@ struct ContinuousPatch
 bool isContinuousPatch(std::string_view text);
 ContinuousPatch parseContinuousPatch(std::string_view text);
 std::string formatContinuousPatch(const ContinuousPatch& patch);
+// XML files carry the same resolved dials as the line-based state codec.
+// Detection includes malformed XML so it cannot become a legacy preset title.
+bool isXmlPatch(std::string_view text);
+ContinuousPatch parseXmlPatch(std::string_view text);
+std::string formatXmlPatch(const ContinuousPatch& patch);
 }

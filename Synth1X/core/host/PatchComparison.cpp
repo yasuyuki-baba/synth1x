@@ -48,6 +48,10 @@ bool PatchComparison::copyFrom(int slot,ProcessorBridge& processor,PresetBrowser
     else if(!applyOther(processor,browser))return false;
     return true;
 }
+void PatchComparison::remapLibraryId(const std::string& from,const std::string& to)
+{
+    if(alternate.identity.selectedId==from)alternate.identity.selectedId=to;
+}
 void PatchComparison::recall(int slot,PatchComparisonSound other)
 {
     active=slot;alternate=std::move(other);

@@ -72,8 +72,11 @@ std::string title(const std::string& text,const std::string& filename)
 }
 bool isArchivedPatch(const std::string& name, bool regular)
 {
-    return regular && !isMacMetadata(name) && name.size() >= 4 &&
-           lower(name.substr(name.size() - 4)) == ".sy1";
+    if(!regular || isMacMetadata(name)) return false;
+    const auto suffix = name.rfind('.');
+    if(suffix == std::string::npos) return false;
+    const auto extension = lower(name.substr(suffix));
+    return extension == ".sy1" || extension == ".sy1x";
 }
 
 // Backends account declared sizes before allocating or decompressing patch
@@ -100,15 +103,31 @@ public:
 
     void append(const std::string& filename, std::string text, bool archived)
     {
-        auto name = title(text, filename);
-        patches.push_back({std::move(name), std::move(text), archived ? filename : std::string{}});
+        try
+        {
+            if(filename.size() >= 5 && lower(filename.substr(filename.size() - 5)) == ".sy1x")
+            {
+                const auto patch = parseXmlPatch(text);
+                patches.push_back({filename + "  -  " + patch.name, std::move(text),
+                                   archived ? filename : std::string{}, patchColor(patch.metadata)});
+                return;
+            }
+            if(isXmlPatch(text)) throw std::runtime_error("XML patches require a .sy1x extension.");
+            patches.push_back({title(text, filename), std::move(text), archived ? filename : std::string{}});
+        }
+        catch(const std::runtime_error& e)
+        {
+            // A malformed member should not hide the other sounds in a bank.
+            if(!archived) throw;
+            patches.push_back({filename, std::move(text), filename, {}, e.what()});
+        }
     }
 
     bool finish(std::vector<LibraryPatch>& result, std::string& error)
     {
         if(patches.empty())
         {
-            error = "No .sy1 patches were found in the selected bank.";
+            error = "No .sy1 or .sy1x patches were found in the selected bank.";
             return false;
         }
         std::stable_sort(patches.begin(), patches.end(), [](const auto& a, const auto& b) {
@@ -280,7 +299,7 @@ std::string PatchLibrary::readSource(const std::filesystem::path& file, std::str
         const auto kind = libraryFileKind(file);
         if(kind == LibraryFileKind::unsupported)
         {
-            error = "Choose a .sy1 patch, ZIP, RAR or 7z bank.";
+            error = "Choose a .sy1 or .sy1x patch, ZIP, RAR or 7z bank.";
             return {};
         }
         const auto size = std::filesystem::file_size(file);
@@ -314,7 +333,7 @@ bool PatchLibrary::openSource(const std::filesystem::path& file, std::string dat
         const auto kind = libraryFileKind(file);
         if(kind == LibraryFileKind::unsupported)
         {
-            error = "Choose a .sy1 patch, ZIP, RAR or 7z bank.";
+            error = "Choose a .sy1 or .sy1x patch, ZIP, RAR or 7z bank.";
             return false;
         }
         if(data.empty() || data.size() > (kind == LibraryFileKind::patch ? maximumPatchBytes : maximumBankBytes))

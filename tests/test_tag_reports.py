@@ -109,6 +109,23 @@ class TagProbe(unittest.TestCase):
         self.assertEqual(file.read_bytes(), source)
         self.assertEqual(archive.read_bytes(), original)
 
+    def test_xml_reports_hash_the_original_bytes_in_loose_files_and_banks(self):
+        dials = "".join(f'<Param id="{i}" value="0"/>' for i in range(129) if i != 126)
+        source = ('<Synth1XPatch schemaVersion="1" patchFormat="200"><Metadata>'
+                  '<Name>Test &amp; One</Name></Metadata><Dials>' + dials +
+                  '</Dials></Synth1XPatch>').encode()
+        file = self.root / "patch.sy1x"
+        file.write_bytes(source)
+        archive = self.root / "bank.zip"
+        with zipfile.ZipFile(archive, "w") as bank:
+            bank.writestr("Nested/One.SY1X", source)
+        for path, count in ((file, 1), (archive, 1), (self.root, 2)):
+            result = scan(path, self.probe)
+            self.assertEqual(result["summary"]["valid"], count)
+            for entry in result["patches"]:
+                self.assertEqual(entry["name"], "Test & One")
+                self.assertEqual(entry["source_sha256"], hashlib.sha256(source).hexdigest())
+
     def test_cli_records_load_errors_returns_failure_and_preserves_existing_output(self):
         source = self.root / "bad.sy1"
         source.write_bytes(b"Authored\nver=999\n0,0\n")

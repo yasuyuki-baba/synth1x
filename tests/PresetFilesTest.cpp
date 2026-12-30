@@ -435,3 +435,47 @@ TEST(UserSettings, PreservesOtherXmlValuesAndRetainsUnreadableFiles)
         EXPECT_EQ(std::string(std::istreambuf_iterator<char>(preserved), {}), bad);
     }
 }
+
+TEST(PresetFiles, XmlSaveExportAndArchiveCachePreserveTheSound)
+{
+    testfiles::Directory library, destination;
+    ProcessorBridge processor;
+    std::string id, error;
+    ASSERT_TRUE(processor.loadPatch(patch, error));
+    const auto plain = processor.savePatch();
+    const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(plain));
+    PresetFiles files(library.path);
+    ASSERT_TRUE(files.save("New.sy1x", xml, false, id, error)) << error;
+    ASSERT_EQ(files.entries().size(), 1u);
+    EXPECT_EQ(files.entries().front().text, xml);
+    EXPECT_EQ(readLibraryFile(library.path / "New.sy1x", 65536), xml);
+    const auto invalid = destination.path / "New.sy1x";
+    for (const auto& bad : {plain, std::string("<Synth1XPatch/>")})
+    {
+        write(invalid, bad);
+        const auto result = files.import(invalid, [](const auto&) {
+            return ConflictChoice{FileConflict::replace};
+        });
+        EXPECT_FALSE(result.errors.empty());
+        EXPECT_EQ(readLibraryFile(library.path / "New.sy1x", 65536), xml);
+    }
+    const auto copy = destination.path / "Sound.Sy1X";
+    EXPECT_TRUE(files.exportCopy(copy, xml, false, error)) << error;
+    EXPECT_FALSE(files.exportCopy(copy, plain, true, error));
+    EXPECT_FALSE(files.exportCopy(copy, "<Synth1XPatch/>", true, error));
+    EXPECT_FALSE(files.exportCopy(destination.path / "Sound.sy1", xml, true, error));
+    EXPECT_EQ(readLibraryFile(copy, 65536), xml);
+    ASSERT_TRUE(testfiles::zip(library.path / "Bank.zip", {{"1.sy1", patch}, {"2.sy1x", xml},
+                                                          {"3.sy1x", "Invalid XML"}}));
+    for (std::size_t pass = 0; pass < 2; ++pass)
+    {
+        std::size_t reused = 0;
+        ASSERT_TRUE(files.scan(error, false, &reused)) << error;
+        EXPECT_EQ(reused, pass);
+        ASSERT_EQ(files.entries().size(), 4u);
+        EXPECT_EQ(files.entries()[1].name, "Owned bass");
+        EXPECT_EQ(files.entries()[1].text, xml);
+        EXPECT_EQ(files.entries()[1].archiveEntry, "2.sy1x");
+        EXPECT_FALSE(files.entries()[2].error.empty());
+    }
+}

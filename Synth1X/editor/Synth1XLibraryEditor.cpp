@@ -39,7 +39,7 @@ synth1x::host::LibraryUrlResponse fetchLibraryUrl(const synth1x::host::LibraryUr
     return {std::move(request.bytes), {std::move(request.etag), std::move(request.lastModified)}, request.notModified};
 }
 
-constexpr auto urlHint = "Paste a direct HTTPS link to a .sy1, .zip, .rar or .7z file and press Enter";
+constexpr auto urlHint = "Paste a direct HTTPS link to a .sy1x, .sy1, .zip, .rar or .7z file and press Enter";
 std::vector<synth1x::editor::EditorBankMenuRow> libraryBankRows(const std::vector<synth1x::host::CatalogBank>& banks)
 {
     std::vector<std::pair<std::string,std::string>> entries;
@@ -145,7 +145,7 @@ void Synth1X::refreshBrowser()
         control->SetTooltip(bankLabel.c_str());
     }
     if(auto* control=graphics->GetControlWithTag(librarySearchTag))
-        control->SetTooltip("Search names, banks and tags. Use several words to narrow results. Drop .zip, .rar, .7z or .sy1 files onto the sound list to add sounds.");
+        control->SetTooltip("Search names, banks and tags. Use several words to narrow results. Drop .sy1x, .sy1, .zip, .rar or .7z files onto the sound list to add sounds.");
     const auto& selectedTags=libraryFilter.selectedTags;
     const auto tagLabel=selectedTags.empty() ? std::string("All tags") : selectedTags.size()==1 ? selectedTags.front() : "Tags: "+std::to_string(selectedTags.size())+" (all)";
     if(auto* control=graphics->GetControlWithTag(tagFilterTag)) {
@@ -175,7 +175,11 @@ void Synth1X::refreshBrowser()
         : std::string("Select a sound to edit its tags.");
     for(const auto tag:{selectedNameTag,tagsEditTag})
         if(auto* control=graphics->GetControlWithTag(tag))control->SetTooltip(tagHelp.c_str());
-    if (auto *c = graphics->GetControlWithTag(tagsEditTag))c->SetDisabled(!canEdit);
+    // The save worker can be moving the selected file and its user metadata.
+    const bool saving = libraryJob.valid() && libraryOperation == synth1x::editor::LibraryOperation::saveSound;
+    for (const auto tag : {libraryListTag, midiProgramsTag, tagsEditTag, autoTagsTag})
+        if (auto* control = graphics->GetControlWithTag(tag))
+            control->SetDisabled(saving || (tag == tagsEditTag && !canEdit));
     if(auto* control=graphics->GetControlWithTag(autoTagsTag))
         control->SetTooltip("Hide or restore automatic tags for the selected sound.");
     setText(libraryMatchesTag,status.matches);
@@ -573,7 +577,9 @@ void Synth1X::applyLibraryJob(LibraryJob result)
         (operation != LibraryOperation::addSounds || result.imported.catalogReady);
     if (succeeded && operation != LibraryOperation::download && operation != LibraryOperation::exportSound)
     {
-        if (current && operation == LibraryOperation::scan)
+        // Auditioning during Refresh changes the active sound, but the
+        // registered list still needs the new members of linked banks.
+        if (operation == LibraryOperation::scan && result.catalog.root() == catalog.root())
             result.catalog.updateRegistration(libraryFilter, catalog);
         catalog = std::move(result.catalog);
         catalogLoaded = true;
@@ -627,14 +633,30 @@ void Synth1X::applyLibraryJob(LibraryJob result)
                 browserStatus = result.error;
                 break;
             }
-            selectedPatchId = result.savedId;
+            if (!result.replacedId.empty())
+            {
+                std::replace(libraryFilter.registeredIds.begin(), libraryFilter.registeredIds.end(),
+                             result.replacedId, result.savedId);
+                std::lock_guard lock(sessionMutex);
+                if (!stateRestored.load() && result.generation == browserGeneration.load())
+                    comparison.remapLibraryId(result.replacedId, result.savedId);
+            }
+            else
+                libraryFilter = {};
+            browserGeneration.fetch_add(1);
+            selectedPatchId = keyboardPatchId = result.savedId;
             currentPatch = result.savedName;
             browser.baseline = result.savedBaseline;
-            libraryFilter = {};
             resultOffset = 0;
             browserStatus = "Preset saved.";
             {
-                const auto matches = catalog.search(libraryFilter);
+                auto matches = catalog.search(libraryFilter);
+                if (!result.replacedId.empty() && std::none_of(matches.begin(), matches.end(),
+                    [&](auto index) { return catalog.patches()[index].id == selectedPatchId; }))
+                {
+                    libraryFilter = {};
+                    matches = catalog.search(libraryFilter);
+                }
                 for (std::size_t i = 0; i < matches.size(); ++i)
                     if (catalog.patches()[matches[i]].id == selectedPatchId)
                     {
@@ -947,6 +969,7 @@ void Synth1X::showImportMenu(IControl *caller)
                             catalogLoaded = false;
                             libraryFilter = {};
                             selectedPatchId.clear();
+                            browserGeneration.fetch_add(1);
                             resultOffset = 0;
                             reloadCatalog();
                         }
@@ -997,7 +1020,7 @@ void Synth1X::promptForImport(bool folder)
     if (folder)
         graphics->PromptForDirectory(path, accept);
     else
-        graphics->PromptForFile(file, path, EFileAction::Open, "sy1 zip rar 7z", accept);
+        graphics->PromptForFile(file, path, EFileAction::Open, "sy1x sy1 zip rar 7z", accept);
 #endif
 }
 
@@ -1012,16 +1035,37 @@ void Synth1X::savePreset(PresetAction action)
         return;
     }
     const auto* selected = catalog.findPatch(selectedPatchId);
-    if (action == PresetAction::save && selected && !selected->file.empty() &&
+    if (action == PresetAction::save && selected && selected->error.empty() && !selected->file.empty() &&
         selected->archiveEntry.empty() && !catalog.linked(selected->file))
     {
-        writePreset(selected->file, true, currentPatch);
-        return;
+        if (synth1x::host::isXmlPatchFile(selected->file))
+        {
+            writePreset(selected->file, true, selected);
+            return;
+        }
+        // Only Synth1X text files can be converted in place. A refresh may
+        // have put a different file under the same library ID since loading.
+        if (synth1x::host::libraryExtension(selected->file) == ".sy1" &&
+            synth1x::isContinuousPatch(selected->patch.text))
+        {
+            bool matches;
+            {
+                std::lock_guard lock(sessionMutex);
+                matches = !stateRestored.load() && processor.loadedPatchMatches(selected->patch.text);
+            }
+            if (matches)
+            {
+                auto destination = selected->file;
+                destination.replace_extension(synth1x::editor::presetExtension);
+                writePreset(destination, true, selected);
+                return;
+            }
+        }
     }
 
     const std::weak_ptr<int> lifetime = dialogLifetime;
     const auto generation = browserGeneration.load();
-    const auto filename = synth1x::editor::suggestedPresetName(currentPatch) + ".sy1";
+    const auto filename = synth1x::editor::suggestedPresetName(currentPatch) + synth1x::editor::presetExtension;
     // Export the sound as it was when the user opened the picker. Leave
     // selection, A/B slots and the edit baseline alone, even after a switch.
     std::optional<std::string> exportText;
@@ -1060,23 +1104,28 @@ void Synth1X::savePreset(PresetAction action)
 #else
     const auto root = exportText ? std::string{} : synth1x::host::libraryPathUtf8(catalog.root());
     WDL_String file(filename.c_str()), path(root.c_str());
-    ui->PromptForFile(file, path, EFileAction::Save, "sy1",
+    ui->PromptForFile(file, path, EFileAction::Save, "sy1x",
         [this, lifetime, generation, exportText](const WDL_String& chosen, const WDL_String&) {
             if (lifetime.expired() || !chosen.GetLength()) return;
             if (!exportText && generation != browserGeneration.load())
             {
-                browserStatus = "Comparison changed. Choose Save again.";
+                browserStatus = "Sound changed. Choose Save again.";
                 refreshBrowser();
                 return;
             }
             std::filesystem::path destination(std::u8string(chosen.Get(), chosen.Get() + chosen.GetLength()));
-            bool confirm = !destination.has_extension();
-            if (confirm) destination += ".sy1";
+            // A typed legacy suffix never authorizes replacing a .sy1 file.
+            // Recheck collisions whenever the picker confirmed a different path.
+            bool confirm = !synth1x::host::isXmlPatchFile(destination);
+            if (synth1x::host::libraryExtension(destination) == ".sy1")
+                destination.replace_extension(synth1x::editor::presetExtension);
+            else if (confirm)
+                destination += synth1x::editor::presetExtension;
 #ifdef OS_LINUX
             // The pinned GTK file chooser does not enable overwrite confirmation.
             confirm = true;
 #endif
-            writePreset(destination, confirm, {}, exportText);
+            writePreset(destination, confirm, nullptr, exportText);
         });
 #endif
 }
@@ -1094,13 +1143,23 @@ std::string Synth1X::presetText(const std::string& name, uint64_t generation,
     }
     auto patch = synth1x::parseContinuousPatch(source);
     patch.name = name;
-    return synth1x::formatContinuousPatch(patch);
+    // iOS exports directly to Files, bypassing the library write validator.
+    auto xml = synth1x::formatXmlPatch(patch);
+    if (name.size() > synth1x::host::PatchLibrary::maximumNameBytes ||
+        xml.size() > synth1x::host::PatchLibrary::maximumPatchBytes)
+        throw std::runtime_error("The XML preset exceeds the library size limits.");
+    return xml;
 }
 
-void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm, const std::string& title,
-                         std::optional<std::string> exportText)
+void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm,
+                         const synth1x::host::CatalogPatch* source, std::optional<std::string> exportText)
 {
     const auto generation = browserGeneration.load();
+    const auto root = catalog.root();
+    const auto title = source ? currentPatch : std::string{};
+    // The picker, confirmation and worker can each outlive the catalog entry.
+    const auto original = source && source->file != destination
+        ? std::make_shared<const synth1x::host::CatalogPatch>(*source) : nullptr;
     std::error_code error;
     const bool replace = std::filesystem::exists(destination, error);
     if (error)
@@ -1109,7 +1168,7 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
         refreshBrowser();
         return;
     }
-    auto save = [this, destination, title, generation, replace, exportText]
+    auto save = [this, root, destination, title, generation, replace, exportText, original]
     {
         // A non-modal picker can outlive the start of another library job.
         if (libraryJob.valid())
@@ -1120,7 +1179,8 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
         }
         try
         {
-            const auto root = catalog.root();
+            if (root != catalog.root())
+                throw std::runtime_error("Library changed. Try again.");
             if (exportText)
             {
                 libraryJob = std::async(std::launch::async, [root, destination, text = *exportText, replace] {
@@ -1139,13 +1199,19 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
             const auto relative = std::filesystem::weakly_canonical(destination)
                                       .lexically_relative(std::filesystem::weakly_canonical(root));
             libraryJob = std::async(std::launch::async,
-                                    [root, relative, text, name, snapshot, generation, replace]
+                                    [root, relative, text, name, snapshot, generation, replace, original]
                                     {
                                         LibraryJob job{synth1x::host::PatchCatalog(root)};
                                         job.generation = generation;
                                         job.savedName = name;
                                         job.savedBaseline = snapshot.baseline;
-                                        job.catalog.saveFile(relative, text, replace, job.savedId, job.error);
+                                        if (original)
+                                        {
+                                            job.replacedId = original->id;
+                                            job.catalog.replaceTextPatch(*original, text, job.savedId, job.error);
+                                        }
+                                        else
+                                            job.catalog.saveFile(relative, text, replace, job.savedId, job.error);
                                         return job;
                                     });
             libraryOperation = synth1x::editor::LibraryOperation::saveSound;
@@ -1158,15 +1224,26 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
             refreshBrowser();
         }
     };
-    if (confirm && replace)
+    if (original && replace)
+    {
+        browserStatus = "The .sy1x file already exists. Use Save as.";
+        refreshBrowser();
+        return;
+    }
+    if (original || (confirm && replace))
     {
         const std::weak_ptr<int> lifetime = dialogLifetime;
+        const auto message = original
+            ? "Convert " + synth1x::host::libraryPathUtf8(original->file.filename()) + " to " +
+              synth1x::host::libraryPathUtf8(destination.filename()) +
+              "?\n\nThis saves your edits and removes the old .sy1 file. Use Save as... to keep both."
+            : "Replace the existing preset file " + synth1x::host::libraryPathUtf8(destination.filename()) + "?";
 #ifdef OS_IOS
-        confirmMobileReplace(GetUI()->GetWindow(), [save, lifetime] {
+        confirmMobileReplace(GetUI()->GetWindow(), message, [save, lifetime] {
             if (!lifetime.expired()) save();
         });
 #else
-        GetUI()->ShowMessageBox("Replace the existing preset file?", exportText ? "Export preset" : "Save preset",
+        GetUI()->ShowMessageBox(message.c_str(), exportText ? "Export preset" : "Save preset",
                                 kMB_YESNO,
                                 [save, lifetime](EMsgBoxResult result)
                                 {

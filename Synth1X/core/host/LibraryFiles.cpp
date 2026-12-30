@@ -39,7 +39,7 @@ std::string libraryPathUtf8(const fs::path& path)
 fs::path macReplacementDirectory(const fs::path& destination);
 #endif
 
-static fs::path createStagingDirectory(const fs::path& destination)
+fs::path createLibraryStagingDirectory(const fs::path& destination)
 {
     std::error_code error;
     fs::create_directories(destination.parent_path(), error);
@@ -65,7 +65,7 @@ bool writeLibraryFile(const fs::path &destination, const std::string &bytes, boo
     fs::path staging;
     try
     {
-        staging = createStagingDirectory(destination);
+        staging = createLibraryStagingDirectory(destination);
         auto temporary = staging / "data";
         {
             std::ofstream out(temporary, std::ios::binary);

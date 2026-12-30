@@ -180,6 +180,9 @@ bool Synth1X::loadCatalogPatch(const synth1x::host::CatalogPatch& item)
         browserStatus = error;
         return false;
     }
+    // Any new sound invalidates a pending save prompt, including a manual
+    // selection of the same file after editing.
+    browserGeneration.fetch_add(1);
     selectedPatchId = item.id;
     keyboardPatchId = item.id;
     currentPatch = item.patch.name;
@@ -219,8 +222,7 @@ void Synth1X::pollMidiProgram()
     midiProgramScanRequested = false;
     waitingMidiProgram = -1;
     if (patch) {
-        if (loadCatalogPatch(*patch))
-            browserGeneration.fetch_add(1);
+        loadCatalogPatch(*patch);
     } else if (!error.empty()) {
         browserStatus = std::move(error);
     } else if (!id.empty()) {

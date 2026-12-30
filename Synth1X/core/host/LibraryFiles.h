@@ -53,6 +53,7 @@ using LibraryDigest = std::array<char, 32>;
 LibraryDigest libraryDigest(std::string_view bytes);
 std::string libraryPathUtf8(const std::filesystem::path& path);
 std::string readLibraryFile(const std::filesystem::path& path, std::uintmax_t maximumBytes);
+std::filesystem::path createLibraryStagingDirectory(const std::filesystem::path& destination);
 bool writeLibraryFile(const std::filesystem::path& destination, const std::string& bytes,
                       bool replace, std::string& error);
 
@@ -65,14 +66,25 @@ enum class LibraryFileKind
     sevenZip
 };
 
-inline LibraryFileKind libraryFileKind(const std::filesystem::path& path)
+inline std::string libraryExtension(const std::filesystem::path& path)
 {
     const auto bytes = path.extension().u8string();
     std::string extension(bytes.begin(), bytes.end());
     for(auto& c : extension)
         if(static_cast<unsigned char>(c) < 128)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if(extension == ".sy1") return LibraryFileKind::patch;
+    return extension;
+}
+
+inline bool isXmlPatchFile(const std::filesystem::path& path)
+{
+    return libraryExtension(path) == ".sy1x";
+}
+
+inline LibraryFileKind libraryFileKind(const std::filesystem::path& path)
+{
+    const auto extension = libraryExtension(path);
+    if(extension == ".sy1" || extension == ".sy1x") return LibraryFileKind::patch;
     if(extension == ".zip") return LibraryFileKind::zip;
     if(extension == ".rar") return LibraryFileKind::rar;
     if(extension == ".7z") return LibraryFileKind::sevenZip;

@@ -7,7 +7,7 @@
 namespace synth1x::host
 {
 // Bump when inference rules or resolved loading semantics change.
-inline constexpr int patchTagCacheVersion=3;
+inline constexpr int patchTagCacheVersion=4;
 struct PatchTagReason
 {
     std::string rule, detail;

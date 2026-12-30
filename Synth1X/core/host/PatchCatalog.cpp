@@ -12,7 +12,7 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
-#include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -87,10 +87,17 @@ TagOverrides overridesAt(const fs::path& root,const std::string& id) {
         throw std::runtime_error("Invalid library tag overrides");
     return {PatchCatalog::splitTags(manual),PatchCatalog::splitTags(hidden)};
 }
+void requireCurrentSource(const CatalogPatch& patch)
+{
+    // Another instance may have converted the file while this one was open.
+    if (!patch.file.empty() && !fs::is_regular_file(fs::symlink_status(patch.file)))
+        throw std::runtime_error("This patch has moved. Refresh the library.");
+}
 template<class Edit>
 void updateOverrides(const fs::path& root, CatalogPatch& patch, Edit edit) {
     // Other instances can edit either field of this sidecar between scans.
     const SettingsWriteLock lock(root / "tags");
+    requireCurrentSource(patch);
     auto tags = overridesAt(root, patch.id);
     edit(tags);
     const auto path = tagPath(root, patch.id);
@@ -115,7 +122,62 @@ std::string programId(const fs::path& path)
 {
     return fs::exists(path) ? read(path, 32768) : std::string{};
 }
-std::mutex programAssignmentWrites;
+// A folder selected earlier may have been replaced by a symlink while the
+// confirmation dialog was open. Check metadata parents as well as the preset.
+void requireLocalPath(const fs::path& root, const fs::path& file)
+{
+    const auto relative = file.lexically_relative(root);
+    auto path = root;
+    if (relative.empty())
+        throw std::runtime_error("The preset is outside the library.");
+    for (const auto& component : relative) {
+        path /= component;
+        if (component == ".." || component == "." || fs::is_symlink(fs::symlink_status(path)))
+            throw std::runtime_error("Cannot replace a linked or moved library file.");
+    }
+}
+
+// Keep originals until a fresh catalog can open the saved sound. Backups have
+// no extensions, so even a scan of a nested bank cannot pick them up.
+struct PatchFileChange
+{
+    fs::path path;
+    std::optional<std::string> before, after;
+    fs::path backup{};
+    bool written = false;
+
+    void apply(const fs::path& staging, std::size_t index)
+    {
+        if (before) {
+            auto target = staging / std::to_string(index);
+            fs::rename(path, target);
+            backup = std::move(target);
+            if (read(backup, before->size()) != *before)
+                throw std::runtime_error("The library changed during Save. Refresh and try again.");
+        }
+        if (after) {
+            std::string error;
+            if (!writeLibraryFile(path, *after, false, error)) throw std::runtime_error(error);
+            written = true;
+        }
+    }
+
+    bool restore() const
+    {
+        try {
+            if (written && fs::exists(fs::symlink_status(path))) {
+                if (read(path, after->size()) != *after) return false;
+                fs::remove(path);
+            }
+            if (!backup.empty()) {
+                if (fs::exists(fs::symlink_status(path))) return false;
+                fs::rename(backup, path);
+            }
+            return true;
+        } catch (...) { return false; }
+    }
+};
+
 std::vector<PatchTagSuggestion> readTagSuggestions(std::istream& input)
 {
     std::size_t count;
@@ -236,7 +298,11 @@ bool PatchCatalog::reload(std::string& error) {
                 }
                 if(bankId.empty())bankId=".";
                 const auto bankName=bankId=="." ? "Library root" : bankId;
-                next.push_back({item.id,bankId,bankName,{item.name,item.text,item.archiveEntry},item.program,false,{},item.file,item.archiveEntry,item.error,item.location});
+                // Keep the file reader byte-exact. Only the playable catalog and
+                // processor states need the compact, resolved version 200 text.
+                auto text = item.error.empty() && isXmlPatch(item.text)
+                    ? formatContinuousPatch(parseXmlPatch(item.text)) : item.text;
+                next.push_back({item.id,bankId,bankName,{item.name,std::move(text),item.archiveEntry},item.program,false,{},item.file,item.archiveEntry,item.error,item.location});
             }
         }
         // Cache exact source text to detect even same-size/same-timestamp edits.
@@ -384,6 +450,95 @@ bool PatchCatalog::saveFile(const fs::path& relative,const std::string& text,boo
     }catch(const std::exception& e){error=e.what();return false;}
 }
 
+bool PatchCatalog::replaceTextPatch(const CatalogPatch& original, const std::string& xml,
+                                    std::string& id, std::string& error)
+{
+    try {
+        requireRoot(directory);
+        const auto root = PresetFiles(directory, settings).directory();
+        const auto& source = original.file;
+        if (source.empty() || !original.archiveEntry.empty() || !original.error.empty() ||
+            libraryExtension(source) != ".sy1" || !isContinuousPatch(original.patch.text) ||
+            original.id != PresetFiles::identity(libraryPathUtf8(source.lexically_relative(root))))
+            throw std::runtime_error("Only local Synth1X text presets can be converted. Use Save as.");
+        requireLocalPath(root, source);
+        parseContinuousPatch(original.patch.text);
+        if (xml.size() > PatchLibrary::maximumPatchBytes)
+            throw std::runtime_error("The preset exceeds the file size limit.");
+        const auto expected = formatContinuousPatch(parseXmlPatch(xml));
+        auto destination = source;
+        destination.replace_extension(".sy1x");
+        const auto newId = PresetFiles::identity(libraryPathUtf8(destination.lexically_relative(root)));
+
+        // Count this as a replacement even at the library limit. Hold the
+        // same locks used by imports, favorites, assignments and tag editors.
+        requireLocalPath(root, root / ".library.lock");
+        LibraryWriteBatch batch;
+        batch.check(root, source, xml);
+        requireLocalPath(root, root / "tags/settings.lock");
+        const SettingsWriteLock tagLock(root / "tags");
+        if (PresetFiles::isManagedPatch(root, source) ||
+            read(source, PatchLibrary::maximumPatchBytes) != original.patch.text)
+            throw std::runtime_error("The original preset changed. Refresh or use Save as.");
+        if (fs::exists(fs::symlink_status(destination)))
+            throw std::runtime_error("The .sy1x file already exists. Use Save as.");
+        for (const auto& record : LibraryUrlCache(root, settings).sources()) {
+            const auto linked = root / record.filename;
+            std::error_code ignored;
+            if (source == linked || destination == linked || fs::equivalent(source, linked, ignored))
+                throw std::runtime_error("This file is linked to a URL. Use Save as or unlink it first.");
+        }
+
+        std::vector<PatchFileChange> changes{{destination, std::nullopt, xml}};
+        for (const auto sidecar : {favorites, tagPath}) {
+            const auto from = sidecar(root, original.id), to = sidecar(root, newId);
+            requireLocalPath(root, from);
+            requireLocalPath(root, to);
+            if (fs::exists(fs::symlink_status(to)))
+                throw std::runtime_error("The new filename already has library metadata. Use Save as.");
+            if (fs::exists(fs::symlink_status(from))) {
+                auto bytes = read(from, 16384);
+                changes.push_back({to, std::nullopt, bytes});
+                changes.push_back({from, std::move(bytes), std::nullopt});
+            }
+        }
+        requireLocalPath(root, root / "programs");
+        for (int number = 0; number < programCount; ++number) {
+            const auto path = programPath(root, number);
+            const auto assignment = programId(path);
+            if (assignment == newId)
+                throw std::runtime_error("The new filename has a Program Change assignment. Use Save as.");
+            if (assignment == original.id)
+                changes.push_back({path, original.id, newId});
+        }
+        // Retire the text file last, after the XML and all sidecars exist.
+        changes.push_back({source, original.patch.text, std::nullopt});
+        const auto staging = createLibraryStagingDirectory(source);
+        std::error_code ignored;
+        try {
+            for (std::size_t i = 0; i < changes.size(); ++i)
+                changes[i].apply(staging, i);
+            PatchCatalog next(directory, settings);
+            if (!next.reload(error)) throw std::runtime_error(error);
+            const auto* saved = next.findPatch(newId);
+            if (!saved || !saved->error.empty() || saved->patch.text != expected)
+                throw std::runtime_error("Cannot open the saved preset.");
+            id = newId;
+            *this = std::move(next);
+        } catch (...) {
+            bool restored = true;
+            for (auto it = changes.rbegin(); it != changes.rend(); ++it)
+                if (!it->restore()) restored = false;
+            if (!restored)
+                throw std::runtime_error("Could not restore all library files. Check " + libraryPathUtf8(staging));
+            fs::remove_all(staging, ignored);
+            throw;
+        }
+        fs::remove_all(staging, ignored);
+        return true;
+    } catch (const std::exception& e) { error = e.what(); return false; }
+}
+
 std::string PatchCatalog::readProgramAssignment(int number, std::string& error) const
 {
     try {
@@ -409,8 +564,8 @@ bool PatchCatalog::readProgramAssignments(std::array<std::string, programCount>&
 bool PatchCatalog::assignProgram(int number, const std::string& id, std::string& error)
 {
     try {
-        const std::lock_guard lock(programAssignmentWrites);
         const auto path = programPath(directory, number);
+        const SettingsWriteLock lock(directory, ".library.lock");
         const auto* patch = findPatch(id);
         if (!patch || !patch->error.empty() || !fs::is_regular_file(favorites(directory, id)))
             throw std::runtime_error("Choose a playable sound marked as a favorite.");
@@ -425,8 +580,8 @@ bool PatchCatalog::assignProgram(int number, const std::string& id, std::string&
 bool PatchCatalog::clearProgram(int number, const std::string& expectedId, std::string& error)
 {
     try {
-        const std::lock_guard lock(programAssignmentWrites);
         const auto path = programPath(directory, number);
+        const SettingsWriteLock lock(directory, ".library.lock");
         if (expectedId.empty() || programId(path) != expectedId || !fs::remove(path))
             throw std::runtime_error("This Program Change assignment has changed.");
         error.clear();
@@ -444,8 +599,10 @@ const CatalogPatch* PatchCatalog::findPatch(const std::string& id) const noexcep
 bool PatchCatalog::setFavorite(const std::string& id,bool favorite,std::string& error) {
     try {
         requireRoot(directory);
+        const SettingsWriteLock lock(directory, ".library.lock");
         const auto found=std::find_if(entries.begin(),entries.end(),[&](const auto& p){return p.id==id;});
         if(found==entries.end())throw std::runtime_error("This patch is no longer in the library. Refresh the list.");
+        requireCurrentSource(*found);
         fs::create_directories(favorites(directory,id).parent_path());
         if(favorite)replaceText(favorites(directory,id),"favorite\n");else fs::remove(favorites(directory,id));
         found->favorite=favorite;error.clear();return true;

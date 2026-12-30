@@ -69,11 +69,12 @@ bool containsSound(const PatchLibrary& bank)
     std::string error;
     for (const auto& patch : bank.patches())
     {
-        if (!scratch.loadPatch(patch.text, error))
+        if (!patch.error.empty() || !scratch.loadPatch(patch.text, error) ||
+            scratch.currentPatchName().size() > PatchLibrary::maximumNameBytes)
             continue;
         // Legacy patches can consist of a title alone. A download needs more
         // evidence so a login page or a one-line server error cannot replace a bank.
-        if (isContinuousPatch(patch.text))
+        if (isXmlPatch(patch.text) || isContinuousPatch(patch.text))
             return true;
         const auto document = parsePatchDocument(patch.text);
         if (document.version() || !document.entries.empty())
@@ -140,7 +141,7 @@ LibraryUrl parseLibraryUrl(const std::string& text)
     }
     const auto kind = libraryFileKind(filename);
     if (kind == LibraryFileKind::unsupported)
-        throw std::runtime_error("Use a direct link to a .sy1, .zip, .rar or .7z file.");
+        throw std::runtime_error("Use a direct link to a .sy1, .sy1x, .zip, .rar or .7z file.");
     return {std::move(url), filename, kind == LibraryFileKind::patch ? PatchLibrary::maximumPatchBytes
                                                                     : PatchLibrary::maximumBankBytes};
 }
