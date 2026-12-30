@@ -61,6 +61,10 @@ Normal launches still use live audio.
   saved session. The [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
   tab, header position, labels and panel coverage. The host also reads the
   new library cache created by the AUv3 through the shared App Group.
+- Before playing, the simulator stops the offline engine and sends the app
+  synthetic configuration, route and interruption notifications. It checks
+  that the same AU remains attached, stays paused during interruption and
+  resumes when the session permits it.
 - On the portrait Synth tab, AXe opens the software keyboard and touches
   middle C. The runner checks the pressed and released key colors in
   `-key-down.png` and `-key-up.png`. The same AU instance renders
@@ -159,8 +163,12 @@ or publish the app.
 4. Import a [test patch](../tests/native/patches/0-tone.sy1), send MIDI,
    automate cutoff and reopen the editor during playback. Check that two
    instances retain independent settings. Save and reload the project.
-5. Verify note release, host tempo, oversampling, audio route changes and
-   suspend/resume on each target device.
+5. Verify note release, host tempo and oversampling on each target device.
+   In the container app, edit a sound and switch to an audio interface with
+   a different sample rate. Play again and check that the edit survived.
+   On iOS, also interrupt playback and return to the app. If the system
+   withholds automatic playback or the engine fails to start, tap **Resume
+   Audio** once the output is available and check the sound again.
 
 The host sets the zoom. On iOS the [editor layout](gui/README.md) adapts to
 the space provided by the app or DAW, including split windows. The app keeps

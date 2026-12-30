@@ -1,6 +1,10 @@
 import AVFoundation
+import Combine
 import CoreAudioKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 // Host the installed extension, including its IGraphics view. The container
 // has no additional copy of the instrument or its controls.
@@ -21,11 +25,72 @@ struct Editor: UIViewControllerRepresentable {
 @MainActor
 final class Player: ObservableObject {
     fileprivate let engine = AVAudioEngine()
+    private var audioEvents: AnyCancellable?
     #if targetEnvironment(simulator)
     private(set) var testUnit: AUAudioUnit?
     #endif
     @Published private(set) var editor: Editor?
     @Published private(set) var failure: String?
+    @Published private(set) var resumeMessage: String?
+
+    private func observeAudio() {
+        #if targetEnvironment(simulator)
+        let center = engine.isInManualRenderingMode ? AUv3Simulator.audioEvents : NotificationCenter.default
+        #else
+        let center = NotificationCenter.default
+        #endif
+        let configuration = center.publisher(for: .AVAudioEngineConfigurationChange, object: engine)
+        #if os(iOS)
+        let session = AVAudioSession.sharedInstance()
+        let events = [configuration,
+                      center.publisher(for: AVAudioSession.interruptionNotification, object: session),
+                      center.publisher(for: AVAudioSession.routeChangeNotification, object: session),
+                      center.publisher(for: UIApplication.didBecomeActiveNotification)]
+        #else
+        let events = [configuration]
+        #endif
+        // Configuration changes can arrive on the engine's own queue. Let it
+        // finish shutting down before attempting to start the same graph.
+        audioEvents = Publishers.MergeMany(events)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in self?.audioChanged(event) }
+    }
+
+    private func audioChanged(_ event: Notification) {
+        #if os(iOS)
+        if event.name == AVAudioSession.interruptionNotification {
+            guard let value = event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: value) else { return }
+            if type == .began {
+                engine.pause()
+                resumeMessage = "Audio was interrupted."
+            } else {
+                let options = event.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
+                    resumeAudio()
+                }
+            }
+            return
+        }
+        #endif
+        // Don't let a route change bypass an interruption, or let a failed
+        // start trigger another automatic attempt through its own notification.
+        if resumeMessage == nil && !engine.isRunning { resumeAudio() }
+    }
+
+    func resumeAudio() {
+        do {
+            #if os(iOS)
+            if !engine.isInManualRenderingMode { try AVAudioSession.sharedInstance().setActive(true) }
+            #endif
+            // The mixer follows the new hardware format. Keep the attached AU,
+            // including its current patch, instead of instantiating a new one.
+            if !engine.isRunning { try engine.start() }
+            resumeMessage = nil
+        } catch {
+            resumeMessage = error.localizedDescription
+        }
+    }
 
     func start() async {
         guard editor == nil else { return }
@@ -59,6 +124,7 @@ final class Player: ObservableObject {
             }
             #endif
             try engine.start()
+            observeAudio()
             editor = Editor(controller: controller)
         } catch {
             failure = error.localizedDescription
@@ -83,6 +149,16 @@ struct Synth1XApp: App {
                     catch { AUv3Simulator.reportFailure(error) }
                 }
                 #endif
+                .overlay {
+                    if let message = player.resumeMessage {
+                        VStack {
+                            Text(message)
+                            Button("Resume Audio") { player.resumeAudio() }
+                        }
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
         } else if let message = player.failure {
             Text("Could not open Synth1X AUv3. \(message)").padding()
         } else {

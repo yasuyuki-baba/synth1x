@@ -7,6 +7,40 @@ import UIKit
 enum AUv3Simulator {
     // Keep simulator handshakes and MIDI data out of the visible Files folder.
     private static let directory = URL.cachesDirectory
+    // Synthetic events must reach the container without notifying the OS or AU.
+    static let audioEvents = NotificationCenter()
+
+    private static func checkAudioRecovery(_ engine: AVAudioEngine, unit: AUAudioUnit) async throws {
+        let session = AVAudioSession.sharedInstance()
+        func post(_ name: Notification.Name, _ object: AnyObject, _ info: [String: UInt] = [:],
+                  running: Bool) async throws {
+            audioEvents.post(name: name, object: object, userInfo: info)
+            // The player handles each event on the main queue.
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async { done.resume() }
+            }
+            guard engine.isRunning == running,
+                  engine.attachedNodes.contains(where: { ($0 as? AVAudioUnit)?.auAudioUnit === unit })
+            else {
+                throw NSError(domain: "Simulator", code: 4, userInfo: [
+                    NSLocalizedDescriptionKey: "Unexpected audio graph after \(name.rawValue)"
+                ])
+            }
+        }
+
+        engine.stop()
+        try await post(.AVAudioEngineConfigurationChange, engine, running: true)
+        engine.stop()
+        try await post(AVAudioSession.routeChangeNotification, session, running: true)
+        try await post(AVAudioSession.interruptionNotification, session, [
+            AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
+        ], running: false)
+        try await post(.AVAudioEngineConfigurationChange, engine, running: false)
+        try await post(AVAudioSession.interruptionNotification, session, [
+            AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+            AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
+        ], running: true)
+    }
 
     static func reportFailure(_ error: Error) {
         try? String(describing: error as NSError).write(to: directory.appendingPathComponent("failure.txt"),
@@ -45,6 +79,7 @@ enum AUv3Simulator {
 
     static func checkEditor(_ controller: UIViewController, unit: AUAudioUnit, engine: AVAudioEngine) async throws {
         try await checkSharedLibrary()
+        try await checkAudioRecovery(engine, unit: unit)
         // Confirm the hosted view follows the simulator's physical orientation.
         func waitForView(landscape: Bool) async throws {
             let label = landscape ? "landscape" : "portrait"
