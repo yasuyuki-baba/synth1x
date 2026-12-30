@@ -8,11 +8,12 @@ the self-hosted simulator checks have no access to its signing credentials.
 ## Prepare the Apple account
 
 1. Register explicit App IDs for the app and extension. The default pair is
-   `io.github.yasuyuki-baba.Synth1XApple` and
-   `io.github.yasuyuki-baba.Synth1XApple.AUv3`. For a different app ID,
+   `io.github.yasuyuki-baba.Synth1X` and
+   `io.github.yasuyuki-baba.Synth1X.AUv3`. For a different app ID,
    keep the `.AUv3` suffix on the extension. Enable the same
-   `group.<app-bundle-id>` App Group on both iOS IDs.
-2. Create the app record in App Store Connect. Use the same app ID and add
+   `group.<app-bundle-id>` App Group on both iOS IDs. The default is
+   `group.io.github.yasuyuki-baba.Synth1X`.
+2. Create the **Synth1X** app record in App Store Connect. Use the same app ID and add
    both platforms for universal purchase. Record the numeric Apple ID from
    App Information.
 3. Create two [App Store Connect provisioning profiles](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
@@ -37,7 +38,7 @@ secrets, workflow inputs and source control.
 | Environment variable | Value |
 | --- | --- |
 | `APPLE_TEAM_ID` | Ten-character Apple Developer team ID |
-| `SYNTH1X_APP_ID` | Registered app bundle ID without the extension suffix |
+| `SYNTH1X_APP_ID` | App bundle ID, normally `io.github.yasuyuki-baba.Synth1X` |
 | `ASC_APP_ID` | Numeric Apple ID of the app for uploads |
 | `ASC_KEY_ID` | App Store Connect team API key ID for uploads |
 | `ASC_ISSUER_ID` | API key issuer UUID for uploads |

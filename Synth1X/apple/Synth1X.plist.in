@@ -3,7 +3,7 @@
 <dict>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
-    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundleName</key><string>Synth1X</string>
     <key>CFBundleDisplayName</key><string>Synth1X</string>
     <key>CFBundleShortVersionString</key><string>@SYNTH1X_NUMERIC_VERSION@</string>
     <key>CFBundleVersion</key><string>@SYNTH1X_APP_BUILD@</string>

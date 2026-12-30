@@ -67,7 +67,7 @@ def export_options(team, profiles, platform):
 
 def check_archive(archive, platform, app_id, version, build):
     contents = "Contents" if platform == "macos" else ""
-    app = archive / "Products/Applications/Synth1XApple.app"
+    app = archive / "Products/Applications" / ("Synth1X AUv3.app" if platform == "macos" else "Synth1X.app")
     unit = app / contents / "PlugIns/Synth1XUnit.appex"
     for path, identifier in ((app, app_id), (unit, app_id + ".AUv3")):
         info = plistlib.loads((path / contents / "Info.plist").read_bytes())
@@ -140,7 +140,7 @@ def export(platform, version, build):
         subprocess.run(["bash", "tools/build_auv3.sh", platform, "--store"], check=True, umask=0o022,
                        env=dict(os.environ, SYNTH1X_RELEASE_TAG=f"v{version}", SYNTH1X_APP_BUILD=build,
                                 SYNTH1X_APP_PROFILE=profiles[app_id], SYNTH1X_UNIT_PROFILE=profiles[app_id + ".AUv3"]))
-        archive = workdir / "Synth1XApple.xcarchive"
+        archive = workdir / "Synth1X.xcarchive"
         check_archive(archive, platform, app_id, version, build)
         options = work / "ExportOptions.plist"
         options.write_bytes(plistlib.dumps(export_options(team, profiles, platform)))

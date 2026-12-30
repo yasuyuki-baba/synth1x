@@ -83,7 +83,8 @@ class StoreRelease(unittest.TestCase):
                 if fail:
                     raise subprocess.CalledProcessError(1, args)
                 contents = "Contents" if platform == "macos" else ""
-                bundle = home / f"build/iplug-auv3-{platform}-store/Synth1XApple.xcarchive/Products/Applications/Synth1XApple.app"
+                products = home / f"build/iplug-auv3-{platform}-store/Synth1X.xcarchive/Products/Applications"
+                bundle = products / ("Synth1X AUv3.app" if platform == "macos" else "Synth1X.app")
                 for identifier in (APP, APP + ".AUv3"):
                     folder = bundle / contents
                     folder.mkdir(parents=True)
@@ -101,7 +102,7 @@ class StoreRelease(unittest.TestCase):
                 self.assertEqual("installerSigningCertificate" in options, platform == "macos")
                 folder = args[args.index("-exportPath") + 1]
                 folder.mkdir(parents=True)
-                (folder / ("Synth1XApple.ipa" if platform == "ios" else "Synth1XApple.pkg")).write_bytes(b"test")
+                (folder / ("Synth1X.ipa" if platform == "ios" else "Synth1X AUv3.pkg")).write_bytes(b"test")
             return subprocess.CompletedProcess(args, 0)
 
         credentials = {"STORE_P12_BASE64": "ZmFrZQ==", "STORE_P12_PASSWORD": "fake",

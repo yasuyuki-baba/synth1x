@@ -112,7 +112,7 @@ def check_editor(udid, family, directory):
 
 
 def capture(family):
-    app = BUILD / "Synth1X/Release-iphonesimulator/Synth1XApple.app"
+    app = BUILD / "Synth1X/Release-iphonesimulator/Synth1X.app"
     with (app / "Info.plist").open("rb") as info:
         bundle = plistlib.load(info)["CFBundleIdentifier"]
     RESULTS.mkdir(parents=True, exist_ok=True)

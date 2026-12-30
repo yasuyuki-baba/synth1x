@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 build_options=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
 ios_platform=OS
+app_name=Synth1X.app
 case "${1:-}" in
-  macos) platform=; sdk=macosx; minimum=13.0; plugins=Contents/PlugIns; contents=Contents/ ;;
+  macos) platform=; sdk=macosx; minimum=13.0; plugins=Contents/PlugIns; contents=Contents/; app_name='Synth1X AUv3.app' ;;
   ios) platform=iOS; sdk=iphoneos; minimum=16.0; plugins=PlugIns; contents= ;;
   simulator)
     platform=iOS; sdk=iphonesimulator; minimum=16.0; plugins=PlugIns; contents=
@@ -41,21 +42,25 @@ cmake -S . -B "$build" -G Xcode -DSYNTH1X_IPLUG2_FORMATS=AUV3 \
   "-DCMAKE_OSX_DEPLOYMENT_TARGET=$minimum" -DCMAKE_OSX_ARCHITECTURES=arm64 \
   "-DPython3_EXECUTABLE=$(command -v python3)" "${configure[@]}"
 if [[ -n "${2:-}" ]]; then
-  archive="$PWD/$build/Synth1XApple.xcarchive"
+  archive="$PWD/$build/Synth1X.xcarchive"
   destination='generic/platform=macOS'
   if [[ "$1" == ios ]]; then destination='generic/platform=iOS'; fi
-  xcodebuild archive -project "$build/Synth1X.xcodeproj" -scheme Synth1XApple -configuration Release \
+  xcodebuild archive -project "$build/Synth1X.xcodeproj" -scheme Synth1X -configuration Release \
     -destination "$destination" -archivePath "$archive" "${build_options[@]}" \
     GCC_GENERATE_DEBUGGING_SYMBOLS=YES DEBUG_INFORMATION_FORMAT=dwarf-with-dsym -quiet
   app_path=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:ApplicationPath' "$archive/Info.plist")
-  [[ "$app_path" == Applications/Synth1XApple.app ]]
+  [[ "$app_path" == "Applications/$app_name" ]]
   app="$archive/Products/$app_path"
 else
-  cmake --build "$build" --config Release --target Synth1XApple -- "${build_options[@]}" -quiet
-  app=$(find "$build" -name Synth1XApple.app -type d -print | sed -n '1p')
+  cmake --build "$build" --config Release --target Synth1X -- "${build_options[@]}" -quiet
+  app=$(find "$build" -name "$app_name" -type d -print | sed -n '1p')
 fi
 test -n "$app"
 unit="$app/$plugins/Synth1XUnit.appex"
+app_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/${contents}Info.plist")
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$unit/${contents}Info.plist")" == "$app_id.AUv3" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/${contents}Info.plist")" == Synth1X ]]
+printf 'Verified Synth1X bundle IDs %s and %s.AUv3\n' "$app_id" "$app_id"
 for bundle in "$app" "$unit"; do
   plist="$bundle/${contents}Info.plist"
   plutil -lint "$plist"

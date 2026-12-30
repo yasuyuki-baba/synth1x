@@ -8,6 +8,8 @@ the binary.
 
 The AUv3 instrument registers as `aumu Sy3X BABA`. It can coexist with the
 desktop AUv2 (`aumu Sy1X BABA`). Existing AUv2 sessions still need AUv2.
+The app displays **Synth1X** on both platforms. Its macOS bundle is
+`Synth1X AUv3.app` so it can coexist with the desktop `Synth1X.app`.
 Remove any previous experimental Synth1X AUv3 app before testing. Prototype
 session formats and parameter addresses can change.
 
@@ -112,12 +114,12 @@ or publish the app.
 
 ## Test the installed extension
 
-1. Open the generated Synth1X.xcodeproj, configure signing for Synth1XApple
-   and Synth1XUnit and run Synth1XApple. For custom registered identifiers,
+1. Open the generated `Synth1X.xcodeproj`, configure signing for `Synth1X`
+   and `Synth1XUnit` and run the `Synth1X` scheme. For custom registered identifiers,
    reconfigure with e.g. `cmake -S . -B build/iplug-auv3-ios -DSYNTH1X_APP_ID=your.bundle.id`.
    The extension ID adds `.AUv3`. On iOS, register the App Group
    `group.<app bundle identifier>` and enable it for both targets in the
-   provisioning profiles. The default is `group.io.github.yasuyuki-baba.Synth1XApple`.
+   provisioning profiles. The default is `group.io.github.yasuyuki-baba.Synth1X`.
 2. Verify the Synth1X panel appears. Show the keyboard, play notes and
    check that opening and closing the keyboard fits the whole panel.
    Rotate the device and try a small host view.
