@@ -657,6 +657,14 @@ void Synth1X::reloadCatalog(bool refreshUrls)
         }
         return;
     }
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+    if (!macLibrary.error().empty())
+    {
+        browserStatus = macLibrary.error();
+        refreshBrowser();
+        return;
+    }
+#endif
     // Editor open, folder changes and MIDI lookups always use the disk snapshot.
     auto stop = refreshUrls ? std::make_shared<std::atomic<bool>>(false) : nullptr;
     libraryJob = std::async(std::launch::async,
@@ -920,7 +928,18 @@ void Synth1X::showImportMenu(IControl *caller)
                             return;
                         auto root = std::filesystem::path(
                             std::u8string(chosen.Get(), chosen.Get() + chosen.GetLength()));
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+                        // A worker may have started while the panel was open.
+                        if (libraryJob.valid())
+                        {
+                            browserStatus = "Library busy. Please try again.";
+                            refreshBrowser();
+                            return;
+                        }
+                        if (macLibrary.choose(root, browserStatus))
+#else
                         if (synth1x::host::PresetFiles::configureDirectory(root, browserStatus))
+#endif
                         {
                             catalog = synth1x::host::PatchCatalog(root);
                             catalogLoaded = false;

@@ -531,7 +531,7 @@ void Synth1X::OnUIOpen()
     // become available; subsequent host resizes arrive through the delegate.
     reconcileEditorScale=true;
     if(!libraryJob.valid()) {
-        auto root=synth1x::host::PatchCatalog::userDirectory();
+        auto root=configuredLibraryRoot();
         if(!root.empty() && root!=catalog.root()){catalog=synth1x::host::PatchCatalog(root);catalogLoaded=false;libraryFilter={};selectedPatchId.clear();resultOffset=0;}
     }
     reloadCatalog();

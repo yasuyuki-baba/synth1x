@@ -56,6 +56,8 @@ set_target_properties(Synth1X PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1X.plist.in")
 add_dependencies(Synth1X Synth1XUnit)
 if(NOT IOS)
+    target_sources(Synth1XUnit PRIVATE apple/MacLibraryAccess.mm)
+    set_source_files_properties(apple/MacLibraryAccess.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     # The desktop installer already owns /Applications/Synth1X.app.
     set_target_properties(Synth1X PROPERTIES
         OUTPUT_NAME "Synth1X AUv3"

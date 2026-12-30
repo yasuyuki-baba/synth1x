@@ -1,5 +1,8 @@
 #pragma once
 #include "IPlug_include_in_plug_hdr.h"
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+#include "apple/MacLibraryAccess.h"
+#endif
 #include "ProcessorBridge.h"
 #include "PatchCatalog.h"
 #include "host/PatchComparison.h"
@@ -177,6 +180,12 @@ private:
         std::array<double,synth1x::host::ProcessorBridge::parameterCount> savedBaseline{};
     };
     void applyLibraryJob(LibraryJob result);
+    std::filesystem::path configuredLibraryRoot();
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+    // Members are destroyed in reverse order. Join the library worker before
+    // releasing its folder, even if the editor closed while it was running.
+    synth1x::host::MacLibraryAccess macLibrary;
+#endif
     std::future<LibraryJob> libraryJob;
     std::shared_ptr<std::atomic<bool>> activeDownload;
     synth1x::editor::LibraryOperation libraryOperation=synth1x::editor::LibraryOperation::scan;
@@ -186,7 +195,7 @@ private:
     synth1x::host::ProcessorBridge processor;
     synth1x::host::PatchComparison comparison;
     bool prepared = false;
-    synth1x::host::PatchCatalog catalog {synth1x::host::PatchCatalog::userDirectory()};
+    synth1x::host::PatchCatalog catalog {configuredLibraryRoot()};
     synth1x::host::CatalogFilter libraryFilter;
     bool catalogLoaded = false;
     bool catalogReloadPending = false, unlinkMenuPending = false;

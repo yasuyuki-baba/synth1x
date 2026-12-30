@@ -15,6 +15,15 @@
 
 using namespace iplug;
 
+std::filesystem::path Synth1X::configuredLibraryRoot()
+{
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+    return macLibrary.restore();
+#else
+    return synth1x::host::PatchCatalog::userDirectory();
+#endif
+}
+
 Synth1X::Synth1X(const InstanceInfo& info)
     : iplug::Plugin(info, MakeConfig(synth1x::host::ProcessorBridge::parameterCount+1, 1))
 {
