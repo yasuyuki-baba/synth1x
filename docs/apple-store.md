@@ -64,22 +64,30 @@ base64 < Unit.provisionprofile | gh secret set UNIT_PROFILE_BASE64 --env apple-s
 1. Check the [unsigned archives and simulator results](apple-auv3.md) for
    the reviewed source. Open **Actions → AUv3 TestFlight and App Store →
    Run workflow**. Select `main` and `ios`, `macos` or `both`.
-2. Set a numeric marketing version such as `1.0.0` and a positive build
-   number from 1 to 9999. Use a new, increasing build number for each upload,
-   including across macOS version changes. Both bundles use the same pair.
-   The workflow checks out the dispatch commit and creates no Git tags.
-3. Start with **export**. This signs both targets, checks the archive's
-   identities, versions and entitlements, and exports an IPA or signed PKG.
-   It needs no API key. The temporary keychain and profiles are removed,
-   and the packages stay on the disposable runner.
-4. When ready, run **upload**. Confirm that `main` still points to the
-   intended commit. This repeats the export and sends the package to Apple.
-   If one platform succeeds, retry only the missing platform. Check for
-   an existing build in App Store Connect before retrying an interrupted upload.
+2. For a release build, enter the same existing stable **release tag** as
+   the desktop release, such as `v1.0.0`. Leave **version** empty. The
+   workflow verifies the tag is in `main` history, uses the tag's exact
+   commit and derives the marketing version from it. It creates no tags.
+   For an untagged signing check, leave **release_tag** empty, enter a
+   numeric **version** and choose **export**. This uses the dispatch commit.
+3. Enter a new build number from 1 to 9999, increasing it for each upload,
+   including across macOS version changes. Start with **export**. This signs
+   both targets, checks the archive's identities, versions and entitlements,
+   and exports an IPA or signed PKG without an API key. The temporary
+   keychain and profiles are removed; the packages stay on the runner.
+4. When ready, manually run **upload** with the same release tag.
+   Untagged uploads are rejected. This repeats the archive and package
+   checks before sending to Apple. If one platform succeeds, retry only
+   the missing platform. Check App Store Connect before retrying an
+   interrupted upload.
 5. Wait for Apple processing and resolve any export compliance questions.
    Choose the build for TestFlight testing. For a public release select the
    tested build in the App Store version and submit it for review separately.
    The workflow never adds testers, submits for review or publishes the app.
+
+For an untagged internal beta, use Xcode's **TestFlight Internal Only**
+distribution option. This path does not use the release workflow above
+and does not require a desktop tag.
 
 Before distribution, verify the app icon and metadata, privacy declarations
 and required-reason API usage, [licensing](publication/README.md), signed

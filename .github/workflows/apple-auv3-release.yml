@@ -9,10 +9,14 @@ on:
         options: [both, ios, macos]
         default: both
         required: true
-      version:
-        description: Marketing version (e.g. 1.0.0)
+      release_tag:
+        description: Existing stable desktop tag (e.g. v1.0.0). Required for upload.
         type: string
-        required: true
+        required: false
+      version:
+        description: Test version for an untagged export only (e.g. 1.0.0).
+        type: string
+        required: false
       build_number:
         description: New positive build number, increasing across versions
         type: string
@@ -32,10 +36,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  distribute:
+  resolve:
     if: >-
       github.repository == 'yasuyuki-baba/synth1x' && github.ref == 'refs/heads/main' &&
       contains(fromJSON('["ios","macos","both"]'), inputs.platform)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+      build: ${{ steps.source.outputs.build }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - name: Check out main and its release tags
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the AUv3 version and source commit
+        id: source
+        env:
+          DESTINATION: ${{ inputs.destination }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TEST_VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: python3 tools/resolve_auv3_release.py -- "$DESTINATION" "$RELEASE_TAG" "$TEST_VERSION" "$BUILD_NUMBER"
+
+  distribute:
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -45,13 +74,15 @@ jobs:
     timeout-minutes: 60
     env:
       PLATFORM: ${{ matrix.platform }}
-      VERSION: ${{ inputs.version }}
-      BUILD_NUMBER: ${{ inputs.build_number }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      BUILD_NUMBER: ${{ needs.resolve.outputs.build }}
+      RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
     steps:
-      - name: Check out the selected main commit
+      - name: Check out the verified source commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.resolve.outputs.sha }}
           submodules: true
           persist-credentials: false
       - name: Sign and export the AUv3 app
@@ -91,5 +122,5 @@ jobs:
         env:
           DESTINATION: ${{ inputs.destination }}
         run: |
-          printf 'AUv3 **%s** %s (%s) - **%s** succeeded for commit %s.\n' \
-            "$PLATFORM" "$VERSION" "$BUILD_NUMBER" "$DESTINATION" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'AUv3 **%s** %s (%s) - **%s** succeeded for commit %s (%s).\n' \
+            "$PLATFORM" "$VERSION" "$BUILD_NUMBER" "$DESTINATION" "$RELEASE_SHA" "${RELEASE_TAG:-untagged export}" >> "$GITHUB_STEP_SUMMARY"

@@ -56,7 +56,12 @@ class StoreRelease(unittest.TestCase):
             with self.subTest(platform=platform, fail=fail), tempfile.TemporaryDirectory() as temp:
                 self.exercise_export(Path(temp), platform, fail)
 
-    def exercise_export(self, home, platform, fail):
+    def test_archive_version_mismatch_stops_before_export(self):
+        for bundle in (APP, APP + ".AUv3"):
+            with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as temp:
+                self.exercise_export(Path(temp), "ios", False, wrong_version=bundle)
+
+    def exercise_export(self, home, platform, fail, wrong_version=None):
         app = profile(platform, APP)
         unit = profile(platform, APP + ".AUv3")
         calls = []
@@ -89,8 +94,8 @@ class StoreRelease(unittest.TestCase):
                     folder = bundle / contents
                     folder.mkdir(parents=True)
                     (folder / "Info.plist").write_bytes(plistlib.dumps({
-                        "CFBundleIdentifier": identifier, "CFBundleShortVersionString": "1.2.3",
-                        "CFBundleVersion": "42",
+                        "CFBundleIdentifier": identifier, "CFBundleVersion": "42",
+                        "CFBundleShortVersionString": "9.9.9" if identifier == wrong_version else "1.2.3",
                     }))
                     bundle = folder / "PlugIns/Synth1XUnit.appex"
             elif args[0] == "xcodebuild":
@@ -114,12 +119,83 @@ class StoreRelease(unittest.TestCase):
             if fail:
                 with self.assertRaises(subprocess.CalledProcessError):
                     release.export(platform, "1.2.3", "42")
+            elif wrong_version:
+                with self.assertRaisesRegex(SystemExit, "Unexpected bundle ID or version"):
+                    release.export(platform, "1.2.3", "42")
             else:
                 result = release.export(platform, "1.2.3", "42")
                 self.assertEqual(result.suffix, ".ipa" if platform == "ios" else ".pkg")
         self.assertEqual(calls[-2:], [["security", "list-keychains"], ["security", "delete-keychain"]])
-        self.assertEqual(["xcodebuild", "-exportArchive"] in calls, not fail)
+        self.assertEqual(["xcodebuild", "-exportArchive"] in calls, not fail and not wrong_version)
         self.assertEqual(list(home.rglob("*.mobileprovision")) + list(home.rglob("*.provisionprofile")), [])
+
+
+class ReleaseSource(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.output = self.repo / "gha-output"
+        self.tool = Path(__file__).resolve().parents[1] / "tools/resolve_auv3_release.py"
+        self.git("init", "-q")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        (self.repo / "tools").mkdir()
+        (self.repo / "tools/release_auv3.py").write_text("# Fixture exporter\n")
+        self.git("add", "tools")
+        self.git("commit", "-qm", "Release")
+        self.tag_sha = self.git("rev-parse", "HEAD")
+        self.git("tag", "-a", "v1.2.3", "-m", "Release")
+        self.git("commit", "--allow-empty", "-qm", "Advance main")
+        self.main_sha = self.git("rev-parse", "HEAD")
+        self.git("branch", "v1.2.3")  # Not the release commit.
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.repo, text=True).strip()
+
+    def invoke(self, destination, tag, version, build="42"):
+        return subprocess.run(
+            [sys.executable, self.tool, "--", destination, tag, version, build],
+            cwd=self.repo, env={**os.environ, "GITHUB_OUTPUT": str(self.output)},
+            capture_output=True, text=True,
+        )
+
+    def test_upload_pins_tag_commit_not_branch_or_main(self):
+        result = self.invoke("upload", "v1.2.3", "")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(dict(line.split("=", 1) for line in self.output.read_text().splitlines()),
+                         {"sha": self.tag_sha, "version": "1.2.3", "build": "42", "tag": "v1.2.3"})
+
+    def test_untagged_test_export_uses_dispatch_commit(self):
+        result = self.invoke("export", "", "1.0.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"sha={self.main_sha}\n", self.output.read_text())
+        self.assertIn("version=1.0.0\n", self.output.read_text())
+
+    def test_rejects_invalid_release_inputs_before_emitting_outputs(self):
+        for destination, tag, version, build, error in [
+            ("upload", "", "1.0.0", "42", "Upload requires"),
+            ("upload", "v1.2.3", "2.0.0", "42", "Leave the test version empty"),
+            ("export", "v1.2.3-beta", "", "42", "stable"),
+            ("upload", "v01.2.3", "", "42", "numeric"),
+            ("upload", "v2.0.0", "", "42", "does not exist"),
+            ("export", "", "1.0.0", "0", "build number"),
+        ]:
+            with self.subTest(tag=tag, version=version, build=build):
+                result = self.invoke(destination, tag, version, build)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_rejects_tag_outside_dispatch_history(self):
+        self.git("checkout", "-q", "--detach", self.tag_sha)
+        self.git("commit", "--allow-empty", "-qm", "Side branch")
+        self.git("tag", "v2.0.0")
+        self.git("checkout", "-q", "--detach", self.main_sha)
+        result = self.invoke("upload", "v2.0.0", "")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not in main history", result.stderr)
+        self.assertFalse(self.output.exists())
 
 
 if __name__ == "__main__":
