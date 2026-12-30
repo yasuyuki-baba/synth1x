@@ -19,7 +19,7 @@
                 <key>name</key><string>babab: Synth1X AUv3</string>
                 <key>description</key><string>Synth1X instrument</string>
                 <key>manufacturer</key><string>BABA</string>
-                <key>subtype</key><string>Sy3X</string>
+                <key>subtype</key><string>S1X3</string>
                 <key>type</key><string>aumu</string>
                 <key>version</key><integer>@SYNTH1X_VERSION_NUMBER@</integer>
                 <key>tags</key><array><string>Synthesizer</string></array>

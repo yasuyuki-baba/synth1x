@@ -317,7 +317,7 @@ CatalogListControl::CatalogListControl(const IRECT& bounds,const synth1x::host::
 void CatalogListControl::setVisibleRows(std::size_t count) {
     if(visibleRows==count)return;
     visibleRows=count;
-    draggingScroll=false;
+    resetScrollGesture();
     setOffset(offset,true);
     // A resize may change the last possible offset. Leave pending restore
     // state alone until the first scan has actually supplied matches.
@@ -326,6 +326,7 @@ void CatalogListControl::setVisibleRows(std::size_t count) {
 
 void CatalogListControl::setResults(std::vector<std::size_t> results,double start) {
     const bool changed=matches!=results;
+    if(changed)swipe.reset();
     matches=std::move(results);
     setOffset(start,changed);
 }
@@ -337,7 +338,7 @@ void CatalogListControl::scrollTo(double start) {
 
 void CatalogListControl::setOffset(double start,bool reset) {
     start=synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,start);
-    if(reset || draggingScroll) {
+    if(reset || draggingScroll || swipe) {
         OnEndAnimation();offset=drawOffset=start;
     } else if(start!=offset) {
         animationStart=drawOffset;offset=start;
@@ -459,6 +460,7 @@ void CatalogListControl::Draw(IGraphics& g) {
 }
 
 void CatalogListControl::OnMouseDown(float x,float y,const IMouseMod& modifiers) {
+    resetScrollGesture();
     if(x>=mRECT.R-18) {
         if(modifiers.R || matches.size()<=visibleRows)return;
         OnEndAnimation();drawOffset=offset;
@@ -467,6 +469,18 @@ void CatalogListControl::OnMouseDown(float x,float y,const IMouseMod& modifiers)
         scrollGrab=thumb.Contains(x,y) ? y-thumb.T : thumb.H()/2;
         dragScroll(y);return;
     }
+#ifdef OS_IOS
+    if(modifiers.IsTouch() && !modifiers.R) {
+        swipeTouch=modifiers.touchID;
+        swipe.emplace(x,y);
+        if(drawOffset!=offset)scrollTo(drawOffset);
+        return;
+    }
+#endif
+    activateRow(x,y,modifiers);
+}
+
+void CatalogListControl::activateRow(float x,float y,const IMouseMod& modifiers) {
     const auto row=rowAt(y);
     if(!row)return;
     const auto index=matches[*row];const auto& item=catalog.patches()[index];
@@ -487,12 +501,34 @@ void CatalogListControl::OnMouseDown(float x,float y,const IMouseMod& modifiers)
     }
 }
 
-void CatalogListControl::OnMouseDrag(float,float y,float,float,const IMouseMod&) {
+void CatalogListControl::OnMouseDrag(float x,float y,float,float,const IMouseMod& modifiers) {
     if(draggingScroll)dragScroll(y);
+    else if(swipe && swipeTouch==modifiers.touchID && mRECT.H()>0 && visibleRows>0)
+        if(const auto next=swipe->move(x,y,offset,mRECT.H()/visibleRows))
+            scrollTo(*next);
 }
 
-void CatalogListControl::OnMouseUp(float,float,const IMouseMod&) {
+void CatalogListControl::OnMouseUp(float x,float y,const IMouseMod& modifiers) {
+    if(swipe && swipeTouch==modifiers.touchID) {
+        const bool tap=swipe->isTap(x,y) && mRECT.Contains(x,y) && x<mRECT.R-18;
+        if(!tap)OnMouseDrag(x,y,0,0,modifiers);
+        swipe.reset();
+        if(tap)activateRow(x,y,modifiers);
+    }
     draggingScroll=false;SetDirty(false);
+}
+
+void CatalogListControl::OnTouchCancelled(float,float,const IMouseMod&) {
+    resetScrollGesture();SetDirty(false);
+}
+
+void CatalogListControl::OnResize() {
+    resetScrollGesture();
+}
+
+void CatalogListControl::resetScrollGesture() {
+    swipe.reset();
+    draggingScroll=false;
 }
 
 void CatalogListControl::OnMouseOver(float x,float y,const IMouseMod& mod) {

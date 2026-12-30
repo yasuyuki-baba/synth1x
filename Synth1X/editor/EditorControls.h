@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/EditorLibraryInteraction.h"
+#include "editor/EditorLibraryScroll.h"
 #include "editor/EditorLibraryFilters.h"
 #include "IControls.h"
 #include "editor/EditorLayout.h"
@@ -150,6 +151,8 @@ public:
     void OnMouseDrag(float x,float y,float dX,float dY,const IMouseMod& modifiers) override;
     void OnMouseUp(float x,float y,const IMouseMod& modifiers) override;
     void OnMouseWheel(float x,float y,const IMouseMod& modifiers,float delta) override;
+    void OnTouchCancelled(float x,float y,const IMouseMod& modifiers) override;
+    void OnResize() override;
     void OnMouseOver(float x,float y,const IMouseMod& modifiers) override;
     void OnMouseOut() override;
     void OnDrop(const char* path) override;
@@ -163,6 +166,10 @@ private:
     std::size_t visibleRows=defaultRows;
     double offset=0,drawOffset=0,animationStart=0;
     bool draggingScroll=false;
+    ITouchID swipeTouch=0;
+    std::optional<EditorLibrarySwipe> swipe;
+    void resetScrollGesture();
+    void activateRow(float x,float y,const IMouseMod& modifiers);
     float scrollGrab=0,hoverX=-1,hoverY=-1;
     std::vector<EditorLibraryTag> rowTags(const host::CatalogPatch& item) const;
     std::optional<std::size_t> rowAt(float y) const;

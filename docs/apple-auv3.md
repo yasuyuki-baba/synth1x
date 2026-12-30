@@ -6,7 +6,7 @@ to open the extension out of process and displays its view. Both the app and
 a DAW use the same editor. The extension embeds its fonts and Init patch in
 the binary.
 
-The AUv3 instrument registers as `aumu Sy3X BABA`. It can coexist with the
+The AUv3 instrument registers as `aumu S1X3 BABA`. It can coexist with the
 desktop AUv2 (`aumu Sy1X BABA`). Existing AUv2 sessions still need AUv2.
 The app displays **Synth1X** on both platforms. Its macOS bundle is
 `Synth1X AUv3.app` so it can coexist with the desktop `Synth1X.app`.
@@ -155,7 +155,7 @@ or publish the app.
    check that opening and closing the keyboard fits the whole panel.
    Rotate the device and try a small host view.
 3. Relaunch an AUv3 host such as GarageBand. Insert babab's Synth1X AUv3 as
-   a software instrument. On Mac also run `auval -v aumu Sy3X BABA`.
+   a software instrument. On Mac also run `auval -v aumu S1X3 BABA`.
 4. Import a [test patch](../tests/native/patches/0-tone.sy1), send MIDI,
    automate cutoff and reopen the editor during playback. Check that two
    instances retain independent settings. Save and reload the project.
