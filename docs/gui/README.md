@@ -180,7 +180,9 @@ provides no metadata to identify a forwarded release/press pair as repeat.
 Hosts may consume keyboard shortcuts before the plug-in receives them.
 
 The on-screen keyboard uses iPlug2's `IVKeyboardControl` for drawing, hit testing,
-dragging and velocity. Mouse and PC notes enter the framework's
+dragging and velocity. Pointer hover can end while a touch is still down.
+Keep the key active until release or cancellation, and send Note Off if a
+resize interrupts the press. Mouse and PC notes enter the framework's
 `SendMidiMsgFromUI()` queue and reach the same `ProcessMidiMsg()` path as host
 MIDI. PC note messages also update the standard control through
 `SendMidiMsgFromDelegate()`; incoming host MIDI uses the framework's UI delivery.

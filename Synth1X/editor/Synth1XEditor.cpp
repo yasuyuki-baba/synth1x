@@ -8,7 +8,7 @@
 #include "editor/EditorPages.h"
 #include "editor/EditorFonts.h"
 #include "editor/EditorInteraction.h"
-#include "IVKeyboardControl.h"
+#include "ScreenKeyboardControl.h"
 #include "host/PresetFiles.h"
 #include "EditorKeyboardFocus.h"
 #include "EditorWindowBounds.h"
@@ -291,7 +291,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         [this](IControl* caller){showOversamplingMenu(caller);});
     quality->SetTooltip("Click to choose oversampling. Higher factors reduce aliasing and use more CPU. Saved with the project.");
     graphics->AttachControl(quality,oversamplingTag);
-    auto* keyboard=new IVKeyboardControl(IRECT(20,844,1260,924),36,84,true,
+    auto* keyboard=new ScreenKeyboardControl(IRECT(20,844,1260,924),36,84,true,
         appearance.keyboardWhite,appearance.control,appearance.accent,appearance.border,appearance.text);
     keyboard->SetText(text);
     graphics->AttachControl(keyboard,keyboardTag)->Hide(!keyboardVisible);
@@ -591,7 +591,7 @@ void Synth1X::releaseKeyboardNotes()
 {
     releaseComputerNotes();
     if(auto* graphics=GetUI())
-        if(auto* control=graphics->GetControlWithTag(keyboardTag))control->As<IVKeyboardControl>()->OnMouseUp(0,0,IMouseMod{});
+        if(auto* control=graphics->GetControlWithTag(keyboardTag))control->As<ScreenKeyboardControl>()->releaseKey();
 }
 void Synth1X::updateKeyboardInput()
 {
