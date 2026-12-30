@@ -20,12 +20,16 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def validate_inputs(version, build, team, app_id):
+def validate_version_and_build(version, build):
     require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
             and version != "0.0.0", "Use a numeric release version such as 1.0.0")
     major, minor, patch = map(int, version.split("."))
     require(major <= 65535 and minor <= 255 and patch <= 255, "Version exceeds the plugin version range")
     require(re.fullmatch(r"[1-9][0-9]{0,3}", build), "Use a build number from 1 to 9999")
+
+
+def validate_inputs(version, build, team, app_id):
+    validate_version_and_build(version, build)
     require(re.fullmatch(r"[A-Z0-9]{10}", team), "Set APPLE_TEAM_ID to the Apple team identifier")
     require(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app_id),
             "Set SYNTH1X_APP_ID to the registered app bundle ID")
