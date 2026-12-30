@@ -21,16 +21,19 @@ APP = "com.example.synth"
 
 def profile(platform, bundle):
     ios = platform == "ios"
+    entitlements = {
+        ("application-identifier" if ios else "com.apple.application-identifier"): TEAM + "." + bundle,
+        "com.apple.security.application-groups": ["group." + APP] if ios else [],
+    }
+    if ios and bundle == APP:
+        entitlements["inter-app-audio"] = True
     return {
         "TeamIdentifier": [TEAM],
         "ApplicationIdentifierPrefix": [TEAM],
         "Platform": ["iOS" if ios else "OSX"],
         "UUID": "00000000-0000-0000-0000-00000000000" + ("1" if bundle == APP else "2"),
         "ExpirationDate": datetime(2099, 1, 1),
-        "Entitlements": {
-            ("application-identifier" if ios else "com.apple.application-identifier"): TEAM + "." + bundle,
-            "com.apple.security.application-groups": ["group." + APP] if ios else [],
-        },
+        "Entitlements": entitlements,
     }
 
 
@@ -45,11 +48,24 @@ class StoreRelease(unittest.TestCase):
     def test_reject_unusable_profiles(self):
         for change in [{"TeamIdentifier": ["ANOTHER"]}, {"Platform": ["OSX"]},
                        {"ExpirationDate": datetime(2000, 1, 1)}, {"ProvisionedDevices": ["device"]},
-                       {"ProvisionsAllDevices": True}, {"Entitlements": {"application-identifier": TEAM + "." + APP}}]:
+                       {"ProvisionsAllDevices": True},
+                       {"Entitlements": {"application-identifier": TEAM + "." + APP, "inter-app-audio": True}}]:
             with self.subTest(change=change), self.assertRaises(SystemExit):
                 release.profile_id({**profile("ios", APP), **change}, "ios", TEAM, APP, APP)
         with self.assertRaises(SystemExit):
             release.profile_id(profile("ios", APP), "ios", TEAM, APP, APP + ".AUv3")
+
+    def test_host_audio_profile_permission(self):
+        app = profile("ios", APP)
+        del app["Entitlements"]["inter-app-audio"]
+        for permission in (None, False, "true"):
+            if permission is not None:
+                app["Entitlements"]["inter-app-audio"] = permission
+            with self.subTest(permission=permission), self.assertRaisesRegex(SystemExit, "inter-app-audio"):
+                release.profile_id(app, "ios", TEAM, APP, APP)
+        unit = profile("ios", APP + ".AUv3")
+        unit["Entitlements"]["inter-app-audio"] = True
+        self.assertEqual(release.profile_id(unit, "ios", TEAM, APP, APP + ".AUv3"), unit["UUID"])
 
     def test_export_and_cleanup(self):
         for platform, fail in [("ios", False), ("macos", False), ("ios", True)]:
@@ -61,15 +77,25 @@ class StoreRelease(unittest.TestCase):
             with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as temp:
                 self.exercise_export(Path(temp), "ios", False, wrong_version=bundle)
 
-    def exercise_export(self, home, platform, fail, wrong_version=None):
+    def test_wrong_host_audio_signature_stops_before_export(self):
+        for claims in ((), (".app", ".appex")):
+            with self.subTest(claims=claims), tempfile.TemporaryDirectory() as temp:
+                self.exercise_export(Path(temp), "ios", False, audio_claims=claims)
+
+    def exercise_export(self, home, platform, fail, wrong_version=None, audio_claims=(".app",)):
         app = profile(platform, APP)
         unit = profile(platform, APP + ".AUv3")
+        wrong_audio = platform == "ios" and audio_claims != (".app",)
         calls = []
 
         def output(args, **kwargs):
             if args[0] == "codesign":
-                return plistlib.dumps({"com.apple.security.app-sandbox": True,
-                                       "com.apple.security.application-groups": ["group." + APP]})
+                if platform == "macos":
+                    return plistlib.dumps({"com.apple.security.app-sandbox": True})
+                signed = {"com.apple.security.application-groups": ["group." + APP]}
+                if args[-1].suffix in audio_claims:
+                    signed["inter-app-audio"] = True
+                return plistlib.dumps(signed)
             if args[1] == "list-keychains":
                 return '"/original keychain"'
             self.assertEqual(args, ["security", "cms", "-D"])
@@ -122,11 +148,14 @@ class StoreRelease(unittest.TestCase):
             elif wrong_version:
                 with self.assertRaisesRegex(SystemExit, "Unexpected bundle ID or version"):
                     release.export(platform, "1.2.3", "42")
+            elif wrong_audio:
+                with self.assertRaisesRegex(SystemExit, "inter-app-audio"):
+                    release.export(platform, "1.2.3", "42")
             else:
                 result = release.export(platform, "1.2.3", "42")
                 self.assertEqual(result.suffix, ".ipa" if platform == "ios" else ".pkg")
         self.assertEqual(calls[-2:], [["security", "list-keychains"], ["security", "delete-keychain"]])
-        self.assertEqual(["xcodebuild", "-exportArchive"] in calls, not fail and not wrong_version)
+        self.assertEqual(["xcodebuild", "-exportArchive"] in calls, not (fail or wrong_version or wrong_audio))
         self.assertEqual(list(home.rglob("*.mobileprovision")) + list(home.rglob("*.provisionprofile")), [])
 
 

@@ -65,26 +65,33 @@ for bundle in "$app" "$unit"; do
   plist="$bundle/${contents}Info.plist"
   plutil -lint "$plist"
   if [[ "$platform" == iOS ]]; then
-    python3 - "$plist" "$build/Synth1X/AppGroup.entitlements" "$ios_platform" <<'PY'
+    python3 - "$plist" "$build/Synth1X" "$ios_platform" <<'PY'
+from pathlib import Path
 import plistlib
 import sys
+
+from tools.release_auv3 import check_host_audio
 
 with open(sys.argv[1], "rb") as file:
     info = plistlib.load(file)
 families = info.get("UIDeviceFamily", [])
 if not isinstance(families, list) or 1 not in families or 2 not in families:
     sys.exit(f"{sys.argv[1]} must support iPhone and iPad, got UIDeviceFamily={families}")
-with open(sys.argv[2], "rb") as file:
-    groups = plistlib.load(file).get("com.apple.security.application-groups")
+extension = "NSExtension" in info
+simulator = sys.argv[3] == "SIMULATOR"
+path = Path(sys.argv[2]) / ("AppGroup.entitlements" if extension else "AppHost.entitlements")
+with path.open("rb") as file:
+    entitlements = plistlib.load(file)
+check_host_audio(entitlements, required=not extension and not simulator, source=path)
 app_id = info["CFBundleIdentifier"]
-if "NSExtension" in info:
+if extension:
     app_id = app_id.removesuffix(".AUv3")
 else:
     for key in ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"):
-        if info.get(key, False) != (sys.argv[3] == "SIMULATOR"):
+        if info.get(key, False) != simulator:
             sys.exit(f"Unexpected {key} for {sys.argv[3]}")
-if groups != ["group." + app_id]:
-    sys.exit(f"Incorrect App Group for {sys.argv[1]}: {groups}")
+if entitlements.get("com.apple.security.application-groups") != ["group." + app_id]:
+    sys.exit(f"Incorrect App Group in {path}")
 PY
   fi
   executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")

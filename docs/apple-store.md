@@ -12,14 +12,19 @@ the self-hosted simulator checks have no access to its signing credentials.
    `io.github.yasuyuki-baba.Synth1X.AUv3`. For a different app ID,
    keep the `.AUv3` suffix on the extension. Enable the same
    `group.<app-bundle-id>` App Group on both iOS IDs. The default is
-   `group.io.github.yasuyuki-baba.Synth1X`.
+   `group.io.github.yasuyuki-baba.Synth1X`. Enable
+   [Inter-App Audio](https://developer.apple.com/documentation/bundleresources/entitlements/inter-app-audio)
+   on the iOS container app ID so the app can open the audio unit on a device.
+   Only the device app requests `inter-app-audio`. The AUv3 extension and
+   simulator builds omit it.
 2. Create the **Synth1X** app record in App Store Connect. Use the same app ID and add
    both platforms for universal purchase. Record the numeric Apple ID from
    App Information.
 3. Create two [App Store Connect provisioning profiles](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
    per platform, one per bundle. Select the Apple Distribution certificate
-   that will sign the build. Recreate the iOS profiles after any changes to
-   App Groups.
+   that will sign the build. Regenerate affected iOS profiles after changing
+   App Groups or Inter-App Audio and update the corresponding GitHub secrets.
+   The iOS app profile must allow `inter-app-audio` before signing.
 4. Export the distribution certificate and its private key as a password-protected
    PKCS#12 file. For macOS include the Mac Installer Distribution certificate
    and its private key in the same file. The Developer ID identities used for
