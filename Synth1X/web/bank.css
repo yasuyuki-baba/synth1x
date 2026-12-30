@@ -1,0 +1,96 @@
+#controls .bank-trigger {
+  background: var(--iplug-host-control-bg);
+  color: var(--iplug-host-fg-strong);
+  border: 1px solid var(--iplug-host-border);
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+#controls .bank-trigger:hover:not(:disabled) {
+  background: var(--iplug-host-control-bg-hover);
+}
+
+.bank-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--iplug-host-fg-secondary);
+  font-size: 12px;
+}
+
+.bank-dialog {
+  color-scheme: dark;
+  box-sizing: border-box;
+  width: min(680px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: clamp(16px, 4vw, 26px);
+  border: 1px solid #494b4c;
+  border-top: 3px solid #efbc76;
+  border-radius: 12px;
+  background: #222425;
+  color: #f5f3ef;
+  box-shadow: 0 20px 64px #0008;
+  font: 14px/1.45 system-ui, sans-serif;
+}
+
+.bank-dialog::backdrop { background: #0e1013b8; }
+.bank-dialog p { margin: 0; color: #bdc0c1; }
+.bank-dialog .bank-kicker {
+  color: #efbc76;
+  font: 600 11px/1.4 ui-monospace, monospace;
+  letter-spacing: .13em;
+}
+.bank-dialog h2 { margin: 4px 0; font-size: 26px; }
+.bank-examples { margin-top: 18px; padding-top: 12px; border-top: 1px solid #494b4c; }
+.bank-examples h3 { margin: 0 0 4px; color: #bdc0c1; font-size: 12px; }
+.bank-dialog ul { list-style: none; margin: 0; padding: 0; }
+.bank-dialog li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 0;
+}
+.bank-preset-details { min-width: 0; }
+.bank-dialog .bank-url input { font: 13px/1.5 ui-monospace, monospace; }
+.bank-preset-details p { margin-top: 3px; font-size: 12px; }
+.bank-dialog li button { flex: none; }
+.bank-dialog button,
+.bank-dialog input {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #626567;
+  border-radius: 6px;
+  background: #36383a;
+  color: inherit;
+  font: inherit;
+}
+.bank-dialog button { font-weight: 600; cursor: pointer; }
+.bank-dialog button:hover { background: #4b4e50; }
+.bank-dialog .bank-example-url {
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #bdc0c1;
+  font: 12px/1.5 ui-monospace, monospace;
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.bank-dialog .bank-example-url:hover { color: #efbc76; }
+.bank-dialog :focus-visible, #controls .bank-trigger:focus-visible {
+  outline: 2px solid #efbc76;
+  outline-offset: 2px;
+}
+.bank-url { margin-top: 18px; }
+.bank-url label { font-weight: 600; }
+.bank-url div { display: grid; gap: 8px; margin: 8px 0; }
+.bank-url input { width: 100%; min-width: 0; background: #181a1b; }
+.bank-url button { justify-self: end; }
+.bank-url button { background: #efbc76; color: #201910; border-color: transparent; }
+.bank-url button:hover { background: #ffd69e; }
+.bank-url p { font-size: 12px; }
+.bank-actions { display: flex; justify-content: flex-end; margin-top: 20px; }

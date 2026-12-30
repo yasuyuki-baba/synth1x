@@ -7,6 +7,12 @@
 
 using namespace synth1x::editor::native;
 
+#if defined(WASM_UI_API)
+void Synth1X::loadPalettePreferences() {}
+void Synth1X::showPaletteEditor() {}
+void Synth1X::updatePaletteEditor() {}
+void Synth1X::closePaletteEditor() {}
+#else
 void Synth1X::loadPalettePreferences()
 {
     try {
@@ -54,3 +60,4 @@ void Synth1X::closePaletteEditor()
     paletteEdit.cancel(editorPalette);paletteWindow.reset();
     if(auto* graphics=GetUI())refreshPalette(*graphics,editorPalette);
 }
+#endif

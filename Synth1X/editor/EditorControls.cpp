@@ -480,10 +480,13 @@ void CatalogListControl::OnMouseWheel(float,float,const IMouseMod&,float delta) 
     if(delta!=0)scrollTo(offset-delta*3.);
 }
 
-void CatalogListControl::OnDrop(const char* path) {import({path});}
+void CatalogListControl::OnDrop(const char* path) {OnDropMultiple({path});}
 
 void CatalogListControl::OnDropMultiple(const std::vector<const char*>& paths) {
-    if(!paths.empty())import(std::vector<std::string>(paths.begin(),paths.end()));
+    if(!import)return;
+    std::vector<std::string> sources;
+    for(const auto* path:paths)if(path && *path)sources.emplace_back(path);
+    if(!sources.empty())import(std::move(sources));
 }
 
 LibraryFiltersControl::LibraryFiltersControl(const IRECT& bounds,
