@@ -57,10 +57,15 @@ Normal launches still use live audio.
   includes `-midi.png` and `-library.png` captures of those tabs. The runner
   uses [AXe](https://github.com/cameroncooke/AXe) to rotate the simulator.
   The [simulator host](../tests/native/AUv3Simulator.swift) confirms the AU
-  view follows the scene orientation and recalls each tab through the AU's
+  view covers its window's safe area in both orientations and recalls each tab through the AU's
   saved session. The [image check](../tests/native/CheckAUv3Screen.swift) verifies the selected
   tab, header position, labels and panel coverage. The host also reads the
   new library cache created by the AUv3 through the shared App Group.
+- On the portrait Synth tab, AXe opens the software keyboard and touches
+  middle C. The runner checks the pressed and released key colors in
+  `-key-down.png` and `-key-up.png`. The same AU instance renders
+  `-keyboard.wav` offline using only the keyboard's own MIDI messages.
+  This uses the same timing and audio checks as the host MIDI test below.
 - After the tab checks, [the Files test](../tools/smoke_auv3_files.py) returns
   to portrait and taps **Add... → Add files...**. It opens the local Synth1X
   folder in the system picker, imports `Demo.sy1` and loads its first
@@ -93,6 +98,32 @@ It removes its own devices and writes results under
 git submodule update --init modules/iPlug2
 bash tools/check_auv3_simulator.sh
 ```
+
+## Play the app in Xcode 27
+
+In **Xcode → Open Developer Tool → Device Hub**, start one iPad or iPhone
+simulator. From the repository root, run the following on an Apple silicon
+Mac with CMake 3.25+ and Python 3. If several devices are running, replace
+`booted` with the device ID from `xcrun simctl list devices booted`.
+
+```sh
+git submodule update --init modules/iPlug2
+bash tools/build_auv3.sh simulator
+app=build/iplug-auv3-simulator/Synth1X/Release-iphonesimulator/Synth1X.app
+xcrun simctl install booted "$app"
+sleep 3
+xcrun simctl launch booted io.github.yasuyuki-baba.Synth1X
+```
+
+Show **Keyboard** and hold a white key. Move the pointer off the keyboard
+and release it. The highlight should clear and the note should decay.
+Repeat while rotating the simulator.
+
+If you see the iPad wallpaper beside Synth1X after rotation, maximize the
+window with its green button. To keep apps full screen, choose **Settings →
+Multitasking & Gestures → Full Screen Apps** inside the simulated iPad.
+The [iPadOS window manager](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key)
+sets the window size. The AUv3 editor fits the space its host provides.
 
 ## Build for Mac and iOS devices
 

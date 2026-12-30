@@ -20,7 +20,7 @@ struct Editor: UIViewControllerRepresentable {
 
 @MainActor
 final class Player: ObservableObject {
-    private let engine = AVAudioEngine()
+    fileprivate let engine = AVAudioEngine()
     #if targetEnvironment(simulator)
     private(set) var testUnit: AUAudioUnit?
     #endif
@@ -41,7 +41,7 @@ final class Player: ObservableObject {
             let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
             #if targetEnvironment(simulator)
             if CommandLine.arguments.contains("--check-midi") {
-                try AUv3Simulator.render(node)
+                try await AUv3Simulator.render(node)
                 return
             }
             testUnit = node.auAudioUnit
@@ -79,7 +79,7 @@ struct Synth1XApp: App {
                 #if targetEnvironment(simulator)
                 .task {
                     guard CommandLine.arguments.contains("--check-rotation"), let unit = player.testUnit else { return }
-                    do { try await AUv3Simulator.checkEditor(editor.controller, unit: unit) }
+                    do { try await AUv3Simulator.checkEditor(editor.controller, unit: unit, engine: player.engine) }
                     catch { AUv3Simulator.reportFailure(error) }
                 }
                 #endif

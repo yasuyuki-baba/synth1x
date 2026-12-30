@@ -34,7 +34,16 @@ enum AUv3Simulator {
         ])
     }
 
-    static func checkEditor(_ controller: UIViewController, unit: AUAudioUnit) async throws {
+    private static func waitForRequest(_ name: String) async throws {
+        let request = directory.appendingPathComponent(name)
+        let deadline = Date().addingTimeInterval(120)
+        while !FileManager.default.fileExists(atPath: request.path) {
+            guard Date() < deadline else { throw CocoaError(.fileReadNoSuchFile) }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+    }
+
+    static func checkEditor(_ controller: UIViewController, unit: AUAudioUnit, engine: AVAudioEngine) async throws {
         try await checkSharedLibrary()
         // Confirm the hosted view follows the simulator's physical orientation.
         func waitForView(landscape: Bool) async throws {
@@ -42,10 +51,15 @@ enum AUv3Simulator {
             for _ in 0..<(landscape ? 480 : 160) {
                 try await Task.sleep(nanoseconds: 250_000_000)
                 let size = controller.view.bounds.size
-                guard let scene = controller.view.window?.windowScene,
+                guard let window = controller.view.window, let scene = window.windowScene,
                       min(size.width, size.height) > 0,
                       landscape ? scene.interfaceOrientation.isLandscape : scene.interfaceOrientation.isPortrait,
                       landscape ? size.width > size.height : size.height > size.width else { continue }
+                // iPadOS owns the outer window. The AU must cover its usable
+                // bounds even when the window occupies only part of the screen.
+                let editor = controller.view.convert(controller.view.bounds, to: window)
+                let safeArea = window.safeAreaLayoutGuide.layoutFrame
+                guard !safeArea.isEmpty, editor.insetBy(dx: -1, dy: -1).contains(safeArea) else { continue }
                 // AXe taps in screen points. Include the host's safe-area offset.
                 let frame = controller.view.convert(controller.view.bounds, to: scene.screen.coordinateSpace)
                 let screen = scene.screen.bounds
@@ -62,6 +76,12 @@ enum AUv3Simulator {
         }
 
         try await waitForView(landscape: false)
+        // The runner presses and releases the visible keyboard. Only the AU
+        // editor sends MIDI here. Pause the offline clock at both boundaries.
+        try await renderNote(engine, name: "keyboard") { down in
+            try Data().write(to: directory.appendingPathComponent(down ? "key-ready" : "key-held"), options: .atomic)
+            try await waitForRequest(down ? "key-down" : "key-up")
+        }
         // Recall real AU sessions, changing only the single-digit page in the
         // active browser. This preserves the binary session's length fields.
         guard var state = unit.fullState, let session = state["data"] as? Data,
@@ -81,12 +101,7 @@ enum AUv3Simulator {
             }
             for (index, name) in [(1, "midi"), (2, "library")] {
                 // Wait until the runner has verified the previous screenshot.
-                let request = directory.appendingPathComponent("\(orientation)-\(name)")
-                let deadline = Date().addingTimeInterval(120)
-                while !FileManager.default.fileExists(atPath: request.path) {
-                    guard Date() < deadline else { throw CocoaError(.fileReadNoSuchFile) }
-                    try await Task.sleep(nanoseconds: 200_000_000)
-                }
+                try await waitForRequest("\(orientation)-\(name)")
                 var data = session
                 data.replaceSubrange(page, with: " page=\"\(index)\"".utf8)
                 state["data"] = data
@@ -102,25 +117,29 @@ enum AUv3Simulator {
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: frames)
     }
 
-    static func render(_ node: AVAudioUnit) throws {
+    static func render(_ node: AVAudioUnit) async throws {
         let engine = AVAudioEngine()
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
         try enableOfflineMode(engine)
         try engine.start()
         defer { engine.stop() }
         guard let send = node.auAudioUnit.scheduleMIDIEventBlock else { throw CocoaError(.featureUnsupported) }
+        try await renderNote(engine, name: "midi") { down in
+            let event: [UInt8] = down ? [0x90, 60, 100] : [0x80, 60, 0]
+            event.withUnsafeBufferPointer {
+                send(engine.manualRenderingSampleTime, 0, $0.count, $0.baseAddress!)
+            }
+        }
+    }
 
+    private static func renderNote(_ engine: AVAudioEngine, name: String,
+                                   setKey: (Bool) async throws -> Void) async throws {
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
         // Keep both channels in Float32 for the runner to measure before WAV conversion.
         var samples = Data()
         for block in 0..<320 {
-            if block == 32 || block == 128 {
-                let event: [UInt8] = block == 32 ? [0x90, 60, 100] : [0x80, 60, 0]
-                event.withUnsafeBufferPointer {
-                    send(engine.manualRenderingSampleTime, 0, $0.count, $0.baseAddress!)
-                }
-            }
+            if block == 32 || block == 128 { try await setKey(block == 32) }
             var status = try engine.renderOffline(frames, to: buffer)
             for _ in 0..<10 where status == .cannotDoInCurrentContext {
                 status = try engine.renderOffline(frames, to: buffer)
@@ -132,6 +151,6 @@ enum AUv3Simulator {
                                count: Int(frames) * MemoryLayout<Float>.size)
             }
         }
-        try samples.write(to: directory.appendingPathComponent("midi.f32"), options: .atomic)
+        try samples.write(to: directory.appendingPathComponent("\(name).f32"), options: .atomic)
     }
 }

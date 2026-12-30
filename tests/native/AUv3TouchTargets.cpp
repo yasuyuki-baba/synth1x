@@ -25,24 +25,32 @@ int main(int argc, char** argv)
     const auto header = mobileLibraryHeader(layout.width);
     const auto library = mobileLibraryLayout(layout);
     const auto columns = editorLibraryColumns(library.list.width);
-    const double left = x + (width - int(layout.width * layout.scale)) / 2;
-    const double top = y + (height - int(layout.height * layout.scale)) / 2;
-    const auto tap = [&](const char* key, double px, double py) {
-        std::printf("\"%s\":[%.2f,%.2f]", key, left + px * layout.scale, top + py * layout.scale);
+    const auto tap = [&](const MobileEditorLayout& view, const char* key, double px, double py) {
+        const double left = x + (width - int(view.width * view.scale)) / 2;
+        const double top = y + (height - int(view.height * view.scale)) / 2;
+        std::printf("\"%s\":[%.2f,%.2f]", key, left + px * view.scale, top + py * view.scale);
     };
     const auto menu = [&](EditorBounds button, const char* key, const char* item, int row) {
         const double center = button.x + button.width / 2.;
-        tap(key, center, button.y + button.height / 2.);
+        tap(layout, key, center, button.y + button.height / 2.);
         std::putchar(',');
         // The pinned IPopupMenuControl opens below its anchor with no callout.
         constexpr double pad = 5, gap = 2, cell = EditorTypography::input;
-        tap(item, center, button.y + button.height + pad + cell / 2 + row * (cell + gap));
+        tap(layout, item, center, button.y + button.height + pad + cell / 2 + row * (cell + gap));
     };
     std::putchar('{');
     menu(header.add, "add", "files", 0);
     std::putchar(',');
-    tap("load", library.list.x + columns.nameLeft + 32, library.list.y + library.list.height / (2. * library.rows));
+    tap(layout, "load", library.list.x + columns.nameLeft + 32, library.list.y + library.list.height / (2. * library.rows));
     std::putchar(',');
     menu(header.save, "save", "export", 2);
+    // Showing the keyboard can change the scale and the footer position.
+    const auto open = mobileEditorLayout(int(width), int(height), true);
+    std::putchar(',');
+    tap(layout, "show", layout.width - 100, layout.footer + 26);
+    std::putchar(',');
+    tap(open, "hide", open.width - 100, open.footer + 26);
+    std::putchar(',');
+    tap(open, "key", open.width / 2., open.footer + 116); // C4 near the front of the white key.
     std::puts("}");
 }

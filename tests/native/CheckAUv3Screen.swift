@@ -10,7 +10,7 @@ func fail(_ message: String) -> Never {
 }
 
 let pages = ["Synth", "MIDI", "Library"]
-guard CommandLine.arguments.count == 3,
+guard CommandLine.arguments.count >= 3,
       let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
     fail("Expected a readable simulator screenshot")
@@ -28,8 +28,6 @@ if CommandLine.arguments[2] == "Files" {
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: labels))
     exit(0)
 }
-guard let page = pages.firstIndex(of: CommandLine.arguments[2]) else { fail("Unknown tab") }
-
 // Sample at fixed cost across device sizes. Use sRGB to match EditorAppearance.h.
 let size = 400
 var pixels = [UInt8](repeating: 0, count: size * size * 4)
@@ -41,6 +39,22 @@ pixels.withUnsafeMutableBytes { bytes in
     context.interpolationQuality = .none
     context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
 }
+
+// Sample the white key at the same normalized screen position AXe touched.
+let action = CommandLine.arguments[2]
+if action == "key-down" || action == "key-up" {
+    guard CommandLine.arguments.count == 5, let x = Double(CommandLine.arguments[3]),
+          let y = Double(CommandLine.arguments[4]), (0..<1).contains(x), (0..<1).contains(y)
+    else { fail("Expected a point inside the keyboard") }
+    let i = 4 * (Int(y * Double(size)) * size + Int(x * Double(size)))
+    let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+    print("Synth1X \(action) RGB = \(r),\(g),\(b)")
+    let pressed = r > 195 && r - g > 55 && r - b > 55
+    let released = min(r, g, b) > 185 && abs(r - g) < 35
+    guard action == "key-down" ? pressed : released else { fail("Unexpected keyboard state") }
+    exit(0)
+}
+guard let page = pages.firstIndex(of: action) else { fail("Unknown tab") }
 
 // Check coverage independently of the dark safe area. Look for rows of burgundy
 // header (#762c39) and dark panels (#232226) with light labels and dials.

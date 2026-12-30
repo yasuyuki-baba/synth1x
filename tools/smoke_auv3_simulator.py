@@ -46,7 +46,7 @@ def await_file(directory, name):
     raise RuntimeError(f"Timed out waiting for {name}")
 
 
-def check_audio(family, raw):
+def check_audio(family, raw, source="midi"):
     # The simulator writes 320 planar stereo blocks, 256 frames per channel.
     samples = array("f", raw)
     if len(samples) != 320 * 512 or not all(map(math.isfinite, samples)):
@@ -56,7 +56,7 @@ def check_audio(family, raw):
         for i, channel in enumerate(stereo):
             channel.extend(samples[offset + i * 256:offset + (i + 1) * 256])
 
-    with wave.open(str(RESULTS / f"{family}-midi.wav"), "wb") as wav:
+    with wave.open(str(RESULTS / f"{family}-{source}.wav"), "wb") as wav:
         wav.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
         pcm = array("h", (round(32767 * min(1, max(-1, v))) for pair in zip(*stereo) for v in pair))
         wav.writeframes(pcm.tobytes())
@@ -69,9 +69,40 @@ def check_audio(family, raw):
         quiet = rms(channel[:32 * 256])
         held = rms(channel[48 * 256:128 * 256])
         tail = rms(channel[240 * 256:])
-        print(f"{family} {side} RMS before={quiet:.7f} held={held:.7f} released={tail:.7f}", flush=True)
+        print(f"{family} {source} {side} RMS before={quiet:.7f} held={held:.7f} released={tail:.7f}", flush=True)
         if quiet > 1e-5 or held < 1e-3 or tail > held * 0.1:
-            raise RuntimeError(f"Unexpected MIDI response on {side} channel")
+            raise RuntimeError(f"Unexpected {source} response on {side} channel")
+
+
+def portrait_targets(directory):
+    frame = json.loads((directory / "portrait-frame.json").read_bytes())
+    targets = subprocess.check_output([BUILD / "touch-targets", *map(str, frame[:4])], timeout=10)
+    return json.loads(targets), frame[4:]
+
+
+def check_keyboard(udid, family, directory):
+    points, screen = portrait_targets(directory)
+
+    def input_at(target, *flags):
+        x, y = points[target]
+        subprocess.run(["axe", "touch" if flags else "tap", "-x", str(x), "-y", str(y),
+                        *flags, "--udid", udid], check=True, timeout=30)
+        time.sleep(0.8)
+
+    await_file(directory, "key-ready")
+    input_at("show")
+    position = [str(v / dimension) for v, dimension in zip(points["key"], screen)]
+    for direction in ("down", "up"):
+        if direction == "up":
+            await_file(directory, "key-held")
+        input_at("key", f"--{direction}")
+        name = f"key-{direction}"
+        png = RESULTS / f"{family}-{name}.png"
+        simctl("io", udid, "screenshot", png)
+        subprocess.run([BUILD / "check-screen", png, name, *position], check=True, timeout=15)
+        (directory / name).touch()
+    check_audio(family, await_file(directory, "keyboard.f32").read_bytes(), "keyboard")
+    input_at("hide")
 
 
 def check_page(udid, png, page, orientation):
@@ -106,6 +137,8 @@ def check_editor(udid, family, directory):
             simctl("io", udid, "screenshot", png)
             raise
         check_page(udid, png, "Synth", orientation)
+        if orientation == "portrait":
+            check_keyboard(udid, family, directory)
         for page in ("MIDI", "Library"):
             (directory / f"{orientation}-{page.lower()}").touch()
             check_page(udid, RESULTS / f"{family}{suffix}-{page.lower()}.png", page, orientation)
@@ -140,10 +173,9 @@ def capture(family):
             subprocess.run(["axe", "rotate", "right", "--timeout", "15", "--udid", udid],
                            check=True, timeout=60)
             check_page(udid, RESULTS / f"{family}-files-start.png", "Library", "portrait")
-            frame = json.loads((directory / "portrait-frame.json").read_bytes())
-            targets = subprocess.check_output([BUILD / "file-targets", *map(str, frame[:4])], timeout=10)
+            targets, screen = portrait_targets(directory)
             library = Path((directory / "library-path.txt").read_text())
-            check_files(udid, family, documents, library, RESULTS, json.loads(targets), frame[4:], fixture)
+            check_files(udid, family, documents, library, RESULTS, targets, screen, fixture)
         finally:
             # Render in a fresh host with the same installed AU, independent of UI success.
             (directory / "failure.txt").unlink(missing_ok=True)
