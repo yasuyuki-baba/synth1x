@@ -1,6 +1,7 @@
 // Only linked into the simulator container. Exercise the same out-of-process
 // AVAudioUnit that the app discovers and opens during an ordinary launch.
 import AVFoundation
+import SwiftUI
 import UIKit
 
 @MainActor
@@ -9,6 +10,28 @@ enum AUv3Simulator {
     private static let directory = URL.cachesDirectory
     // Synthetic events must reach the container without notifying the OS or AU.
     static let audioEvents = NotificationCenter()
+
+    // A headless Mac can send coordinate taps without an accessibility session.
+    // Use the button's actual screen position, including the iPad window offset.
+    struct RetryTarget: UIViewRepresentable {
+        final class Marker: UIView {
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                guard AUv3Simulator.preparedUnit != nil, !bounds.isEmpty,
+                      let screen = window?.windowScene?.screen else { return }
+                let frame = convert(bounds, to: screen.coordinateSpace)
+                do {
+                    try JSONEncoder().encode([frame.midX, frame.midY]).write(
+                        to: AUv3Simulator.directory.appendingPathComponent("retry-point.json"), options: .atomic)
+                } catch {
+                    AUv3Simulator.reportFailure(error)
+                }
+            }
+        }
+
+        func makeUIView(context: Context) -> Marker { Marker() }
+        func updateUIView(_ view: Marker, context: Context) {}
+    }
 
     private struct ExpectedStartFailure: Error {}
     private static var preparedUnit: AVAudioUnit?

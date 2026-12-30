@@ -168,8 +168,12 @@ def capture(family):
         simctl("launch", udid, bundle, "--check-rotation", "--check-startup-retry",
                "-AppleLanguages", "(en)", timeout=240)
         try:
-            subprocess.run(["axe", "tap", "--id", "startup-retry", "--wait-timeout", "40",
-                            "--udid", udid], check=True, timeout=55)
+            retry = await_file(directory, "retry-point.json")
+            time.sleep(0.8)  # Let the launch animation and any relayout finish.
+            x, y = json.loads(retry.read_bytes())
+            print(f"{family} tapping Retry at {x}, {y}", flush=True)
+            subprocess.run(["axe", "tap", "-x", str(x), "-y", str(y), "--udid", udid],
+                           check=True, timeout=30)
             check_editor(udid, family, directory)
             # Leave the empty-library screenshots above unchanged. Return to
             # portrait so AXe's taps use the host's recorded screen coordinates.

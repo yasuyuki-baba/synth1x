@@ -178,7 +178,9 @@ struct Synth1XApp: App {
             VStack {
                 Text("Could not open Synth1X AUv3. \(message)")
                 Button("Retry") { player.retryStartup() }
-                    .accessibilityIdentifier("startup-retry")
+                    #if targetEnvironment(simulator)
+                    .background(AUv3Simulator.RetryTarget().allowsHitTesting(false))
+                    #endif
             }
             .padding()
         } else {
