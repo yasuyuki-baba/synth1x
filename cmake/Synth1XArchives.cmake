@@ -26,6 +26,12 @@ function(synth1x_add_archives)
         set(ENABLE_${feature} OFF)
     endforeach()
     set(DONT_FAIL_ON_CRC_ERROR OFF)
+    if(IOS)
+        # The device SDK can link these symbols but forbids calls from apps.
+        foreach(feature FORK VFORK POSIX_SPAWN POSIX_SPAWNP MKNOD)
+            set(HAVE_${feature} OFF)
+        endforeach()
+    endif()
     add_subdirectory(third_party/libarchive EXCLUDE_FROM_ALL)
     set_target_properties(archive_static PROPERTIES
         POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)

@@ -20,6 +20,10 @@ After the portable matrix passes, [native jobs](../.github/workflows/native.yml)
 build VST3, CLAP and standalone on all three platforms, plus AUv2 on macOS.
 See the [desktop guide](desktop-build.md) for toolchains and SDK setup.
 
+[Apple AUv3](apple-auv3.md) checks unsigned Xcode archives separately.
+The [TestFlight and App Store workflow](apple-store.md) runs only on
+manual dispatch from `main`. Desktop release tags do not trigger it.
+
 The [audio smoke tests](../tests/native/README.md) exercise state recall, MIDI
 and rendering through built plugins at 1x and 8x without opening an editor.
 The same CTest label also runs Linux parameter checks and macOS GUI tests for
@@ -66,7 +70,10 @@ Run `package_native.py` with `--installer` on Windows or macOS to build both
 outputs. Windows requires Inno Setup 6, installed in its default location or
 with `ISCC.exe` on `PATH`. macOS uses the system packaging tools.
 Before packaging, macOS checks every product with `lipo` and requires exactly
-arm64 code. Artifacts expire after 14 days and are identified by the workflow run/commit.
+arm64 code. GitHub keeps ordinary build packages and diagnostics for 3 days.
+[Release candidate packages](../.github/workflows/release.yml) keeps its artifacts
+for 14 days so publication can be retried. These limits leave published release
+assets and the separate signing workflow unchanged.
 
 Tag builds derive product and resource versions from the tag at configure time.
 Branch/PR builds use dated development labels; source files carry no maintained

@@ -261,13 +261,19 @@ TEST(EditorLayout, LongLabelsFitColumnsAndKeepUtf8AndBankSuffixes)
 
 TEST(EditorLayout, LibraryColumnsLeaveGuttersAndRoomForTags)
 {
-    using C=EditorLibraryColumns;
-    EXPECT_LT(C::nameLeft,C::nameRight);
-    EXPECT_LE(C::nameRight+12,C::bankLeft);
-    EXPECT_LE(C::bankRight+12,C::tagsLeft);
-    EXPECT_GE(C::bankRight-C::bankLeft,250);
-    EXPECT_GT(C::bankRight-C::bankLeft,C::nameRight-C::nameLeft);
-    EXPECT_GE(1232-C::tagsLeft,500);
+    const auto desktop=editorLibraryColumns(1240);
+    EXPECT_EQ(desktop.nameLeft,50);EXPECT_EQ(desktop.nameRight,355);
+    EXPECT_EQ(desktop.bankLeft,370);EXPECT_EQ(desktop.bankRight,700);
+    EXPECT_EQ(desktop.tagsLeft,720);
+    for(int width : {680,741,960,1240,1609,3800})
+    {
+        const auto c=editorLibraryColumns(width);
+        EXPECT_GE(c.nameRight-c.nameLeft,160);
+        EXPECT_LE(c.nameRight+12,c.bankLeft);
+        EXPECT_LE(c.bankRight+12,c.tagsLeft);
+        EXPECT_GT(c.bankRight-c.bankLeft,c.nameRight-c.nameLeft);
+        EXPECT_GE(width-26-c.tagsLeft,200);
+    }
 }
 
 TEST(EditorLayout, HeaderTagsPreserveManualAutomaticOriginAndCompleteTooltip)

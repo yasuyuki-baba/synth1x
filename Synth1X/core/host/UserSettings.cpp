@@ -11,20 +11,14 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
-#endif
+#include "SettingsWriteLock.h"
 
 namespace synth1x::host
 {
 namespace fs = std::filesystem;
+#ifdef SYNTH1X_IOS_APP_GROUP
+fs::path mobileSettingsDirectory(const fs::path& previous);
+#endif
 namespace
 {
 fs::path environmentPath(const char *name)
@@ -50,60 +44,6 @@ constexpr char settingsFile[] = "settings.xml";
 constexpr std::uintmax_t settingsLimit = 64 * 1024;
 constexpr char scaleKey[] = "editorScale";
 constexpr char libraryKey[] = "presetDirectory";
-
-// Serialize read/modify/write across instances, including different host processes.
-// The OS releases the lock if the process exits. Reuse the same lock file inode.
-class SettingsWriteLock
-{
-public:
-    explicit SettingsWriteLock(const fs::path& directory)
-    {
-        fs::create_directories(directory);
-        const auto path = directory / "settings.lock";
-#ifdef _WIN32
-        handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                             FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (handle != INVALID_HANDLE_VALUE)
-        {
-            OVERLAPPED range{};
-            if (LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range))
-                return;
-            CloseHandle(handle);
-        }
-#else
-        handle = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-        if (handle >= 0)
-        {
-            if (flock(handle, LOCK_EX) == 0)
-                return;
-            close(handle);
-        }
-#endif
-        throw std::runtime_error("Cannot lock the Synth1X settings file.");
-    }
-
-    ~SettingsWriteLock()
-    {
-#ifdef _WIN32
-        OVERLAPPED range{};
-        UnlockFileEx(handle, 0, 1, 0, &range);
-        CloseHandle(handle);
-#else
-        close(handle);
-#endif
-    }
-
-    SettingsWriteLock(const SettingsWriteLock&) = delete;
-    SettingsWriteLock& operator=(const SettingsWriteLock&) = delete;
-
-private:
-#ifdef _WIN32
-    HANDLE handle;
-#else
-    int handle;
-#endif
-};
 
 tinyxml2::XMLElement* readUserSettings(const fs::path& directory, tinyxml2::XMLDocument& doc)
 {
@@ -244,7 +184,12 @@ fs::path PresetFiles::settingsDirectory()
 #endif
     if (home.empty())
         throw std::runtime_error("The user data directory is unavailable.");
+#ifdef SYNTH1X_IOS_APP_GROUP
+    static const auto shared = mobileSettingsDirectory(home / "Synth1X");
+    return shared;
+#else
     return home / "Synth1X";
+#endif
 }
 fs::path PresetFiles::defaultDirectory() { return settingsDirectory() / "Library"; }
 

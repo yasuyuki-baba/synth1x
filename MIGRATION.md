@@ -112,8 +112,7 @@ and rescan. The DAW will see these as new plugins.
 
 Open a copy of your project, replace each old instance with a new Synth1X
 instance, and load the exported sounds from the library. If you kept them
-outside the active library, register them with
-**Add... → Add .zip/.rar/.7z bank or .sy1 file...** first. If you exported both
+outside the active library, use **Add... → Add files...** first. If you exported both
 A/B sounds, select each side in the new instance and load the corresponding
 patch. Restore any shared settings you noted and reassign DAW automation.
 Check playback and automation before saving the project copy.

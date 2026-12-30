@@ -1,6 +1,7 @@
 #pragma once
 #include "PatchLibrary.h"
 #include "PresetFiles.h"
+#include "LibraryUrlCache.h"
 #include "PatchTagInference.h"
 #include <array>
 #include <filesystem>
@@ -36,7 +37,8 @@ struct TagCacheStats { std::size_t reused=0, rebuilt=0, reusedArchives=0; };
 // the render callback. Callers supply the platform's user application-data path.
 class PatchCatalog {
 public:
-    explicit PatchCatalog(std::filesystem::path directory = {}) : directory(std::move(directory)) {}
+    explicit PatchCatalog(std::filesystem::path directory = {}, std::filesystem::path settings = {})
+        : directory(std::move(directory)), settings(std::move(settings)) {}
     static constexpr std::size_t maximumCatalogPatches = 100000;
     static constexpr std::size_t maximumCatalogBytes = 512 * 1024 * 1024;
     static constexpr int programCount = 128;
@@ -44,7 +46,8 @@ public:
     static std::vector<std::string> splitTags(const std::string& text);
     static std::string tagText(const std::vector<std::string>& tags);
     bool reload(std::string& error);
-    bool registerBatch(const std::vector<std::string>&, const ResolveConflict&, PresetImportResult&);
+    bool registerBatch(const std::vector<std::string>&, const ResolveConflict&, PresetImportResult&,
+                       const DownloadedLibraryFile* download = nullptr);
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);
@@ -57,12 +60,17 @@ public:
     bool hideAutomaticTag(const std::string& id,const std::string& tag,std::string& error);
     bool restoreAutomaticTags(const std::string& id,std::string& error);
     const std::vector<CatalogPatch>& patches() const noexcept { return entries; }
+    const std::vector<LibraryUrlSource>& urlSources() const noexcept { return urls; }
+    bool linked(const std::filesystem::path& file) const { return linkedFiles.contains(file); }
+    void updateRegistration(CatalogFilter& filter, const PatchCatalog& previous) const;
     const TagCacheStats& tagCacheStats() const noexcept { return cacheStats; }
     const std::filesystem::path& root() const noexcept { return directory; }
     std::vector<CatalogBank> banks() const;
     std::vector<std::size_t> search(const CatalogFilter& filter) const;
 private:
-    std::filesystem::path directory;
+    std::filesystem::path directory, settings;
+    std::vector<LibraryUrlSource> urls;
+    std::unordered_set<std::filesystem::path> linkedFiles;
     std::vector<CatalogPatch> entries;
     TagCacheStats cacheStats;
 };

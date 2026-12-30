@@ -1,4 +1,5 @@
 #include "editor/EditorLibraryScroll.h"
+#include "editor/MobileEditorLayout.h"
 #include "../Synth1X.h"
 #include "EditorControls.h"
 #include "EditorControlTags.h"
@@ -24,6 +25,24 @@ ActionButtonControl::ActionButtonControl(const IRECT& bounds, IActionFunction ac
         if(action)action(caller);
     },label,style)
 {
+}
+
+void FilterButtonControl::setLabel(const std::string& value)
+{
+    fullLabel=value;
+    OnResize();
+}
+
+void FilterButtonControl::OnResize()
+{
+    ActionButtonControl::OnResize();
+    if(fullLabel.empty())return;
+    const auto measure=[&](std::string_view text) {
+        IRECT bounds;const std::string copy(text);
+        GetUI()->MeasureText(mStyle.labelText,copy.c_str(),bounds);
+        return bounds.W();
+    };
+    SetLabelStr(editorFitText(fullLabel,mRECT.W()-24.f,measure,GetTag()==bankFilterTag).c_str());
 }
 
 void PresetDisplayControl::setDisplay(const synth1x::editor::EditorPresetDisplay& value)
@@ -111,8 +130,8 @@ HeaderControl::HeaderControl() : IControl(IRECT(0,0,1280,height)) { mIgnoreMouse
 void HeaderControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this);
     g.FillRect(appearance.header,mRECT);
-    g.FillRect(appearance.headerEdge,IRECT(0,0,1280,4));
-    g.DrawLine(appearance.headerEdge,0,height-1,1280,height-1);
+    g.FillRect(appearance.headerEdge,IRECT(0,0,mRECT.R,4));
+    g.DrawLine(appearance.headerEdge,0,height-1,mRECT.R,height-1);
 }
 
 SectionControl::SectionControl(const synth1x::editor::EditorPanel& section)
@@ -126,12 +145,22 @@ void SectionControl::Draw(IGraphics& g) {
     const auto heading=IRECT(mRECT.L+12,mRECT.T+8,mRECT.R-10,mRECT.T+26);
     g.DrawText(IText(Typography::heading,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
     g.DrawLine(appearance.border,heading.L,mRECT.T+30,heading.R,mRECT.T+30,nullptr,0.5f);
+#ifdef OS_IOS
+    if(std::string_view(section.title)=="MIDI") {
+        const auto midi=mobileMidiLayout({int(mRECT.L),int(mRECT.T),int(mRECT.W()),int(mRECT.H())});
+        for(const auto& divider:midi.dividers)g.FillRect(appearance.border,rect(divider));
+        return;
+    }
+#endif
+    const auto local=[&](EditorBounds item) {
+        return rect(mapEditorBounds(item,section.bounds,{int(mRECT.L),int(mRECT.T),int(mRECT.W()),int(mRECT.H())}));
+    };
     for(const auto& group:synth1x::editor::editorPanelGroups(section)) {
-        g.FillRoundRect(appearance.groupPanel,rect(group),3.f);
-        g.DrawRoundRect(appearance.border,rect(group),3.f,nullptr,0.5f);
+        g.FillRoundRect(appearance.groupPanel,local(group),3.f);
+        g.DrawRoundRect(appearance.border,local(group),3.f,nullptr,0.5f);
     }
     for(const auto& divider:synth1x::editor::editorPanelDividers(section))
-        g.FillRect(appearance.border,rect(divider));
+        g.FillRect(appearance.border,local(divider));
 }
 
 PanelKnobControl::PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style)
@@ -151,6 +180,16 @@ void PanelKnobControl::OnMouseDblClick(float x,float y,const IMouseMod& mod) {
 
 void PanelKnobControl::OnResize() {
     IVKnobControl::OnResize();
+    if((GetParamIdx()==50 || GetParamIdx()==51) && mRECT.H()>120) {
+        // The mobile MIDI view reserves a larger cell for each sensitivity dial.
+        mStyle.labelText=mStyle.labelText.WithSize(21.f);
+        mStyle.valueText=mStyle.valueText.WithSize(21.f);
+        mLabelBounds=IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+28);
+        const float radius=(mRECT.H()-72)/2;
+        mWidgetBounds=IRECT(mRECT.MW()-radius,mRECT.MH()-radius,mRECT.MW()+radius,mRECT.MH()+radius);
+        mValueBounds=IRECT(mRECT.L,mRECT.B-28,mRECT.R,mRECT.B);
+        return;
+    }
     const float diameter=static_cast<float>(synth1x::editor::editorKnobDiameter(GetParamIdx(),static_cast<int>(mRECT.H())));
     mLabelBounds=IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+16);
     mWidgetBounds=IRECT(mRECT.MW()-diameter/2,mRECT.T+17,mRECT.MW()+diameter/2,mRECT.T+17+diameter);
@@ -195,20 +234,21 @@ void SourceChoiceControl::Draw(IGraphics& g) {
     const auto raw=sourceValue();
     const auto value=synth1x::editor::editorChoiceDisplay(toggle,raw,choices);
     const bool heading=synth1x::editor::editorGroupHeading(GetParamIdx());
-    g.DrawText(IText(Typography::label,heading ? appearance.groupText : appearance.muted,heading ? "Synth1XUIBold" : "Synth1XUI"),label,
-               IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+16));
-    const auto box=IRECT(mRECT.L+4,mRECT.T+20,mRECT.R-4,std::min(mRECT.B-4,mRECT.T+48));
+    const bool midiChoice=GetParamIdx()==40 || (GetParamIdx()>=86 && GetParamIdx()<=89);
+    const bool large=midiChoice && mRECT.H()>72;
+    g.DrawText(IText(large ? 21.f : Typography::label,heading ? appearance.groupText : appearance.muted,heading ? "Synth1XUIBold" : "Synth1XUI"),label,
+               IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+(large ? 28 : 16)));
+    const auto box=IRECT(mRECT.L+4,mRECT.T+(large ? 36 : 20),mRECT.R-4,large ? mRECT.B-4 : std::min(mRECT.B-4,mRECT.T+48));
     g.FillRoundRect(appearance.control,box,3.f);
     g.DrawRoundRect(appearance.controlEdge,box,3.f,nullptr,0.5f);
     const auto textColor=appearance.text;
     if (toggle)
         g.FillCircle(raw!=0 ? appearance.accent : appearance.track,box.L+8,box.MH(),2.f);
-    const auto choiceText=IText(Typography::button,textColor,"Synth1XUI");
+    const auto choiceText=IText(large ? 22.f : Typography::button,textColor,"Synth1XUI");
     const auto measure=[&](std::string_view text) {
         IRECT bounds;const std::string copy(text);g.MeasureText(choiceText,copy.c_str(),bounds);return bounds.W();
     };
     const auto display=value=="Random smooth" ? std::string("Rnd smooth") : value;
-    const bool midiChoice=GetParamIdx()==40 || (GetParamIdx()>=86 && GetParamIdx()<=89);
     const auto fitted=synth1x::editor::editorFitText(display,box.W()-(midiChoice ? 28.f : 10.f),measure);
     auto valueBounds=IRECT(box.L+3.f,box.T,box.R-3.f,box.B);
     if(midiChoice) {
@@ -274,8 +314,19 @@ CatalogListControl::CatalogListControl(const IRECT& bounds,const synth1x::host::
     SetTooltip("Click a sound name to audition, a bank to filter, or a tag to toggle its filter. Click + / - to favorite.");
 }
 
+void CatalogListControl::setVisibleRows(std::size_t count) {
+    if(visibleRows==count)return;
+    visibleRows=count;
+    resetScrollGesture();
+    setOffset(offset,true);
+    // A resize may change the last possible offset. Leave pending restore
+    // state alone until the first scan has actually supplied matches.
+    if(!matches.empty())scroll(offset,matches.size());
+}
+
 void CatalogListControl::setResults(std::vector<std::size_t> results,double start) {
     const bool changed=matches!=results;
+    if(changed)swipe.reset();
     matches=std::move(results);
     setOffset(start,changed);
 }
@@ -287,7 +338,7 @@ void CatalogListControl::scrollTo(double start) {
 
 void CatalogListControl::setOffset(double start,bool reset) {
     start=synth1x::editor::editorLibraryScrollOffset(matches.size(),visibleRows,start);
-    if(reset || draggingScroll) {
+    if(reset || draggingScroll || swipe) {
         OnEndAnimation();offset=drawOffset=start;
     } else if(start!=offset) {
         animationStart=drawOffset;offset=start;
@@ -311,7 +362,7 @@ std::vector<EditorLibraryTag> CatalogListControl::rowTags(const host::CatalogPat
     });
 }
 std::optional<std::size_t> CatalogListControl::rowAt(float y) const {
-    return synth1x::editor::editorLibraryRow(y-mRECT.T,mRECT.H(),drawOffset,matches.size(),libraryRowHeight);
+    return synth1x::editor::editorLibraryRow(y-mRECT.T,mRECT.H(),drawOffset,matches.size(),mRECT.H()/visibleRows);
 }
 EditorLibraryTarget CatalogListControl::targetAt(float x,const host::CatalogPatch& item) const {
     auto target=synth1x::editor::editorLibraryTarget(x-mRECT.L,mRECT.W(),rowTags(item));
@@ -348,13 +399,16 @@ void CatalogListControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this);
     g.FillRect(appearance.panel,mRECT);
     if(matches.empty()) {
-        g.DrawText(IText(Typography::body,appearance.text,"Synth1XUI"),emptyTitle.c_str(),
+        const bool large=mRECT.H()/visibleRows>=40;
+        g.DrawText(IText(large ? 21.f : Typography::body,appearance.text,"Synth1XUI"),emptyTitle.c_str(),
             IRECT(mRECT.L+12,mRECT.MH()-25,mRECT.R-12,mRECT.MH()));
-        g.DrawText(IText(Typography::label,appearance.muted,"Synth1XUI"),emptyDetail.c_str(),
+        g.DrawText(IText(large ? 17.f : Typography::label,appearance.muted,"Synth1XUI"),emptyDetail.c_str(),
             IRECT(mRECT.L+12,mRECT.MH()+3,mRECT.R-12,mRECT.MH()+28));
         return;
     }
+    const float libraryRowHeight=mRECT.H()/visibleRows;
     const auto first=static_cast<std::size_t>(drawOffset);
+    const auto columns=editorLibraryColumns(static_cast<int>(mRECT.W()));
     g.PathClipRegion(IRECT(mRECT.L,mRECT.T,mRECT.R-18,mRECT.B));
     for(std::size_t row=first;row<matches.size();++row) {
         const auto y=mRECT.T+static_cast<float>((row-drawOffset)*libraryRowHeight);
@@ -378,7 +432,6 @@ void CatalogListControl::Draw(IGraphics& g) {
         }
         const auto label=item.patch.name+(item.error.empty() ? "" : " [Cannot load]");
         const auto titleText=isSelected ? text.WithFont("Synth1XUIBold").WithFGColor(appearance.displayText) : text;
-        using Columns=synth1x::editor::EditorLibraryColumns;
         const auto tags=rowTags(item);
         const auto hovered=hoverY>=y && hoverY<y+libraryRowHeight
             ? synth1x::editor::editorLibraryTarget(hoverX-mRECT.L,mRECT.W(),tags) : EditorLibraryTarget{};
@@ -390,10 +443,10 @@ void CatalogListControl::Draw(IGraphics& g) {
             g.DrawText(style,fitted.c_str(),cell);
             if(underline)g.DrawLine(appearance.accent,cell.L,cell.MH()+8,cell.L+measure(fitted),cell.MH()+8,nullptr,1.f);
         };
-        drawFitted(titleText,label,IRECT(mRECT.L+Columns::nameLeft,y,mRECT.L+Columns::nameRight,y+libraryRowHeight));
+        drawFitted(titleText,label,IRECT(mRECT.L+columns.nameLeft,y,mRECT.L+columns.nameRight,y+libraryRowHeight));
         const bool bankHover=hovered.action==LibraryRowAction::bank && !item.bankId.empty();
         drawFitted(text.WithSize(Typography::label).WithFGColor(bankHover ? appearance.accent : appearance.muted),item.bankName,
-                   IRECT(mRECT.L+Columns::bankLeft,y,mRECT.L+Columns::bankRight,y+libraryRowHeight),true,bankHover);
+                   IRECT(mRECT.L+columns.bankLeft,y,mRECT.L+columns.bankRight,y+libraryRowHeight),true,bankHover);
         for(const auto& tag:tags) {
             const bool tagHover=hovered.action==LibraryRowAction::tag && hovered.tag==tag.text;
             const auto style=text.WithSize(Typography::label).WithFGColor(tagHover ? appearance.accent : tag.automatic ? appearance.muted : appearance.text);
@@ -407,6 +460,7 @@ void CatalogListControl::Draw(IGraphics& g) {
 }
 
 void CatalogListControl::OnMouseDown(float x,float y,const IMouseMod& modifiers) {
+    resetScrollGesture();
     if(x>=mRECT.R-18) {
         if(modifiers.R || matches.size()<=visibleRows)return;
         OnEndAnimation();drawOffset=offset;
@@ -415,6 +469,18 @@ void CatalogListControl::OnMouseDown(float x,float y,const IMouseMod& modifiers)
         scrollGrab=thumb.Contains(x,y) ? y-thumb.T : thumb.H()/2;
         dragScroll(y);return;
     }
+#ifdef OS_IOS
+    if(modifiers.IsTouch() && !modifiers.R) {
+        swipeTouch=modifiers.touchID;
+        swipe.emplace(x,y);
+        if(drawOffset!=offset)scrollTo(drawOffset);
+        return;
+    }
+#endif
+    activateRow(x,y,modifiers);
+}
+
+void CatalogListControl::activateRow(float x,float y,const IMouseMod& modifiers) {
     const auto row=rowAt(y);
     if(!row)return;
     const auto index=matches[*row];const auto& item=catalog.patches()[index];
@@ -435,12 +501,34 @@ void CatalogListControl::OnMouseDown(float x,float y,const IMouseMod& modifiers)
     }
 }
 
-void CatalogListControl::OnMouseDrag(float,float y,float,float,const IMouseMod&) {
+void CatalogListControl::OnMouseDrag(float x,float y,float,float,const IMouseMod& modifiers) {
     if(draggingScroll)dragScroll(y);
+    else if(swipe && swipeTouch==modifiers.touchID && mRECT.H()>0 && visibleRows>0)
+        if(const auto next=swipe->move(x,y,offset,mRECT.H()/visibleRows))
+            scrollTo(*next);
 }
 
-void CatalogListControl::OnMouseUp(float,float,const IMouseMod&) {
+void CatalogListControl::OnMouseUp(float x,float y,const IMouseMod& modifiers) {
+    if(swipe && swipeTouch==modifiers.touchID) {
+        const bool tap=swipe->isTap(x,y) && mRECT.Contains(x,y) && x<mRECT.R-18;
+        if(!tap)OnMouseDrag(x,y,0,0,modifiers);
+        swipe.reset();
+        if(tap)activateRow(x,y,modifiers);
+    }
     draggingScroll=false;SetDirty(false);
+}
+
+void CatalogListControl::OnTouchCancelled(float,float,const IMouseMod&) {
+    resetScrollGesture();SetDirty(false);
+}
+
+void CatalogListControl::OnResize() {
+    resetScrollGesture();
+}
+
+void CatalogListControl::resetScrollGesture() {
+    swipe.reset();
+    draggingScroll=false;
 }
 
 void CatalogListControl::OnMouseOver(float x,float y,const IMouseMod& mod) {
@@ -510,8 +598,10 @@ void LibraryFiltersControl::Draw(IGraphics& g)
 {
     const auto appearance=controlAppearance(*this);
     if(filters.empty()) {
+#ifndef OS_IOS
         g.DrawText(IText(Typography::auxiliary,appearance.muted,"Synth1XUI",EAlign::Far),
             "Ctrl/Cmd+F: Search   /   Up/Down: Browse   /   Enter: Load",mRECT);
+#endif
         return;
     }
     const auto text=IText(Typography::button,appearance.text,"Synth1XUI",EAlign::Near);
@@ -570,7 +660,11 @@ void LibraryFiltersControl::OnMouseOut()
 
 SearchControl::SearchControl(const IRECT& bounds, const char* text, const IText& style,
               std::function<void(const char*)> change,const char* placeholder)
-    : IEditableTextControl(bounds,text,style,COLOR_TRANSPARENT), onChange(std::move(change)),placeholder(placeholder) {}
+    : IEditableTextControl(bounds,text,style,COLOR_TRANSPARENT), onChange(std::move(change)),placeholder(placeholder)
+{
+    // Native iOS text fields default to the SDK's seven-character dial limit.
+    SetTextEntryLength(8192);
+}
 
 void SearchControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this);

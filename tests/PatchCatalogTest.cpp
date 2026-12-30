@@ -3,6 +3,7 @@
 #include "host/ProcessorBridge.h"
 #include "host/PatchTagInference.h"
 #include "editor/EditorLibraryInteraction.h"
+#include "editor/EditorPresetFile.h"
 #include "patch/PatchFormat.h"
 #include <miniz.h>
 #include <atomic>
@@ -740,4 +741,53 @@ TEST(PatchCatalog, BatchRegistrationCollectsAllFilesAndSharesConflictDecisions)
     EXPECT_EQ(prompts,1);
     EXPECT_EQ(result.skipped,2u);
     EXPECT_TRUE(result.ids.empty());
+}
+
+TEST(PatchCatalog, PickedCopiesSurviveTemporaryFilesAndASecondInstanceCanRecallEdits)
+{
+    CatalogFiles shared;
+    const auto library = shared.dir / "Library";
+    PatchCatalog first(library, shared.dir);
+    PatchCatalog other(library, shared.dir);
+    std::string error;
+    ASSERT_TRUE(other.reload(error)) << error;
+    {
+        CatalogFiles staging;
+        const auto folder = staging.dir / "User";
+        fs::create_directories(folder / "Pads");
+        std::ofstream(folder / "Pads/1.sy1") << warm;
+        std::ofstream(folder / "notes.txt") << "ignored";
+        std::ofstream(staging.dir / "2.sy1") << lead;
+        const auto zip = staging.bank("Keys.zip", {{"Keys/3.sy1", bass}});
+        PresetImportResult result;
+        ASSERT_TRUE(first.registerBatch({folder.string(), (staging.dir / "2.sy1").string(), zip.string()},
+            {}, result));
+        ASSERT_EQ(result.imported, 3u);
+        EXPECT_EQ(result.ids.size(), 3u);
+    }
+    ASSERT_TRUE(other.reload(error)) << error;
+    ASSERT_EQ(other.patches().size(), 3u);
+    EXPECT_TRUE(fs::exists(library / "User/Pads/1.sy1"));
+    EXPECT_FALSE(fs::exists(library / "User/notes.txt"));
+    EXPECT_TRUE(fs::exists(library / "Keys.zip"));
+    ProcessorBridge bridge;
+    ASSERT_TRUE(bridge.loadPatch(lead, error)) << error;
+    bridge.setNormalizedValue(19, 0.51);
+    auto edited = synth1x::parseContinuousPatch(bridge.savePatch());
+    edited.name = "New Lead";
+    const auto text = synth1x::formatContinuousPatch(edited);
+    std::string id;
+    const auto destination = synth1x::editor::libraryPresetPath(edited.name, "Live/Leads");
+    ASSERT_TRUE(other.saveFile(destination, text, false, id, error)) << error;
+    ASSERT_TRUE(other.setFavorite(id, true, error)) << error;
+    ASSERT_TRUE(other.setTags(id, "Live", error)) << error;
+    ASSERT_TRUE(other.assignProgram(42, id, error)) << error;
+    ASSERT_TRUE(first.reload(error)) << error;
+    const auto* saved = first.findPatch(id);
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->patch.text, text);
+    EXPECT_TRUE(saved->favorite);
+    EXPECT_EQ(saved->tags, (std::vector<std::string>{"Live"}));
+    EXPECT_EQ(first.readProgramAssignment(42, error), id);
+    EXPECT_EQ(first.patches().size(), 4u);
 }

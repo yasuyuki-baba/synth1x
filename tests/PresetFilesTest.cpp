@@ -1,4 +1,5 @@
 #include "host/PresetFiles.h"
+#include "host/LibraryFiles.h"
 #include "host/PresetSession.h"
 #include "host/PatchCatalog.h"
 #include <algorithm>
@@ -21,6 +22,38 @@ void write(const fs::path &p, const std::string &s = patch)
 }
 const ResolveConflict keep = [](const auto &) { return ConflictChoice{}; };
 } // namespace
+TEST(PresetFiles, ExportPreservesTheEditedSnapshotAndDoesNotRegisterTheCopy)
+{
+    testfiles::Directory library, destination;
+    write(library.path / "Bass.sy1");
+    PresetFiles files(library.path);
+    std::string error;
+    ASSERT_TRUE(files.scan(error)) << error;
+    ASSERT_EQ(files.entries().size(), 1u);
+    ProcessorBridge processor;
+    ASSERT_TRUE(processor.loadPatch(files.entries().front().text, error)) << error;
+    processor.setNormalizedValue(19, 0.51);
+    const auto snapshot = processor.savePatch();
+    processor.setNormalizedValue(19, 0.88);
+    const auto copy = destination.path / "Copy.SY1";
+    ASSERT_TRUE(files.exportCopy(copy, snapshot, false, error)) << error;
+    const auto text = readLibraryFile(copy, 65536);
+    EXPECT_EQ(text, snapshot);
+    EXPECT_NE(text.find("ver=200"), std::string::npos);
+    EXPECT_EQ(synth1x::parseContinuousPatch(text).name, "Owned bass");
+    EXPECT_EQ(readLibraryFile(library.path / "Bass.sy1", 65536), patch);
+    EXPECT_FALSE(files.exportCopy(copy, processor.savePatch(), false, error));
+    EXPECT_FALSE(files.exportCopy(copy, "Bad\nver=999\n0,0\n", true, error));
+    EXPECT_FALSE(files.exportCopy(destination.path / "Other.zip", snapshot, true, error));
+    EXPECT_FALSE(files.exportCopy("Relative.sy1", snapshot, true, error));
+    EXPECT_EQ(readLibraryFile(copy, 65536), snapshot);
+    ASSERT_TRUE(files.exportCopy(copy, processor.savePatch(), true, error)) << error;
+    EXPECT_EQ(readLibraryFile(copy, 65536), processor.savePatch());
+    ASSERT_TRUE(files.scan(error)) << error;
+    ASSERT_EQ(files.entries().size(), 1u);
+    EXPECT_EQ(files.entries().front().text, patch);
+}
+
 TEST(PresetFiles, RecursiveScanFeedsCatalogSearchWithOriginalPathsAndErrors)
 {
     testfiles::Directory d;

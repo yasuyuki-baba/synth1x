@@ -23,7 +23,18 @@ add_custom_command(OUTPUT ${core_generated_dir}/CoreResources.cpp ${core_generat
     VERBATIM)
 # The table generator runs on the build host, including during cross builds.
 set(stack_generator_dir ${CMAKE_CURRENT_SOURCE_DIR}/tools/stack_tables)
-if(CMAKE_CROSSCOMPILING OR (APPLE AND CMAKE_OSX_ARCHITECTURES AND
+if(IOS)
+    # Xcode exports the iOS SDK even for build-time tools. Compile the table
+    # generator for the Mac performing the build, never for the device.
+    set(stack_generator ${CMAKE_CURRENT_BINARY_DIR}/StackTableGeneratorHost)
+    add_custom_command(OUTPUT ${stack_generator}
+        COMMAND /usr/bin/xcrun --sdk macosx clang++ -target ${CMAKE_HOST_SYSTEM_PROCESSOR}-apple-macos13.0 -std=c++20 -O2
+            -I${CMAKE_CURRENT_SOURCE_DIR}/Synth1X/core/dsp
+            ${stack_generator_dir}/generate.cpp -o ${stack_generator}
+        DEPENDS tools/stack_tables/generate.cpp Synth1X/core/dsp/OscillatorTables.h
+            Synth1X/core/dsp/StackTableData.h VERBATIM)
+    set(stack_generator_dep ${stack_generator})
+elseif(CMAKE_CROSSCOMPILING OR (APPLE AND CMAKE_OSX_ARCHITECTURES AND
         NOT CMAKE_OSX_ARCHITECTURES STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR))
     include(ExternalProject)
     set(host_dir ${CMAKE_CURRENT_BINARY_DIR}/host-tools)
@@ -62,7 +73,11 @@ target_include_directories(Synth1XXml PUBLIC third_party/tinyxml2)
 target_compile_features(Synth1XXml PUBLIC cxx_std_11)
 set_target_properties(Synth1XXml PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 include(cmake/Synth1PatchCore.cmake)
-include(cmake/Synth1XArchives.cmake)
+if(XCODE AND SYNTH1X_BUILD_IPLUG2 AND SYNTH1X_IPLUG2_FORMATS STREQUAL "AUV3")
+    include(cmake/AppleAUv3Archives.cmake)
+else()
+    include(cmake/Synth1XArchives.cmake)
+endif()
 set(synth1x_core_sources
     Synth1X/core/SynthEngine.cpp Synth1X/core/VoiceDispatcher.cpp
     Synth1X/core/SynthVoice.cpp Synth1X/core/SynthVoicePairedFilter.cpp
@@ -71,7 +86,7 @@ set(synth1x_core_sources
     Synth1X/core/patch/PatchFormat.cpp
     Synth1X/core/host/ProcessorBridge.cpp Synth1X/core/host/ProcessorState.cpp Synth1X/core/host/PatchLibrary.cpp
     Synth1X/core/host/EditorPaletteStore.cpp Synth1X/core/host/PatchComparison.cpp Synth1X/core/host/PatchTagInference.cpp Synth1X/core/host/PatchCatalog.cpp Synth1X/core/host/PresetFiles.cpp
-    Synth1X/core/host/LibraryFiles.cpp Synth1X/core/host/UserSettings.cpp
+    Synth1X/core/host/LibraryFiles.cpp Synth1X/core/host/LibraryUrl.cpp Synth1X/core/host/LibraryUrlCache.cpp Synth1X/core/host/UserSettings.cpp
     Synth1X/core/host/PresetSession.cpp)
 function(synth1x_add_core target)
     add_library(${target} STATIC ${ARGN} ${synth1x_core_sources})
@@ -80,4 +95,14 @@ function(synth1x_add_core target)
     target_compile_features(${target} PUBLIC cxx_std_20)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 endfunction()
+if(APPLE AND SYNTH1X_BUILD_IPLUG2)
+    # Apple builds add native storage helpers to the core target.
+    enable_language(OBJCXX)
+endif()
 synth1x_add_core(Synth1XCore)
+if(APPLE AND NOT IOS AND SYNTH1X_BUILD_IPLUG2)
+    target_sources(Synth1XCore PRIVATE Synth1X/apple/MacFileStaging.mm)
+    set_target_properties(Synth1XCore PROPERTIES OBJCXX_STANDARD 20)
+    target_compile_definitions(Synth1XCore PRIVATE SYNTH1X_MACOS_FILE_PICKER=1)
+    target_link_libraries(Synth1XCore PRIVATE "-framework Foundation")
+endif()

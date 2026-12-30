@@ -81,12 +81,12 @@ DAW. Then [reopen your DAW and rescan](#load-and-play).
 The Linux build is experimental. It targets x86_64 on Ubuntu 24.04
 (glibc 2.39) or a compatible newer distribution. The editor requires X11
 and OpenGL 3. Wayland sessions need XWayland. Runtime dependencies include
-GTK3, FreeType, fontconfig, ALSA, JACK and PulseAudio.
+GTK3, FreeType, fontconfig, ALSA, JACK, PulseAudio and libcurl.
 
 On Ubuntu 24.04, install any missing runtime dependencies with this command.
 
 ```sh
-sudo apt-get install libgtk-3-0t64 libasound2t64 libjack-jackd2-0 libpulse0 libgl1
+sudo apt-get install libgtk-3-0t64 libasound2t64 libjack-jackd2-0 libpulse0 libgl1 libcurl4t64
 ```
 
 Extract `Synth1X-linux.tar.gz` on Linux to preserve permissions and symlinks.
@@ -124,7 +124,8 @@ Open Synth1X and select your audio device and MIDI input in the app settings.
 Synth1X starts with Init and an empty library. You can add your own Synth1 patches.
 
 1. Open the **Library** tab.
-2. Choose **Add... → Add .zip/.rar/.7z bank or .sy1 file...** and select your file.
+2. Choose **Add... → Add files...** to select a `.sy1` patch or a ZIP, RAR or
+   7z bank. Use **Add folder...** for a whole folder.
 3. Click a patch name in the list to load it, then play a note.
 
 The default oversampling factor is 1x. Higher factors use more CPU and can change

@@ -3,6 +3,7 @@
 #include "ProcessorBridge.h"
 #include "PatchCatalog.h"
 #include "host/PatchComparison.h"
+#include "host/LibraryUrl.h"
 #include "editor/ComputerKeyboard.h"
 #include "editor/EditorLibraryFilters.h"
 #include "editor/EditorLibraryStatus.h"
@@ -11,7 +12,9 @@
 #include <array>
 #include <memory>
 #include <future>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <condition_variable>
 
 namespace synth1x::editor::native {class EditorPaletteWindow;}
@@ -35,6 +38,9 @@ public:
     void OnUIOpen() override;
     void OnParentWindowResize(int width,int height) override;
     void OnUIClose() override;
+#if defined(SYNTH1X_AUV3_BUILD)
+    bool OnHostRequestingSupportedViewConfiguration(int width, int height) override;
+#endif
 #if defined(CLAP_API) && defined(__linux__)
     bool guiGetResizeHints(clap_gui_resize_hints_t* hints) noexcept override;
 #endif
@@ -79,6 +85,10 @@ private:
     bool reconcileEditorScale=false;
     int displayedOversampling=0;
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
+#ifdef OS_IOS
+    void promptForMobileSave(const std::string& folder);
+    void resizeMobileEditor(iplug::igraphics::IGraphics& graphics,int width,int height);
+#endif
     void layoutEditor(iplug::igraphics::IGraphics* graphics);
     void showPage(int page);
     void setKeyboardVisible(bool visible);
@@ -89,13 +99,21 @@ private:
     synth1x::editor::ComputerKeyboard computerKeyboard;
     bool keyboardVisible = false;
     bool resizingParentWindow = false;
+    std::size_t libraryRows();
     void refreshBrowser();
     void showPresetMenu(iplug::igraphics::IControl* caller);
-    void promptForBank();
-    void promptForFolder();
+    void promptForImport(bool folder);
     void showImportMenu(iplug::igraphics::IControl* caller);
+    void promptForLibraryUrl();
+    void addFromUrl(const std::string& text);
+    void startDownload(synth1x::host::LibraryUrl source);
+    void cancelDownload();
     void importBanks(std::vector<std::string> paths);
-    void reloadCatalog(bool queueIfBusy = false);
+    void startImport(std::function<std::vector<std::string>()> readFiles,
+                     std::unique_ptr<synth1x::host::DownloadedLibraryFile> download = {});
+    void reloadCatalog(bool refreshUrls = false);
+    void showUnlinkMenu(iplug::igraphics::IControl* caller);
+    void unlinkUrl(const synth1x::host::LibraryUrlSource& source, bool deleteFile);
     void showImportConflict();
     void pollLibraryJob();
     void stepBank(int direction);
@@ -116,6 +134,8 @@ private:
     bool loadCatalogPatch(const synth1x::host::CatalogPatch&);
     void pollMidiProgram();
     void showProgramAssignment(iplug::igraphics::IControl*, const std::string& id, float x, float y);
+    void populateProgramChoices(iplug::igraphics::IPopupMenu& choices, const std::string& id,
+                                const std::array<std::string, synth1x::host::PatchCatalog::programCount>& assignments);
     void showProgramAssignments(iplug::igraphics::IControl*);
     void stepPatch(int direction);
     void notifyHostOfPatch();
@@ -123,9 +143,12 @@ private:
     bool copyComparison(int source);
     enum class ComparisonAction { select, copy };
     bool changeComparison(int slot, ComparisonAction action);
-    void savePreset(bool saveAs);
+    enum class PresetAction { save, saveAs, exportCopy };
+    void savePreset(PresetAction action);
     void showSaveMenu(iplug::igraphics::IControl*);
-    void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {});
+    std::string presetText(const std::string& name, uint64_t generation, synth1x::host::PresetBrowserState* snapshot);
+    void writePreset(const std::filesystem::path&, bool confirm, const std::string& title = {},
+                     std::optional<std::string> exportText = std::nullopt);
     synth1x::host::PresetBrowserState captureBrowser() const;
     bool consumeRestoredBrowser();
     void publishBrowser();
@@ -147,13 +170,15 @@ private:
     struct LibraryJob {
         synth1x::host::PatchCatalog catalog;
         synth1x::host::PresetImportResult imported;
-        std::string error;
+        std::unique_ptr<synth1x::host::DownloadedLibraryFile> downloaded;
+        std::string error, status;
         uint64_t generation = 0;
         std::string savedId, savedName;
         std::array<double,synth1x::host::ProcessorBridge::parameterCount> savedBaseline{};
     };
     void applyLibraryJob(LibraryJob result);
     std::future<LibraryJob> libraryJob;
+    std::shared_ptr<std::atomic<bool>> activeDownload;
     synth1x::editor::LibraryOperation libraryOperation=synth1x::editor::LibraryOperation::scan;
     std::shared_ptr<ImportPrompt> importPrompt;
     bool conflictShown = false;
@@ -164,7 +189,7 @@ private:
     synth1x::host::PatchCatalog catalog {synth1x::host::PatchCatalog::userDirectory()};
     synth1x::host::CatalogFilter libraryFilter;
     bool catalogLoaded = false;
-    bool catalogReloadPending = false;
+    bool catalogReloadPending = false, unlinkMenuPending = false;
     std::atomic<int> pendingMidiProgram {-1};
     int waitingMidiProgram = -1;
     bool midiProgramScanRequested = false;

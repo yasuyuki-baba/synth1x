@@ -8,6 +8,7 @@
 
 namespace synth1x::host
 {
+class DownloadedLibraryFile;
 struct UserPreset
 {
     std::string id, name, location, archiveEntry, text, error;
@@ -37,12 +38,15 @@ struct PresetImportResult
 class PresetFiles
 {
   public:
-    explicit PresetFiles(std::filesystem::path root);
+    explicit PresetFiles(std::filesystem::path root, std::filesystem::path settings = {});
     // A catalog scan supplies a counter to enable its disposable archive cache.
     bool scan(std::string &error, bool validateSources = true, std::size_t* reusedArchives = nullptr);
     PresetImportResult import(const std::filesystem::path &source, const ResolveConflict &resolve);
     bool save(const std::filesystem::path &relative, const std::string &text, bool replace, std::string &id,
               std::string &error);
+    // Write a standalone copy without changing library identity or scanning the destination.
+    bool exportCopy(const std::filesystem::path& destination, const std::string& text, bool replace,
+                    std::string& error) const;
     const std::vector<UserPreset> &entries() const { return items; }
     const std::filesystem::path &directory() const { return root; }
     // Recognize only actual legacy records, not folders merely named banks/tags/favorites.
@@ -63,10 +67,10 @@ class PresetFiles
     static bool createLibraryFile(const std::filesystem::path&, const std::string&, std::string& error);
     // The catalog refreshes after the write and uses its validated entries to report imports.
     std::unordered_set<std::filesystem::path> copySources(const std::filesystem::path &, const ResolveConflict &,
-                                                          PresetImportResult &);
+                                                          PresetImportResult &, const DownloadedLibraryFile* = nullptr);
     bool writePreset(const std::filesystem::path &, const std::string &, bool replace, std::string &id,
                      std::string &error);
-    std::filesystem::path root;
+    std::filesystem::path root, settings;
     std::vector<UserPreset> items;
 };
 } // namespace synth1x::host

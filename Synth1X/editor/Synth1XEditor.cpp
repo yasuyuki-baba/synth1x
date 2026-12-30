@@ -8,7 +8,7 @@
 #include "editor/EditorPages.h"
 #include "editor/EditorFonts.h"
 #include "editor/EditorInteraction.h"
-#include "IVKeyboardControl.h"
+#include "ScreenKeyboardControl.h"
 #include "host/PresetFiles.h"
 #include "EditorKeyboardFocus.h"
 #include "EditorWindowBounds.h"
@@ -19,6 +19,12 @@
 using namespace iplug;
 using namespace iplug::igraphics;
 using namespace synth1x::editor::native;
+
+#ifdef SYNTH1X_AUV3_BUILD
+static constexpr float minimumScale=synth1x::editor::editorHostMinimumScale;
+#else
+static constexpr float minimumScale=synth1x::editor::editorMinimumScale;
+#endif
 
 #if defined(CLAP_API) && defined(__linux__)
 bool Synth1X::guiGetResizeHints(clap_gui_resize_hints_t* hints) noexcept
@@ -37,8 +43,13 @@ void Synth1X::OnParentWindowResize(int width,int height)
     auto* graphics=GetUI();
     if(!graphics || resizingParentWindow)return;
     reconcileEditorScale=false;
+#ifdef OS_IOS
+    if(width<=0 || height<=0)return;
+    resizingParentWindow=true;
+    resizeMobileEditor(*graphics,width,height);
+#else
     const auto scale=synth1x::editor::editorResizeScale(width,height,
-        graphics->GetPlatformWindowScale(),keyboardVisible,graphics->GetDrawScale());
+        graphics->GetPlatformWindowScale(),keyboardVisible,graphics->GetDrawScale(),minimumScale);
     if(!scale)return;
     resizingParentWindow=true;
     // The parent already changed size. Suppress the SDK's relative parent
@@ -46,6 +57,7 @@ void Synth1X::OnParentWindowResize(int width,int height)
     graphics->Resize(PLUG_WIDTH,keyboardVisible ? 936 : PLUG_HEIGHT,*scale,false);
 #if defined(VST3_API) || defined(CLAP_API)
     alignEditorToParentTop(graphics->GetWindow());
+#endif
 #endif
     const auto windowWidth=static_cast<int>(graphics->WindowWidth()*graphics->GetPlatformWindowScale());
     const auto windowHeight=static_cast<int>(graphics->WindowHeight()*graphics->GetPlatformWindowScale());
@@ -58,7 +70,7 @@ void Synth1X::requestEditorScale(float scale)
 {
     auto* graphics=GetUI();
     if(!graphics || !std::isfinite(scale))return;
-    scale=std::clamp(scale,synth1x::editor::editorMinimumScale,synth1x::editor::editorMaximumScale);
+    scale=std::clamp(scale,minimumScale,synth1x::editor::editorMaximumScale);
 #if defined(APP_API)
     if(const auto bounds=editorWindowBounds(graphics->GetWindow(),true))
         if(const auto fit=synth1x::editor::editorResizeScale(bounds->maximumWidth,bounds->maximumHeight,
@@ -123,10 +135,14 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->EnableMouseOver(true);
     graphics->EnableTooltips(true);
     graphics->AttachControl(new BackgroundControl(graphics->GetBounds()));
-    graphics->AttachControl(new HeaderControl());
-    graphics->SetScaleConstraints(synth1x::editor::editorMinimumScale,synth1x::editor::editorMaximumScale);
+    graphics->AttachControl(new HeaderControl(),headerTag);
+    graphics->SetScaleConstraints(minimumScale,synth1x::editor::editorMaximumScale);
+#ifndef SYNTH1X_AUV3_BUILD
     graphics->AttachCornerResizer(EUIResizerMode::Scale, false);
+#endif
+#ifndef OS_IOS
     graphics->AttachTextEntryControl();
+#endif
     const IText text {Typography::input,appearance.text,"Synth1XUI"};
     graphics->AttachPopupMenuControl(text);
     const auto style = DEFAULT_STYLE.WithColor(kBG,appearance.panel).WithColor(kFG,appearance.control)
@@ -143,6 +159,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     auto* panControl=new PanelKnobControl(rect(synth1x::editor::editorPanBounds),pan.parameter,pan.label,style);
     panControl->SetTooltip("Stereo balance. C is center. Click the value to edit the original 0-127 source value (64 is center).");
     graphics->AttachControl(panControl,parameterTag+pan.parameter);
+#ifndef SYNTH1X_AUV3_BUILD
     graphics->AttachControl(new DisplayScaleControl(rect(synth1x::editor::editorDisplayScaleBounds),
         [this](float scale){requestEditorScale(scale);},
         [this](float scale) {
@@ -160,10 +177,14 @@ void Synth1X::layoutEditor(IGraphics* graphics)
             if (auto* ui = GetUI())
                 ui->ShowMessageBox(error.c_str(),"Could not save default zoom",kMB_OK);
         }),displayScaleTag);
+#endif
     refreshEditorScale();
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(756,82,820,112),[this](IControl* caller) { showImportMenu(caller); },"Add...",style));
-    graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style));
+    graphics->AttachControl(new LibraryAddControl(IRECT(756,82,820,112),[this](IControl* caller) {
+        if (activeDownload) cancelDownload();
+        else showImportMenu(caller);
+    },style,[this](const char* url) { addFromUrl(url); }),addTag);
+    graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style),saveTag);
     graphics->AttachControl(new PresetDisplayControl(rect(synth1x::editor::editorPresetDisplayBounds),[this](IControl* caller) {
         showPresetMenu(caller);
     },"",style.WithColor(kBG,appearance.display).WithColor(kFG,appearance.display)
@@ -180,8 +201,8 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new ActionButtonControl(rect(synth1x::editor::editorCopyBToABounds),[this](IControl*) {
         if(copyComparison(1))refreshBrowser();
     },"B>A",comparisonStyle),copyBTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(890,16,934,78),[this](IControl*) { stepPatch(-1); },"<",style));
-    graphics->AttachControl(new ActionButtonControl(IRECT(944,16,988,78),[this](IControl*) { stepPatch(1); },">",style));
+    graphics->AttachControl(new ActionButtonControl(IRECT(890,16,934,78),[this](IControl*) { stepPatch(-1); },"<",style),previousPatchTag);
+    graphics->AttachControl(new ActionButtonControl(IRECT(944,16,988,78),[this](IControl*) { stepPatch(1); },">",style),nextPatchTag);
 
     std::vector<const char*> labels(synth1x::editor::editorViews.begin(),synth1x::editor::editorViews.end());
     auto* tabs = new IVTabSwitchControl(IRECT(900,82,1260,112),[this](IControl* control) {
@@ -256,19 +277,21 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },"Program Change...",style),midiProgramsTag);
     graphics->AttachControl(new PaletteTextControl(IRECT(20,802,530,826),"",text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),statusTag);
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorVersionBounds),"v" PLUG_VERSION_STR,
-        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted));
+        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted),versionTag);
+#ifndef SYNTH1X_AUV3_BUILD
     const auto paletteStyle=DEFAULT_STYLE.WithColor(kBG,IColor(255,35,34,38)).WithColor(kFG,IColor(255,24,25,28))
         .WithColor(kFR,IColor(255,82,73,74)).WithColor(kPR,IColor(255,237,139,136))
         .WithDrawShadows(false).WithLabelText(IText(12,IColor(255,240,235,226),"Synth1XUI"));
     graphics->AttachControl(new ActionButtonControl(IRECT(548,802,676,830),[this](IControl*) {
         showPaletteEditor();
     },"Palette...",paletteStyle),paletteTag);
+#endif
     auto* quality=new FooterChoiceControl(rect(synth1x::editor::editorOversamplingBounds),"Oversampling",90,
         (std::to_string(processor.oversamplingFactor())+"x").c_str(),
         [this](IControl* caller){showOversamplingMenu(caller);});
     quality->SetTooltip("Click to choose oversampling. Higher factors reduce aliasing and use more CPU. Saved with the project.");
     graphics->AttachControl(quality,oversamplingTag);
-    auto* keyboard=new IVKeyboardControl(IRECT(20,844,1260,924),36,84,true,
+    auto* keyboard=new ScreenKeyboardControl(IRECT(20,844,1260,924),36,84,true,
         appearance.keyboardWhite,appearance.control,appearance.accent,appearance.border,appearance.text);
     keyboard->SetText(text);
     graphics->AttachControl(keyboard,keyboardTag)->Hide(!keyboardVisible);
@@ -292,15 +315,15 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },"Search sounds..."),librarySearchTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(604,136,636,172),[this](IControl*) { stepBank(-1); },"<",style),previousBankTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(640,136,672,172),[this](IControl*) { stepBank(1); },">",style),nextBankTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(332,136,600,172),[this](IControl* caller) { showBankMenu(caller); },"All banks",style),bankFilterTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(684,136,874,172),[this](IControl* caller) { showTagMenu(caller); },"All tags",style),tagFilterTag);
+    graphics->AttachControl(new FilterButtonControl(IRECT(332,136,600,172),[this](IControl* caller) { showBankMenu(caller); },"All banks",style),bankFilterTag);
+    graphics->AttachControl(new FilterButtonControl(IRECT(684,136,874,172),[this](IControl* caller) { showTagMenu(caller); },"All tags",style),tagFilterTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(886,136,1034,172),[this](IControl*) {
         libraryFilter.favoritesOnly=!libraryFilter.favoritesOnly;keyboardPatchId.clear();resultOffset=0;browserStatus.clear();refreshBrowser();
     },"Favorites: off",style),favoritesTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(1046,136,1138,172),[this](IControl*) { reloadCatalog(true); },"Refresh",style),4008);
+    graphics->AttachControl(new ActionButtonControl(IRECT(1046,136,1138,172),[this](IControl*) { reloadCatalog(true); },"Refresh",style),refreshTag);
     graphics->AttachControl(new ActionButtonControl(IRECT(1150,136,1260,172),[this](IControl*) {
         libraryFilter={};keyboardPatchId.clear();resultOffset=0;browserStatus.clear();refreshBrowser();
-    },"Clear filters",style),4009);
+    },"Clear filters",style),clearFiltersTag);
     graphics->AttachControl(new LibraryFiltersControl(IRECT(244,178,1260,202),
         [this](const synth1x::editor::EditorLibraryFilter& filter) { removeLibraryFilter(filter); },
         [this](IControl* caller,const std::vector<synth1x::editor::EditorLibraryFilter>& filters,const IRECT& bounds) {
@@ -318,10 +341,10 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         const auto left=bounds.L+static_cast<float>(phase)*(bounds.W()-44.f);
         g.FillRect(appearance.accent,IRECT(left,bounds.T,left+44.f,bounds.B));
     },1100,true,false,kNoParameter,true),libraryActivityTag);
-    using Columns=synth1x::editor::EditorLibraryColumns;
-    graphics->AttachControl(new PaletteTextControl(IRECT(20+Columns::nameLeft,204,20+Columns::nameRight,226),"SOUND",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),4011);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20+Columns::bankLeft,204,20+Columns::bankRight,226),"BANK",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),4012);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20+Columns::tagsLeft,204,1252,226),"TAGS",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),4013);
+    constexpr auto columns=synth1x::editor::editorLibraryColumns(1240);
+    graphics->AttachControl(new PaletteTextControl(IRECT(20+columns.nameLeft,204,20+columns.nameRight,226),"SOUND",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),soundHeadingTag);
+    graphics->AttachControl(new PaletteTextControl(IRECT(20+columns.bankLeft,204,20+columns.bankRight,226),"BANK",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),bankHeadingTag);
+    graphics->AttachControl(new PaletteTextControl(IRECT(20+columns.tagsLeft,204,1252,226),"TAGS",text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),tagsHeadingTag);
     graphics->AttachControl(new CatalogListControl(IRECT(20,228,1260,738),catalog,selectedPatchId,keyboardPatchId,
         [this](std::size_t index) { loadLibraryPatch(index); },
         [this](const std::string& id,bool favorite) {
@@ -339,7 +362,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
                 if(!stateRestored.load())sessionBrowser.scroll=static_cast<int>(offset);
             }
             const auto status=synth1x::editor::editorLibraryStatus({libraryJob.valid(),catalogLoaded,
-                libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches,visibleRows,offset});
+                libraryFilter.registeredOnly,libraryOperation,catalog.patches().size(),matches,libraryRows(),offset});
             if(auto* ui=GetUI())
                 if(auto* label=ui->GetControlWithTag(libraryMatchesTag)) {
                     label->As<ITextControl>()->SetStr(status.matches.c_str());
@@ -356,7 +379,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new ActionButtonControl(IRECT(1140,754,1260,782),[this](IControl* caller) {
         showAutomaticTagMenu(caller);
     },"Auto tags...",style.WithColor(kFG,appearance.background).WithColor(kFR,appearance.background)
-        .WithLabelText(text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted))),4016);
+        .WithLabelText(text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted))),autoTagsTag);
     refreshPalette(*graphics,editorPalette);
     showPage(page);
     refreshBrowser();
@@ -465,6 +488,7 @@ void Synth1X::OnIdle()
         showPage(page);
         refreshBrowser();
     }
+#ifndef SYNTH1X_AUV3_BUILD
     updatePaletteEditor();
     if (pendingInitialEditorScale > 0.f && GetUI())
     {
@@ -473,6 +497,7 @@ void Synth1X::OnIdle()
         requestEditorScale(scale);
     }
     else
+#endif
     {
         reconcileEditorWindowSize();
     }
@@ -513,7 +538,11 @@ void Synth1X::OnUIOpen()
 }
 void Synth1X::OnUIClose()
 {
+    cancelDownload();
+    unlinkMenuPending = false;
+#ifndef SYNTH1X_AUV3_BUILD
     closePaletteEditor();
+#endif
     refreshEditorScale();
     reconcileEditorScale=false;
     releaseKeyboardNotes();
@@ -534,7 +563,13 @@ void Synth1X::setKeyboardVisible(bool visible)
         if(auto* toggle=graphics->GetControlWithTag(keyboardToggleTag)) {
             toggle->SetValue(visible ? 1. : 0.);toggle->SetDirty(false);
         }
+#ifdef SYNTH1X_AUV3_BUILD
+        // The host keeps its bounds when the on-screen keyboard changes height.
+        reconcileEditorScale=true;
+        reconcileEditorWindowSize();
+#else
         requestEditorScale(graphics->GetDrawScale());
+#endif
         graphics->SetAllControlsDirty();
     }
 }
@@ -556,7 +591,7 @@ void Synth1X::releaseKeyboardNotes()
 {
     releaseComputerNotes();
     if(auto* graphics=GetUI())
-        if(auto* control=graphics->GetControlWithTag(keyboardTag))control->As<IVKeyboardControl>()->OnMouseUp(0,0,IMouseMod{});
+        if(auto* control=graphics->GetControlWithTag(keyboardTag))control->As<ScreenKeyboardControl>()->releaseKey();
 }
 void Synth1X::updateKeyboardInput()
 {

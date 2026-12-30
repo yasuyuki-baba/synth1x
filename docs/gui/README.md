@@ -1,16 +1,17 @@
 # Editor behavior and visual contract
 
 Ordinary sound design belongs on one Synth surface with Synth1-inspired functional
-groups. Oscillators occupy the wider left column above adjacent Voice and Unison
-panels. Filter and Amplifier share the center column; the two LFOs stack above
-ARP in the right column.
+groups. In the wide layout, oscillators occupy the left column above adjacent
+Voice and Unison panels. Filter and Amplifier share the center column. The two
+LFOs stack above ARP in the right column.
 Effects and EQ occupy the bottom. Pan remains in the persistent header beside
 Master volume on every view. Allocate panel space by control density
 rather than forcing every column into identical row heights. Ordinary knobs
 retain similar readable sizes; Cutoff remains the dominant larger control.
 
-MIDI uses one compact panel with ordinary Pitch Bend range on the left and two
-aligned controller assignment rows on the right, separated by thin dividers.
+On desktop, MIDI uses one compact panel with Pitch Bend range on the left
+and two aligned controller assignment rows on the right, separated by thin
+dividers.
 Keep selector widths close to their content rather than stretching every row
 across the editor. Bend range offers the supported 0–24 semitones; imported values
 outside this menu remain Custom without rewriting saved words or narrowing the
@@ -30,9 +31,8 @@ The historical host destination range remains 0–127; named editor edits and so
 state preserve the disabled -1 sentinel independently of the host projection.
 Displaying imported assignments or synchronizing host values must not edit them.
 
-In the Library, mark a sound as a favorite and right-click its row to assign a
-MIDI Program Change number. Use **Program Change...** on the MIDI tab to view
-assigned sounds or remove an assignment. See [Program Change slots](patch-library.md#program-change-slots).
+Use **Program Change...** on the MIDI tab to assign a number to the current
+favorite, view assignments or remove one. See [Program Change slots](patch-library.md#program-change-slots).
 
 ![MIDI editor: bend range and two controller assignments](../images/midi-routing.png)
 
@@ -88,10 +88,10 @@ stereo-delay readout directly below it. Muted rose headings and thin internal di
 provide hierarchy without reducing label sizes or moving controls off the main
 surface.
 
-Window-frame resizing scales the complete logical canvas, including text and
-input hit areas, rather than enlarging an unscaled drawing area. Standalone and
-plugin views on every platform use the largest uniform scale that fits both
-parent-supplied dimensions, subject to the 0.5–4 scale limits. A resize notification
+On desktop, window-frame resizing scales the complete logical canvas, including
+text and input hit areas. Standalone and plugin views outside AUv3 use the
+largest uniform scale that fits both parent dimensions within the 0.5–4 scale
+limits. A resize notification
 never requests another parent-window resize. Different parent and canvas aspect
 ratios leave unused space rather than stretching or clipping the canvas. This
 space stays below the top-aligned editor in macOS VST3 and CLAP hosts when the
@@ -102,6 +102,21 @@ software keyboard changes the logical height. Platform pixel scaling is accounte
 for separately. Bounds below the minimum scaled canvas
 size cannot contain the full canvas at the supported minimum scale.
 
+[AUv3](../apple-auv3.md) takes its size from the host, with a minimum scale of
+0.2. On iPhone and iPad the Synth view selects the arrangement that gives the
+controls the largest scale within the available bounds. In portrait the effects
+wrap into two rows. On narrower screens the oscillator, Voice and Unison
+sections span the full width above Filter and the LFOs. The keyboard shares
+the available height. Resizing moves the controls and their touch targets
+together while keeping dials round.
+
+All three iOS tabs fill the same area between the header and footer, so the
+tabs and keyboard stay in place when switching views. MIDI places Bend range
+and Program Change above two controller assignments. Narrow windows stack
+Input and Destination beside each Sensitivity dial. In wider windows the dial
+sits between the selectors. [Library](patch-library.md) wraps the toolbar and
+adjusts the list to the available space.
+
 The header groups **Master volume** and **Pan** as matching round knobs, aligned
 at the label, indicator and value bands. Master volume retains the 0–1 gain
 readout with three decimal places. Pan shows C at source value 64 and L/R percentages on either side;
@@ -110,7 +125,7 @@ remain visible on Synth, MIDI and Library. Moving Pan does not change host IDs,
 patch values, A/B ownership or its existing DSP placement. The lower panel is
 labelled EQ and retains its Tone knob.
 
-The persistent header places **Scale** below the logo on the left, so it stays
+The desktop editor outside AUv3 places **Scale** below the logo on the left, so it stays
 accessible when an enlarged view extends beyond the screen. The library sound
 count is below the patch display, aligned with its left edge. The footer groups
 **Oversampling** and **Keyboard** on the right, beside the version label.
@@ -165,7 +180,9 @@ provides no metadata to identify a forwarded release/press pair as repeat.
 Hosts may consume keyboard shortcuts before the plug-in receives them.
 
 The on-screen keyboard uses iPlug2's `IVKeyboardControl` for drawing, hit testing,
-dragging and velocity. Mouse and PC notes enter the framework's
+dragging and velocity. Pointer hover can end while a touch is still down.
+Keep the key active until release or cancellation, and send Note Off if a
+resize interrupts the press. Mouse and PC notes enter the framework's
 `SendMidiMsgFromUI()` queue and reach the same `ProcessMidiMsg()` path as host
 MIDI. PC note messages also update the standard control through
 `SendMidiMsgFromDelegate()`; incoming host MIDI uses the framework's UI delivery.

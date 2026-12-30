@@ -3,7 +3,12 @@
 #ifdef _WIN32
 #include <windows.h>
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #elif defined(__linux__)
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -14,7 +19,7 @@ namespace synth1x::editor::native
 {
 void alignEditorToParentTop(void* view)
 {
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(SYNTH1X_AUV3_BUILD)
     if(!view)return;
     NSView* editor=static_cast<NSView*>(view);
     NSView* parent=[editor superview];
@@ -38,7 +43,7 @@ bool requestStandaloneWindowSize(void* view,int width,int height)
     if(!parent || !GetClientRect(parent,&client) || !GetWindowRect(parent,&frame))return false;
     return SetWindowPos(parent,nullptr,0,0,width+frame.right-frame.left-client.right,
         height+frame.bottom-frame.top-client.bottom,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE)!=0;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) && !defined(SYNTH1X_AUV3_BUILD)
     NSView* editor=static_cast<NSView*>(view);
     NSWindow* window=[editor window];
     if(!window)return false;
@@ -76,6 +81,16 @@ std::optional<EditorWindowBounds> editorWindowBounds(void* view,bool standalone)
         bounds.maximumWidth=monitor.rcWork.right-monitor.rcWork.left-(frame.right-frame.left-client.right);
         bounds.maximumHeight=monitor.rcWork.bottom-monitor.rcWork.top-(frame.bottom-frame.top-client.bottom);
     }
+#elif defined(SYNTH1X_AUV3_BUILD)
+    // AUv3 sizing belongs to the host's view controller, not its window.
+#if TARGET_OS_IOS
+    UIView* editor=(__bridge UIView*)view;
+#else
+    NSView* editor=(__bridge NSView*)view;
+#endif
+    const auto size=[[editor superview] bounds].size;
+    bounds.width=static_cast<int>(size.width);
+    bounds.height=static_cast<int>(size.height);
 #elif defined(__APPLE__)
     NSView* editor=static_cast<NSView*>(view);
     NSWindow* window=[editor window];

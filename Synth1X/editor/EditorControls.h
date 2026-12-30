@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/EditorLibraryInteraction.h"
+#include "editor/EditorLibraryScroll.h"
 #include "editor/EditorLibraryFilters.h"
 #include "IControls.h"
 #include "editor/EditorLayout.h"
@@ -10,6 +11,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace synth1x::editor::native
 {
@@ -22,6 +24,29 @@ class ActionButtonControl : public IVButtonControl
 public:
     ActionButtonControl(const IRECT& bounds, IActionFunction action, const char* label,
                         const IVStyle& style);
+};
+
+// On desktop the SDK sends URL text entry completion to the Add button.
+class LibraryAddControl final : public ActionButtonControl
+{
+public:
+    LibraryAddControl(const IRECT& bounds, IActionFunction action, const IVStyle& style,
+                      std::function<void(const char*)> submit)
+        : ActionButtonControl(bounds, std::move(action), "Add...", style), submit(std::move(submit)) {}
+    void OnTextEntryCompletion(const char* text, int) override { submit(text); }
+private:
+    std::function<void(const char*)> submit;
+};
+
+// Keep the complete filter label across changes to the toolbar width.
+class FilterButtonControl final : public ActionButtonControl
+{
+public:
+    using ActionButtonControl::ActionButtonControl;
+    void setLabel(const std::string& value);
+    void OnResize() override;
+private:
+    std::string fullLabel;
 };
 
 // A single clickable display with independent title and bank lines.
@@ -116,6 +141,9 @@ public:
         std::function<void(IControl*,const std::string&,float,float)> assignProgram,
         std::function<void(const std::string&)> bank,std::function<void(const std::string&)> tag,
         std::function<void(double,std::size_t)> scroll,std::function<void(std::vector<std::string>)> import);
+    static constexpr std::size_t defaultRows=17;
+    std::size_t rows() const { return visibleRows; }
+    void setVisibleRows(std::size_t count);
     void setResults(std::vector<std::size_t> results,double start);
     void setEmptyMessage(const std::string& title,const std::string& detail);
     void Draw(IGraphics& graphics) override;
@@ -123,6 +151,8 @@ public:
     void OnMouseDrag(float x,float y,float dX,float dY,const IMouseMod& modifiers) override;
     void OnMouseUp(float x,float y,const IMouseMod& modifiers) override;
     void OnMouseWheel(float x,float y,const IMouseMod& modifiers,float delta) override;
+    void OnTouchCancelled(float x,float y,const IMouseMod& modifiers) override;
+    void OnResize() override;
     void OnMouseOver(float x,float y,const IMouseMod& modifiers) override;
     void OnMouseOut() override;
     void OnDrop(const char* path) override;
@@ -133,8 +163,13 @@ private:
     const std::string& keyboardSelection;
     std::vector<std::size_t> matches;
     std::string emptyTitle,emptyDetail;
+    std::size_t visibleRows=defaultRows;
     double offset=0,drawOffset=0,animationStart=0;
     bool draggingScroll=false;
+    ITouchID swipeTouch=0;
+    std::optional<EditorLibrarySwipe> swipe;
+    void resetScrollGesture();
+    void activateRow(float x,float y,const IMouseMod& modifiers);
     float scrollGrab=0,hoverX=-1,hoverY=-1;
     std::vector<EditorLibraryTag> rowTags(const host::CatalogPatch& item) const;
     std::optional<std::size_t> rowAt(float y) const;
