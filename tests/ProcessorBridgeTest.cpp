@@ -2,6 +2,7 @@
 #include "support/StateDocument.h"
 #include <gtest/gtest.h>
 #include "host/ProcessorBridge.h"
+#include "../Synth1X/apple/AUv3Midi.h"
 #include "../tools/host_scenarios.h"
 #include <limits>
 #include <map>
@@ -94,6 +95,35 @@ TEST(ProcessorBridge, RejectsInvalidBlocksWithoutSplittingAndKeepsZeroFrameMidi)
     EXPECT_FALSE(bridge.enqueueMidi(0,0xf0,0,0));
     EXPECT_FALSE(bridge.enqueueMidi(0,0x90,128,0));
     EXPECT_EQ(bridge.droppedMidiMessages(),3u);
+}
+
+TEST(ProcessorBridge, AUv3LateNoteOffMatchesTheFirstSampleWithoutMovingOnTimeEvents)
+{
+    using synth1x::host::auv3MidiOffset;
+    EXPECT_EQ(auv3MidiOffset(std::numeric_limits<int>::min()), 0);
+    EXPECT_EQ(auv3MidiOffset(0), 0);
+    EXPECT_EQ(auv3MidiOffset(255), 255);
+
+    ProcessorBridge reference, late;
+    reference.prepare(48000, 256);
+    late.prepare(48000, 256);
+    ASSERT_TRUE(reference.enqueueMidi(37, 0x90, 60, 100));
+    ASSERT_TRUE(late.enqueueMidi(auv3MidiOffset(37), 0x90, 60, 100));
+    synth1x::audio::AudioBuffer<float> a(2, 256), b(2, 256);
+    for (int block = 0; block < 896; ++block)
+    {
+        if (block == 96)
+        {
+            ASSERT_TRUE(reference.enqueueMidi(0, 0x80, 60, 0));
+            ASSERT_TRUE(late.enqueueMidi(auv3MidiOffset(-1), 0x80, 60, 0));
+        }
+        ASSERT_TRUE(reference.process(a.getWritePointer(0), a.getWritePointer(1), 256, 120));
+        ASSERT_TRUE(late.process(b.getWritePointer(0), b.getWritePointer(1), 256, 120));
+        equal(a, b);
+        if (block == 95) EXPECT_GT(b.getMagnitude(0, 256), 1e-3f);
+        if (block >= 796) EXPECT_LT(b.getMagnitude(0, 256), 1e-6f);
+    }
+    EXPECT_EQ(late.droppedMidiMessages(), 0u);
 }
 
 TEST(ProcessorBridge, MidiOverflowReleasesHeldNotesAndRemainsBounded)

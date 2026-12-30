@@ -4,6 +4,7 @@
 #include "IPlug_include_in_plug_src.h"
 #include "ParameterSetup.h"
 #if defined(SYNTH1X_AUV3_BUILD)
+#include "apple/AUv3Midi.h"
 #include "editor/EditorResize.h"
 #elif IPLUG_EDITOR
 #include "editor/EditorPaletteWindow.h"
@@ -155,7 +156,11 @@ void Synth1X::ProcessMidiMsg(const IMidiMsg& message)
             pendingMidiProgram.store(message.mData1, std::memory_order_relaxed);
         return;
     }
-    processor.enqueueMidi(message.mOffset, message.mStatus, message.mData1, message.mData2);
+    int offset = message.mOffset;
+#if defined(SYNTH1X_AUV3_BUILD)
+    offset = synth1x::host::auv3MidiOffset(offset);
+#endif
+    processor.enqueueMidi(offset, message.mStatus, message.mData1, message.mData2);
 }
 void Synth1X::ProcessBlock(sample**, sample** outputs, int frames)
 {
