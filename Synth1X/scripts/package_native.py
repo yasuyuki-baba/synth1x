@@ -84,14 +84,23 @@ def package(root, build, platform, manifest, output, *, installer=False, mac_sig
             ('modules/iPlug2/Dependencies/IGraphics/NanoSVG/LICENSE.txt', 'notices/NanoSVG-LICENSE.txt'),
         ]
         if platform == 'macos':
-            notices.append(('modules/iPlug2/Dependencies/IGraphics/MetalNanoVG/LICENSE',
-                            'notices/MetalNanoVG-LICENSE'))
+            notices.extend([
+                ('modules/iPlug2/Dependencies/IGraphics/MetalNanoVG/LICENSE', 'notices/MetalNanoVG-LICENSE'),
+                ('Synth1X/resources/RED-SWEATER-LICENSE.txt', 'notices/Red-Sweater-LICENSE.txt'),
+                ('Synth1X/resources/DESTROY-FX-LICENSE.txt', 'notices/Destroy-FX-LICENSE.txt'),
+            ])
         (staging / 'notices').mkdir()
         for source, destination in notices:
             shutil.copy2(root / source, staging / destination)
+        # Keep the source link and attributions in both the DMG and the archive.
+        instructions = (
+            'Open Synth1X.pkg on the signed disk image to choose the formats to install.\n'
+            'The separate .tar.gz archive contains unsigned binaries.\n'
+            if mac_signing else
+            'These unsigned binaries have not been certified for DAW or device use.\n')
         (staging / 'README.txt').write_text(
             'Synth1X native package\n\n'
-            'These unsigned binaries have not been certified for DAW or device use.\n'
+            f'{instructions}'
             'Installation and unsigned-build instructions are in INSTALL.md.\n'
             'Upgrade instructions are in MIGRATION.md.\n'
             'Build identity and SDK revisions are in dependencies.json.\n'

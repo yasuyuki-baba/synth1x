@@ -139,13 +139,6 @@ def _build_macos_installer(payload, destination, version, package_version, *, si
                  'migrate-synth2.sh', 'dependencies.json'):
         shutil.copy2(payload / name, image / name)
     shutil.copytree(payload / 'notices', image / 'notices')
-    if signing:
-        (image / 'README.txt').write_text(
-            'Synth1X Developer ID installer candidate\n\n'
-            'Open Synth1X.pkg to choose the formats to install.\n'
-            'The unsigned-build steps in INSTALL.md are for other downloads.\n'
-            'See MIGRATION.md for upgrades and LICENSE and notices for terms.\n',
-            encoding='utf-8')
     subprocess.run(['hdiutil', 'create', '-srcfolder', image, '-format', 'UDZO',
                     '-volname', 'Synth1X', destination], check=True)
     if signing:

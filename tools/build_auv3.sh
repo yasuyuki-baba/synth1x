@@ -61,6 +61,18 @@ app_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/${contents
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$unit/${contents}Info.plist")" == "$app_id.AUv3" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/${contents}Info.plist")" == Synth1X ]]
 printf 'Verified Synth1X bundle IDs %s and %s.AUv3\n' "$app_id" "$app_id"
+# Check the packaged resources in the actual container, including archives.
+notices="$app/notices"
+if [[ "$1" == macos ]]; then
+  notices="$app/Contents/Resources/notices"
+  cmp Synth1X/resources/RED-SWEATER-LICENSE.txt "$notices/Red-Sweater-LICENSE.txt"
+else
+  test ! -e "$notices/Red-Sweater-LICENSE.txt"
+fi
+test ! -e "$notices/Destroy-FX-LICENSE.txt"
+cmp LICENSE "$notices/LICENSE.txt"
+cmp Synth1X/resources/fonts/LICENSE.txt "$notices/fonts-LICENSE.txt"
+cmp third_party/libarchive/NOTICES "$notices/libarchive-NOTICES.txt"
 for bundle in "$app" "$unit"; do
   plist="$bundle/${contents}Info.plist"
   plutil -lint "$plist"
