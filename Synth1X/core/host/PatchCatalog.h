@@ -39,13 +39,14 @@ class PatchCatalog {
 public:
     explicit PatchCatalog(std::filesystem::path directory = {}, std::filesystem::path settings = {})
         : directory(std::move(directory)), settings(std::move(settings)) {}
-    static constexpr std::size_t maximumCatalogPatches = 100000;
-    static constexpr std::size_t maximumCatalogBytes = 512 * 1024 * 1024;
+    static constexpr std::size_t maximumCatalogPatches = LibrarySize::maximumPatches;
+    static constexpr std::size_t maximumCatalogBytes = LibrarySize::maximumBytes;
     static constexpr int programCount = 128;
     static std::filesystem::path userDirectory();
     static std::vector<std::string> splitTags(const std::string& text);
     static std::string tagText(const std::vector<std::string>& tags);
     bool reload(std::string& error);
+    const std::string& scanWarning() const noexcept { return warning; }
     bool registerBatch(const std::vector<std::string>&, const ResolveConflict&, PresetImportResult&,
                        const DownloadedLibraryFile* download = nullptr);
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
@@ -73,5 +74,6 @@ private:
     std::unordered_set<std::filesystem::path> linkedFiles;
     std::vector<CatalogPatch> entries;
     TagCacheStats cacheStats;
+    std::string warning;
 };
 }

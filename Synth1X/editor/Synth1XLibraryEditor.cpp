@@ -582,7 +582,9 @@ void Synth1X::applyLibraryJob(LibraryJob result)
     {
         case LibraryOperation::scan:
             activeDownload.reset();
-            if (!succeeded || !result.status.empty())
+            if (succeeded && !catalog.scanWarning().empty())
+                browserStatus = catalog.scanWarning() + (result.status.empty() ? "" : " / " + result.status);
+            else if (!succeeded || !result.status.empty())
                 browserStatus = succeeded ? result.status : result.error;
             break;
         case LibraryOperation::download:
@@ -604,7 +606,7 @@ void Synth1X::applyLibraryJob(LibraryJob result)
             if (current)
             {
                 libraryFilter = {};
-                libraryFilter.registeredOnly = true;
+                libraryFilter.registeredOnly = !result.imported.ids.empty();
                 libraryFilter.registeredIds = std::move(result.imported.ids);
                 resultOffset = 0;
                 browserStatus = std::to_string(result.imported.imported) + " files registered, " +

@@ -1,4 +1,5 @@
 #include "PatchCatalog.h"
+#include "LibraryCapacity.h"
 #include "LibraryFiles.h"
 #include "ProcessorBridge.h"
 #include "PatchTagInference.h"
@@ -189,7 +190,8 @@ std::string PatchCatalog::tagText(const std::vector<std::string>& tags) {
 bool PatchCatalog::reload(std::string& error) {
     try {
         std::vector<CatalogPatch> next;
-        std::size_t total=0;
+        LibrarySize used;
+        std::string skipped;
         TagCacheStats stats;
         if(!directory.empty() && fs::is_directory(fs::symlink_status(directory/"banks"))) {
             std::vector<fs::path> banks;
@@ -208,17 +210,20 @@ bool PatchCatalog::reload(std::string& error) {
                     const auto ordinal=std::stoi(key);if(ordinal>=static_cast<int>(PatchLibrary::maximumPatches))continue;
                     auto text=read(file,PatchLibrary::maximumPatchBytes);
                     if(text.empty())throw std::runtime_error("The library contains an empty patch.");
-                    if(next.size()>=maximumCatalogPatches || text.size()>maximumCatalogBytes-total)throw std::runtime_error("The library exceeds its size limit.");
-                    total+=text.size();const auto id=bankId+"/"+key;
+                    if (!used.include({1, text.size()})) {
+                        if (skipped.empty()) skipped = "Library limit reached. Skipped " + bankId + "/" + key;
+                        continue;
+                    }
+                    const auto id=bankId+"/"+key;
                     next.push_back({id,bankId,bankName,{read(bank/(key+".name"),16384),std::move(text)},ordinal,false,{}});
                 }
             }
         }
         if(!directory.empty()) {
-            PresetFiles files(directory,settings);if(!files.scan(error,false,&stats.reusedArchives))return false;
+            PresetFiles files(directory,settings);if(!files.scan(error,false,&stats.reusedArchives,used))return false;
+            if (skipped.empty()) skipped = files.scanWarning();
             for(const auto& item:files.entries()) {
-                if(next.size()>=maximumCatalogPatches || item.text.size()>maximumCatalogBytes-total)throw std::runtime_error("The library exceeds its size limit.");
-                total+=item.text.size();auto relative=item.file.lexically_relative(files.directory());
+                auto relative=item.file.lexically_relative(files.directory());
                 // Archive entries and loose files share one directory-bank hierarchy.
                 // Sound IDs, original entry names and source program ordinals stay intact.
                 auto bankId=portablePath(relative.parent_path());
@@ -316,6 +321,7 @@ bool PatchCatalog::reload(std::string& error) {
             } catch (const std::exception&) { urls.clear(); linkedFiles.clear(); }
         }
         cacheStats=stats;
+        warning = std::move(skipped);
         entries.swap(next);error.clear();return true;
     } catch(const std::exception& e) {error=e.what();return false;}
 }
@@ -352,13 +358,15 @@ bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const Res
             if (!choice.applyToAll) choice = resolve(destination);
             return choice;
         };
+        LibraryWriteBatch batch;
         for (const auto& path : paths) {
             const fs::path source(std::u8string(path.begin(),path.end()));
-            registered.merge(files.copySources(source,resolveBatch,result));
+            registered.merge(files.copySources(source,resolveBatch,result,batch));
         }
         if (download)
-            registered.merge(files.copySources(download->path(),resolveBatch,result,download));
+            registered.merge(files.copySources(download->path(),resolveBatch,result,batch,download));
         std::string error;
+        batch.unlock();
         result.catalogReady = reload(error);
         if (!result.catalogReady) {
             result.errors.push_back(error);

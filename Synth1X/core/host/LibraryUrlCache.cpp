@@ -1,5 +1,5 @@
 #include "LibraryUrlCache.h"
-#include "LibraryFiles.h"
+#include "LibraryCapacity.h"
 #include "PresetFiles.h"
 #include "SettingsWriteLock.h"
 #include <algorithm>
@@ -123,13 +123,17 @@ void LibraryUrlCache::save(const std::vector<LibraryUrlSource>& records) const
 }
 
 void LibraryUrlCache::write(const fs::path& destination, const std::string& bytes, bool replace,
-                            const DownloadedLibraryFile* download) const
+                            const DownloadedLibraryFile* download, LibraryWriteBatch* batch) const
 {
+    LibraryWriteBatch single;
+    auto& writes = batch ? *batch : single;
+    const auto next = writes.check(root, destination, bytes);
     std::string error;
     if (!download && !fs::exists(index))
     {
         if (!writeLibraryFile(destination, bytes, replace, error))
             throw std::runtime_error(error);
+        writes.committed(next);
         return;
     }
     const SettingsWriteLock lock(index.parent_path());
@@ -171,6 +175,7 @@ void LibraryUrlCache::write(const fs::path& destination, const std::string& byte
         if (download) save(previous);
         throw std::runtime_error(error);
     }
+    writes.committed(next);
 }
 
 bool LibraryUrlCache::refreshOne(const LibraryUrlSource& source, const LibraryFetch& fetch,
@@ -193,7 +198,11 @@ bool LibraryUrlCache::refreshOne(const LibraryUrlSource& source, const LibraryFe
     const auto validators = safeValidators(std::move(response.validators));
     if (!changed && validators == source.validators) return false;
 
-    // Never hold a lock during HTTPS, parsing or a conflict prompt. Check both
+    // Check capacity before publishing either the validators or the file.
+    LibraryWriteBatch write;
+    write.check(root, file, response.bytes);
+    if (cancelled.load()) return false;
+    // Never hold the URL lock during HTTPS, parsing or a prompt. Check both
     // the link and the local file again before publishing a late response.
     const SettingsWriteLock lock(index.parent_path());
     auto records = sources();

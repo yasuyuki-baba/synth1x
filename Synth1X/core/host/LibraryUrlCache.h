@@ -6,6 +6,7 @@
 
 namespace synth1x::host
 {
+class LibraryWriteBatch;
 struct LibraryUrlSource
 {
     std::filesystem::path filename;
@@ -37,7 +38,8 @@ public:
     LibraryUrlCache(const std::filesystem::path& library, const std::filesystem::path& settings = {});
     std::vector<LibraryUrlSource> sources() const;
     void write(const std::filesystem::path& destination, const std::string& bytes,
-               bool replace, const DownloadedLibraryFile* download = nullptr) const;
+               bool replace, const DownloadedLibraryFile* download = nullptr,
+               LibraryWriteBatch* batch = nullptr) const;
     LibraryRefreshResult refresh(const LibraryFetch& fetch, const std::atomic<bool>& cancelled) const;
     void unlink(const LibraryUrlSource& source, bool deleteFile) const;
 

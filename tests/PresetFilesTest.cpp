@@ -54,6 +54,36 @@ TEST(PresetFiles, ExportPreservesTheEditedSnapshotAndDoesNotRegisterTheCopy)
     EXPECT_EQ(files.entries().front().text, patch);
 }
 
+TEST(PresetFiles, OversizedCatalogRetainsLooseSoundsAndSkipsWholeBanksEvenFromCache)
+{
+    testfiles::Directory library;
+    write(library.path / "Z.sy1");
+    ASSERT_TRUE(testfiles::zip(library.path / "A.zip", {{"1.sy1", patch}, {"2.sy1", patch}}));
+    PresetFiles files(library.path);
+    std::string error;
+    std::size_t reused = 0;
+    // Simulate space consumed by the managed banks loaded before ordinary files.
+    const LibrarySize twoSlots{LibrarySize::maximumPatches - 2, 0};
+    ASSERT_TRUE(files.scan(error, false, &reused, twoSlots)) << error;
+    ASSERT_EQ(files.entries().size(), 1u);
+    EXPECT_EQ(files.entries().front().location, "Z.sy1");
+    EXPECT_NE(files.scanWarning().find("A.zip"), std::string::npos);
+    EXPECT_TRUE(fs::exists(library.path / "A.zip"));
+
+    const LibrarySize exact{LibrarySize::maximumPatches - 3, LibrarySize::maximumBytes - 3 * patch.size()};
+    ASSERT_TRUE(files.scan(error, false, &reused, exact)) << error;
+    EXPECT_EQ(files.entries().size(), 3u);
+    EXPECT_TRUE(files.scanWarning().empty());
+    ASSERT_TRUE(files.scan(error, false, &reused, {0, exact.bytes + 1})) << error;
+    ASSERT_EQ(files.entries().size(), 1u);
+    EXPECT_EQ(files.entries().front().location, "Z.sy1");
+    EXPECT_NE(files.scanWarning().find("A.zip"), std::string::npos);
+    ASSERT_TRUE(files.scan(error, false, &reused)) << error;
+    EXPECT_EQ(files.entries().size(), 3u);
+    EXPECT_EQ(reused, 1u);
+    EXPECT_TRUE(files.scanWarning().empty());
+}
+
 TEST(PresetFiles, RecursiveScanFeedsCatalogSearchWithOriginalPathsAndErrors)
 {
     testfiles::Directory d;

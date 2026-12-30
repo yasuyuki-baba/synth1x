@@ -205,8 +205,8 @@ After registration, the browser clears other filters and shows exactly that
 registration's item IDs, including the entries of registered archives. The registration
 filter is indicated in the header. Choose **Add... → Show all sounds** to
 clear all filters or select a bank to leave the registration view.
-The result summary distinguishes registered/skipped files and
-errors. No sound is automatically selected. Filesystem scans, registration and
+If no new sounds can be shown, the library stays unfiltered. The result summary
+distinguishes registered files, skipped files and errors. No sound is automatically selected. Filesystem scans, registration and
 saving run on worker jobs outside rendering; conflict choices are handled by the
 editor with dialog lifetime guards.
 
@@ -343,7 +343,16 @@ File deletion leaves the current sound and saved project state intact.
 Separate instances see committed file and metadata changes on refresh.
 
 Per-file and per-archive PatchLibrary limits still apply. The catalog retains its
-100,000-sound/512-MiB source limit; bank/display names remain bounded to 16 KiB.
+100,000-sound and 512 MiB decoded-text limits. Bank and display names remain bounded to 16 KiB.
+
+Synth1X checks each file before publishing it. Replacements count only the new
+contents. An oversized addition leaves earlier successful files in place and
+reports the rejected file. A failed URL refresh keeps the previous file and link.
+
+When a folder is already over the limit, the browser loads managed records and
+loose presets first, then whole archives in path order. The status line names the
+first skipped source. Skipped files stay on disk. Move a bank out of the folder,
+replace it with a smaller bank or remove a linked download, then choose **Refresh**.
 A failed catalog reload retains the previous valid snapshot. Catalog indices are
 not host program ordinals; archive entries retain their source-bank ordinal.
 

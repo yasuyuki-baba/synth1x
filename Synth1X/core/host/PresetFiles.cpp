@@ -2,7 +2,7 @@
 #include "SessionLimits.h"
 #include "ProcessorBridge.h"
 #include "PatchLibrary.h"
-#include "LibraryFiles.h"
+#include "LibraryCapacity.h"
 #include "LibraryUrlCache.h"
 #include "patch/PatchFormat.h"
 #include "patch/PatchLoader.h"
@@ -212,7 +212,7 @@ bool PresetFiles::isManagedPatch(const fs::path &directory, const fs::path &file
         return false;
     return fs::is_regular_file(fs::symlink_status(bank / (key + ".name")));
 }
-bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* reusedArchives)
+bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* reusedArchives, LibrarySize used)
 {
     try
     {
@@ -223,46 +223,42 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
         if (useArchiveCache)
             archiveCache.load(root);
         std::vector<UserPreset> next;
-        std::size_t total = 0;
-        auto append = [&](UserPreset item)
+        std::string skipped;
+        for (const auto& file : librarySources(root))
         {
-            if (next.size() >= 100000 || item.text.size() > 512u * 1024u * 1024u - total)
-                throw std::runtime_error("The library exceeds its size limit.");
-            total += item.text.size();
-            next.push_back(std::move(item));
-        };
-        for (const auto &item :
-             fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied))
-        {
-            const auto kind = libraryFileKind(item.path());
-            if (item.is_symlink() || !item.is_regular_file() || kind == LibraryFileKind::unsupported)
+            if (isManagedPatch(root, file))
                 continue;
-            const auto relative = libraryPathUtf8(item.path().lexically_relative(root));
-            const auto first = libraryPathUtf8(*item.path().lexically_relative(root).begin());
-            if (isManagedPatch(root, item.path()) || first.starts_with(libraryWritePrefix) ||
-                first.starts_with(".synth2-write-"))
-                continue;
+            const auto relative = libraryPathUtf8(file.lexically_relative(root));
+            const auto kind = libraryFileKind(file);
+            const auto admit = [&](LibrarySize size) {
+                if (used.include(size)) return true;
+                if (skipped.empty()) skipped = "Library limit reached. Skipped " + relative;
+                return false;
+            };
             PatchLibrary bank;
             std::string failure;
-            auto data = PatchLibrary::readSource(item.path(), failure);
+            auto data = PatchLibrary::readSource(file, failure);
             std::optional<LibraryDigest> digest;
             if (useArchiveCache && isLibraryArchive(kind) && !data.empty())
             {
                 digest = libraryDigest(data);
-                if (auto cached = archiveCache.restore(relative, item.path(), *digest))
+                if (auto cached = archiveCache.restore(relative, file, *digest))
                 {
+                    if (!admit(LibrarySize::bank(*cached))) continue;
                     for (auto& patch : *cached)
-                        append(std::move(patch));
+                        next.push_back(std::move(patch));
                     ++archiveHits;
                     continue;
                 }
             }
-            if (data.empty() || !bank.openSource(item.path(), std::move(data), failure))
+            if (data.empty() || !bank.openSource(file, std::move(data), failure))
             {
-                append(
-                    {identity(relative), libraryPathUtf8(item.path().stem()), relative, {}, {}, failure, item.path()});
+                if (!admit({1, 0})) continue;
+                next.push_back(
+                    {identity(relative), libraryPathUtf8(file.stem()), relative, {}, {}, failure, file});
                 continue;
             }
+            if (!admit(LibrarySize::bank(bank.patches()))) continue;
             const auto start = next.size();
             int ordinal = 0;
             for (const auto &patch : bank.patches())
@@ -283,11 +279,11 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
                 auto problem = validateSources ? validate(patch.text) : std::string{};
                 if (docName.size() > 16384)
                 {
-                    docName = libraryPathUtf8(item.path().filename());
+                    docName = libraryPathUtf8(file.filename());
                     problem = "The patch name exceeds the library name limit.";
                 }
-                append({identity(relative, entry), docName, relative + (entry.empty() ? "" : " / " + entry), entry,
-                        patch.text, problem, item.path()});
+                next.push_back({identity(relative, entry), docName, relative + (entry.empty() ? "" : " / " + entry), entry,
+                        patch.text, problem, file});
                 next.back().program = ordinal++;
             }
             if (digest)
@@ -304,6 +300,7 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
                   });
         archiveCache.publish();
         items.swap(next);
+        warning = std::move(skipped);
         if (reusedArchives)
             *reusedArchives = archiveHits;
         error.clear();
@@ -318,7 +315,9 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
 PresetImportResult PresetFiles::import(const fs::path &inputSource, const ResolveConflict &resolve)
 {
     PresetImportResult result;
-    const auto registered = copySources(inputSource, resolve, result);
+    LibraryWriteBatch batch;
+    const auto registered = copySources(inputSource, resolve, result, batch);
+    batch.unlock();
     std::string failure;
     if (!scan(failure))
         result.errors.push_back(failure);
@@ -332,7 +331,7 @@ PresetImportResult PresetFiles::import(const fs::path &inputSource, const Resolv
     return result;
 }
 std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSource, const ResolveConflict &resolve,
-                                                     PresetImportResult &result,
+                                                     PresetImportResult &result, LibraryWriteBatch& batch,
                                                      const DownloadedLibraryFile* download)
 {
     std::vector<fs::path> files;
@@ -377,6 +376,7 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                     bool replace = false;
                     if (fs::exists(destination))
                     {
+                        if (!all) batch.unlock();
                         auto choice = all ? ConflictChoice{policy, true} : resolve(destination);
                         policy = choice.action;
                         all = choice.applyToAll;
@@ -399,7 +399,7 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                         else
                             replace = true;
                     }
-                    cache.write(destination, readLibraryFile(file, PatchLibrary::maximumBankBytes), replace, download);
+                    cache.write(destination, readLibraryFile(file, PatchLibrary::maximumBankBytes), replace, download, &batch);
                 }
                 registered.insert(std::move(destination));
                 ++result.imported;

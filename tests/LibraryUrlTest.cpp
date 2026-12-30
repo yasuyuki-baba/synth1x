@@ -328,3 +328,40 @@ TEST_F(LibraryUrlRefresh, FailedSourceDoesNotBlockOtherUpdates)
     EXPECT_EQ(readLibraryFile(destination, source.limit), patch);
     EXPECT_EQ(readLibraryFile(bass, other.limit), updatedPatch);
 }
+
+TEST(LibraryUrl, FullLibraryAllowsReplacementButKeepsPreviousFileAndLinkWhenRefreshWouldOverflow)
+{
+    testfiles::Directory library, settings, input;
+    LibraryUrlCache cache(library.path, settings.path);
+    const auto bank = parseLibraryUrl("https://example.org/Kit.zip");
+    const auto zip = input.path / bank.filename;
+    const auto target = fs::canonical(library.path) / bank.filename;
+    ASSERT_TRUE(testfiles::zip(zip, {{"A.sy1", patch}}));
+    const auto original = readLibraryFile(zip, bank.limit);
+    DownloadedLibraryFile download(bank, original, validators);
+    cache.write(target, original, false, &download);
+    const auto links = cache.sources();
+
+    // Fill the real 100,000-entry quota using small copies of a single fixture.
+    std::vector<std::pair<std::string, std::string>> sounds;
+    for (int i = 0; i < 1000; ++i)
+        sounds.emplace_back(std::to_string(i) + ".sy1", patch);
+    ASSERT_TRUE(testfiles::zip(zip, sounds));
+    for (int i = 0; i < 99; ++i)
+        fs::copy_file(zip, library.path / (std::to_string(i) + ".zip"));
+    sounds.pop_back();
+    ASSERT_TRUE(testfiles::zip(library.path / "Tail.zip", sounds));
+    EXPECT_NO_THROW(cache.write(target, original, true, &download));
+    EXPECT_THROW(cache.write(library.path / "Extra.sy1", patch, false), std::runtime_error);
+    EXPECT_FALSE(fs::exists(library.path / "Extra.sy1"));
+
+    ASSERT_TRUE(testfiles::zip(zip, {{"A.sy1", updatedPatch}, {"B.sy1", patch}}));
+    std::atomic<bool> cancelled{false};
+    const auto result = cache.refresh([&](const auto&, const auto&) {
+        return LibraryUrlResponse{readLibraryFile(zip, bank.limit), {"new", ""}};
+    }, cancelled);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_NE(result.firstError.find("limit"), std::string::npos);
+    EXPECT_EQ(cache.sources(), links);
+    EXPECT_EQ(readLibraryFile(target, bank.limit), original);
+}
