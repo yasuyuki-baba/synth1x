@@ -98,3 +98,17 @@ Before distribution, verify the app icon and metadata, privacy declarations
 and required-reason API usage, [licensing](publication/README.md), signed
 device behavior and real DAW hosting. A successful local export cannot
 establish App Store acceptance.
+
+## Verify macOS library access
+
+The signed macOS AUv3 extension needs read/write access to user-selected
+files and permission to create app-scoped bookmarks. The export check
+verifies both entitlements on the extension. The extension stores the
+bookmark in its own settings directory and retains access while the
+instrument is loaded, including when its editor is closed.
+
+In a signed build, use **Add… → Choose library folder…** to select a folder
+outside the sandbox. Save a patch, quit the host and reopen it. Verify
+that the patch loads and that another save succeeds without a new prompt.
+If the folder becomes inaccessible or a previous build only stored its
+path, select the folder again to grant access.

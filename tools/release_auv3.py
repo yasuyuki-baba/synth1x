@@ -95,6 +95,10 @@ def check_archive(archive, platform, app_id, version, build):
             check_host_audio(signed, required=path == app, source=f"the signature of {path.name}")
         else:
             require(signed.get("com.apple.security.app-sandbox"), f"Missing sandbox in {path.name}")
+            if path == unit:
+                for key in ("com.apple.security.files.user-selected.read-write",
+                            "com.apple.security.files.bookmarks.app-scope"):
+                    require(signed.get(key) is True, f"Missing {key} in the signature of {path.name}")
 
 
 @contextmanager

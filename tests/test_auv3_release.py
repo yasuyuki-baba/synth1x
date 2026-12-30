@@ -82,7 +82,12 @@ class StoreRelease(unittest.TestCase):
             with self.subTest(claims=claims), tempfile.TemporaryDirectory() as temp:
                 self.exercise_export(Path(temp), "ios", False, audio_claims=claims)
 
-    def exercise_export(self, home, platform, fail, wrong_version=None, audio_claims=(".app",)):
+    def test_missing_library_permission_stops_before_export(self):
+        for key in ("com.apple.security.files.user-selected.read-write", "com.apple.security.files.bookmarks.app-scope"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as temp:
+                self.exercise_export(Path(temp), "macos", False, missing_permission=key)
+
+    def exercise_export(self, home, platform, fail, wrong_version=None, audio_claims=(".app",), missing_permission=None):
         app = profile(platform, APP)
         unit = profile(platform, APP + ".AUv3")
         wrong_audio = platform == "ios" and audio_claims != (".app",)
@@ -91,7 +96,12 @@ class StoreRelease(unittest.TestCase):
         def output(args, **kwargs):
             if args[0] == "codesign":
                 if platform == "macos":
-                    return plistlib.dumps({"com.apple.security.app-sandbox": True})
+                    extension = args[-1].suffix == ".appex"
+                    filename = "Synth1XUnit.entitlements" if extension else "Sandbox.entitlements"
+                    signed = plistlib.loads((Path(__file__).resolve().parents[1] / "Synth1X/apple" / filename).read_bytes())
+                    if extension and missing_permission:
+                        del signed[missing_permission]
+                    return plistlib.dumps(signed)
                 signed = {"com.apple.security.application-groups": ["group." + APP]}
                 if args[-1].suffix in audio_claims:
                     signed["inter-app-audio"] = True
@@ -151,11 +161,15 @@ class StoreRelease(unittest.TestCase):
             elif wrong_audio:
                 with self.assertRaisesRegex(SystemExit, "inter-app-audio"):
                     release.export(platform, "1.2.3", "42")
+            elif missing_permission:
+                with self.assertRaisesRegex(SystemExit, missing_permission):
+                    release.export(platform, "1.2.3", "42")
             else:
                 result = release.export(platform, "1.2.3", "42")
                 self.assertEqual(result.suffix, ".ipa" if platform == "ios" else ".pkg")
         self.assertEqual(calls[-2:], [["security", "list-keychains"], ["security", "delete-keychain"]])
-        self.assertEqual(["xcodebuild", "-exportArchive"] in calls, not (fail or wrong_version or wrong_audio))
+        self.assertEqual(["xcodebuild", "-exportArchive"] in calls,
+                         not (fail or wrong_version or wrong_audio or missing_permission))
         self.assertEqual(list(home.rglob("*.mobileprovision")) + list(home.rglob("*.provisionprofile")), [])
 
 
