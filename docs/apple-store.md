@@ -110,5 +110,10 @@ instrument is loaded, including when its editor is closed.
 In a signed build, use **Add… → Choose library folder…** to select a folder
 outside the sandbox. Save a patch, quit the host and reopen it. Verify
 that the patch loads and that another save succeeds without a new prompt.
+Add a URL sound, quit the host and extension, then rename the library folder
+in Finder. Reopen the host and check that **Refresh** still updates that
+sound and **Save** still offers **Save as...**. The extension uses the path
+in the saved bookmark to move the link list when macOS resolves the folder
+at its new location. An existing list at the destination must remain intact.
 If the folder becomes inaccessible or a previous build only stored its
 path, select the folder again to grant access.

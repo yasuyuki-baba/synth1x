@@ -54,6 +54,25 @@ TEST(PresetFiles, ExportPreservesTheEditedSnapshotAndDoesNotRegisterTheCopy)
     EXPECT_EQ(files.entries().front().text, patch);
 }
 
+TEST(PresetFiles, OversizedLibrariesCanShrinkInStepsWithoutIncreasingEitherExcess)
+{
+    constexpr auto count = LibrarySize::maximumPatches;
+    constexpr auto bytes = LibrarySize::maximumBytes;
+    const LibrarySize old{150000, 1000};
+    EXPECT_TRUE(old.allowsWrite({100001, 1100}));
+    EXPECT_FALSE(old.allowsWrite({150000, 900}));
+    EXPECT_FALSE(old.allowsWrite({100001, bytes + 1}));
+    const LibrarySize both{count + 10, bytes + 10};
+    EXPECT_TRUE(both.allowsWrite({count + 10, bytes + 9}));
+    EXPECT_TRUE(both.allowsWrite({count, bytes}));
+    EXPECT_FALSE(both.allowsWrite({count + 11, bytes}));
+    EXPECT_FALSE(both.allowsWrite({count, bytes + 11}));
+    EXPECT_FALSE(both.allowsWrite(both));
+    const LibrarySize full{count, bytes};
+    EXPECT_FALSE(full.allowsWrite({count + 1, bytes - 1}));
+    EXPECT_FALSE(full.allowsWrite({count - 1, bytes + 1}));
+}
+
 TEST(PresetFiles, OversizedCatalogRetainsLooseSoundsAndSkipsWholeBanksEvenFromCache)
 {
     testfiles::Directory library;
@@ -69,6 +88,15 @@ TEST(PresetFiles, OversizedCatalogRetainsLooseSoundsAndSkipsWholeBanksEvenFromCa
     EXPECT_EQ(files.entries().front().location, "Z.sy1");
     EXPECT_NE(files.scanWarning().find("A.zip"), std::string::npos);
     EXPECT_TRUE(fs::exists(library.path / "A.zip"));
+
+    PresetImportResult selected;
+    selected.collect(files.entries(), {files.directory() / "A.zip", files.directory() / "Z.sy1"},
+                     !files.scanWarning().empty());
+    EXPECT_EQ(selected.imported, 1u);
+    EXPECT_EQ(selected.skipped, 1u);
+    EXPECT_EQ(selected.ids, std::vector<std::string>{files.entries().front().id});
+    ASSERT_EQ(selected.errors.size(), 1u);
+    EXPECT_NE(selected.errors.front().find("A.zip"), std::string::npos);
 
     const LibrarySize exact{LibrarySize::maximumPatches - 3, LibrarySize::maximumBytes - 3 * patch.size()};
     ASSERT_TRUE(files.scan(error, false, &reused, exact)) << error;

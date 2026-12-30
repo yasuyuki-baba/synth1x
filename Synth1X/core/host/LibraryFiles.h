@@ -33,6 +33,19 @@ struct LibrarySize
         bytes += source.bytes;
         return true;
     }
+
+    // An older library may need several replacements to fit. Each step must
+    // reduce at least one excess without creating or increasing another.
+    bool allowsWrite(LibrarySize next) const
+    {
+        if (next.count <= maximumPatches && next.bytes <= maximumBytes)
+            return true;
+        if ((next.count > maximumPatches && next.count > count) ||
+            (next.bytes > maximumBytes && next.bytes > bytes))
+            return false;
+        return (count > maximumPatches && next.count < count) ||
+               (bytes > maximumBytes && next.bytes < bytes);
+    }
 };
 
 inline constexpr char libraryWritePrefix[] = ".patch-write-";

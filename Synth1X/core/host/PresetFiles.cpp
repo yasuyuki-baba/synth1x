@@ -316,18 +316,13 @@ PresetImportResult PresetFiles::import(const fs::path &inputSource, const Resolv
 {
     PresetImportResult result;
     LibraryWriteBatch batch;
-    const auto registered = copySources(inputSource, resolve, result, batch);
+    auto registered = copySources(inputSource, resolve, result, batch);
     batch.unlock();
     std::string failure;
     if (!scan(failure))
         result.errors.push_back(failure);
-    for (const auto &item : items)
-        if (registered.contains(item.file))
-        {
-            result.ids.push_back(item.id);
-            if (!item.error.empty())
-                result.errors.push_back(item.location + ": " + item.error);
-        }
+    else
+        result.collect(items, std::move(registered), !warning.empty());
     return result;
 }
 std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSource, const ResolveConflict &resolve,
@@ -402,7 +397,6 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                     cache.write(destination, readLibraryFile(file, PatchLibrary::maximumBankBytes), replace, download, &batch);
                 }
                 registered.insert(std::move(destination));
-                ++result.imported;
             }
             catch (const std::exception &e)
             {

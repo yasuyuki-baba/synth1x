@@ -28,21 +28,25 @@ std::vector<fs::path> librarySources(const fs::path& root)
     return files;
 }
 
-namespace
+LibrarySize LibraryWriteBatch::measure(const fs::path& file, const std::string* replacement)
 {
-LibrarySize measure(const fs::path& file, const std::string* replacement = nullptr)
-{
-    if (libraryFileKind(file) == LibraryFileKind::patch)
+    const auto kind = libraryFileKind(file);
+    if (kind == LibraryFileKind::patch)
     {
         const auto size = replacement ? replacement->size() : fs::file_size(file);
         return {1, size <= PatchLibrary::maximumPatchBytes ? static_cast<std::size_t>(size) : 0};
     }
-    PatchLibrary bank;
     std::string error;
-    if (!bank.openSource(file, replacement ? *replacement : PatchLibrary::readSource(file, error), error))
+    auto bytes = replacement ? *replacement : PatchLibrary::readSource(file, error);
+    const auto key = std::pair{kind, libraryDigest(bytes)};
+    if (const auto found = bankSizes.find(key); found != bankSizes.end())
+        return found->second;
+    PatchLibrary bank;
+    if (!bank.openSource(file, std::move(bytes), error))
         return {1, 0}; // The browser shows a single error row for an unreadable source.
-    return LibrarySize::bank(bank.patches());
-}
+    const auto size = LibrarySize::bank(bank.patches());
+    bankSizes.emplace(key, size);
+    return size;
 }
 
 LibrarySize LibraryWriteBatch::check(const fs::path& root, const fs::path& destination, const std::string& bytes)
@@ -75,10 +79,15 @@ LibrarySize LibraryWriteBatch::check(const fs::path& root, const fs::path& desti
     if (fs::is_regular_file(fs::symlink_status(destination)))
     {
         const auto previous = measure(destination);
+        if (previous.count > next.count || previous.bytes > next.bytes)
+            throw std::runtime_error("Library contents changed. Try again.");
         next.count -= previous.count;
         next.bytes -= previous.bytes;
     }
-    if (!next.include(measure(destination, &bytes)))
+    const auto incoming = measure(destination, &bytes);
+    next.count += incoming.count;
+    next.bytes += incoming.bytes;
+    if (!used.allowsWrite(next))
         throw std::runtime_error("Library limit exceeded (100,000 sounds or 512 MiB).");
     return next;
 }

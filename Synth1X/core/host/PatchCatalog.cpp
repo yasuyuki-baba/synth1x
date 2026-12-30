@@ -372,11 +372,7 @@ bool PatchCatalog::registerBatch(const std::vector<std::string>& paths,const Res
             result.errors.push_back(error);
             return false;
         }
-        for (const auto& entry : entries) {
-            if (!registered.contains(entry.file)) continue;
-            result.ids.push_back(entry.id);
-            if (!entry.error.empty()) result.errors.push_back(entry.location + ": " + entry.error);
-        }
+        result.collect(entries, std::move(registered), !warning.empty());
         return result.errors.empty();
     }catch(const std::exception& e){result={};result.errors.push_back(e.what());return false;}
 }

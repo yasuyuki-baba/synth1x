@@ -3,6 +3,7 @@
 #include "SettingsWriteLock.h"
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,7 +13,8 @@ namespace synth1x::host
 std::vector<std::filesystem::path> librarySources(const std::filesystem::path& root);
 
 // One census per uninterrupted batch of writes. Drop the lock and recount
-// after a conflict prompt, since another instance may edit the library then.
+// across conflict prompts and downloads. Only decoded sizes keyed by the
+// exact compressed contents survive an unlock, never the directory totals.
 class LibraryWriteBatch
 {
 public:
@@ -22,7 +24,10 @@ public:
     void unlock() { lock.reset(); }
 
 private:
+    LibrarySize measure(const std::filesystem::path& file, const std::string* replacement = nullptr);
+
     std::optional<SettingsWriteLock> lock;
     LibrarySize used;
+    std::map<std::pair<LibraryFileKind, LibraryDigest>, LibrarySize> bankSizes;
 };
 }

@@ -351,8 +351,12 @@ reports the rejected file. A failed URL refresh keeps the previous file and link
 
 When a folder is already over the limit, the browser loads managed records and
 loose presets first, then whole archives in path order. The status line names the
-first skipped source. Skipped files stay on disk. Move a bank out of the folder,
-replace it with a smaller bank or remove a linked download, then choose **Refresh**.
+first skipped source. Skipped files stay on disk. Adding one in place reports
+the skipped file and leaves it out of the registration count. To recover, move
+a bank out of the folder, replace banks with smaller ones or remove a linked
+download, then choose **Refresh**. You can reduce an oversized library in steps.
+Each replacement must bring the library within both limits or reduce at least
+one excess without creating or increasing another.
 A failed catalog reload retains the previous valid snapshot. Catalog indices are
 not host program ordinals; archive entries retain their source-bank ordinal.
 

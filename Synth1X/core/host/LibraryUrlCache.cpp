@@ -28,6 +28,13 @@ std::string fingerprint(std::string_view bytes)
     return text;
 }
 
+fs::path sourceIndex(const fs::path& home, const fs::path& root)
+{
+    // An iOS container can move between launches.
+    const auto key = root == home / "Library" ? "default" : fingerprint(libraryPathUtf8(root));
+    return home / "UrlSources" / (key + ".txt");
+}
+
 LibraryValidators safeValidators(LibraryValidators headers)
 {
     // A server-supplied value becomes a request header on a later launch.
@@ -64,9 +71,23 @@ LibraryUrlCache::LibraryUrlCache(const fs::path& library, const fs::path& settin
         throw std::runtime_error("The library folder is unavailable.");
     root = fs::weakly_canonical(fs::absolute(library));
     const auto home = fs::weakly_canonical(settings.empty() ? PresetFiles::settingsDirectory() : settings);
-    // An iOS container can move between launches.
-    const auto key = root == home / "Library" ? "default" : fingerprint(libraryPathUtf8(root));
-    index = home / "UrlSources" / (key + ".txt");
+    index = sourceIndex(home, root);
+}
+
+void LibraryUrlCache::restoreMovedLibrary(const fs::path& bookmarkedRoot) const
+{
+    // Use the original canonical name recorded in trusted settings. The old
+    // path may no longer exist or may now point at a different directory.
+    if (!bookmarkedRoot.is_absolute() || bookmarkedRoot == root) return;
+    const auto folder = index.parent_path();
+    const auto previous = sourceIndex(folder.parent_path(), bookmarkedRoot);
+    if (!fs::exists(folder)) return;
+    const SettingsWriteLock lock(folder);
+    const auto status = fs::symlink_status(previous);
+    if (!fs::exists(status)) return; // Another instance may already have moved it.
+    if (!fs::is_regular_file(status) || fs::exists(fs::symlink_status(index)))
+        throw std::runtime_error("Cannot move the URL list. Both libraries' settings were preserved.");
+    fs::rename(previous, index);
 }
 
 std::vector<LibraryUrlSource> LibraryUrlCache::sources() const
@@ -179,7 +200,7 @@ void LibraryUrlCache::write(const fs::path& destination, const std::string& byte
 }
 
 bool LibraryUrlCache::refreshOne(const LibraryUrlSource& source, const LibraryFetch& fetch,
-                                 const std::atomic<bool>& cancelled) const
+                                 const std::atomic<bool>& cancelled, LibraryWriteBatch& writes) const
 {
     const auto file = root / source.filename;
     const auto url = parseLibraryUrl(source.url);
@@ -198,9 +219,8 @@ bool LibraryUrlCache::refreshOne(const LibraryUrlSource& source, const LibraryFe
     const auto validators = safeValidators(std::move(response.validators));
     if (!changed && validators == source.validators) return false;
 
-    // Check capacity before publishing either the validators or the file.
-    LibraryWriteBatch write;
-    write.check(root, file, response.bytes);
+    // Validator-only changes never publish a file or consume library space.
+    if (changed) writes.check(root, file, response.bytes);
     if (cancelled.load()) return false;
     // Never hold the URL lock during HTTPS, parsing or a prompt. Check both
     // the link and the local file again before publishing a late response.
@@ -208,12 +228,14 @@ bool LibraryUrlCache::refreshOne(const LibraryUrlSource& source, const LibraryFe
     auto records = sources();
     auto match = currentRecord(records, source);
     const bool replace = checkFile(file, source);
+    if (!changed && !replace)
+        throw std::runtime_error("The cached file was removed. Refresh again to download it.");
     if (cancelled.load()) return false;
     match->digest = digest;
     match->validators = validators;
     save(records);
     std::string error;
-    if ((changed || !replace) && !writeLibraryFile(file, response.bytes, replace, error))
+    if (changed && !writeLibraryFile(file, response.bytes, replace, error))
     {
         *match = source;
         save(records);
@@ -225,12 +247,13 @@ bool LibraryUrlCache::refreshOne(const LibraryUrlSource& source, const LibraryFe
 LibraryRefreshResult LibraryUrlCache::refresh(const LibraryFetch& fetch, const std::atomic<bool>& cancelled) const
 {
     LibraryRefreshResult result;
+    LibraryWriteBatch writes;
     for (const auto& source : sources())
     {
         if (cancelled.load()) break;
         try
         {
-            const auto changed = refreshOne(source, fetch, cancelled);
+            const auto changed = refreshOne(source, fetch, cancelled, writes);
             if (cancelled.load()) break;
             if (changed) ++result.updated;
             else ++result.unchanged;
@@ -241,6 +264,7 @@ LibraryRefreshResult LibraryUrlCache::refresh(const LibraryFetch& fetch, const s
             if (result.failed == 0) result.firstError = libraryPathUtf8(source.filename) + " - " + e.what();
             ++result.failed;
         }
+        writes.unlock(); // The next network request must run without the library lock.
     }
     return result;
 }

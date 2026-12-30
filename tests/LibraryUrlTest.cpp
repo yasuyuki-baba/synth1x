@@ -150,6 +150,49 @@ TEST_F(LibraryUrlRefresh, ReopensOnlyForTheRegisteredLibraryAndKeepsUnmodifiedBy
     EXPECT_EQ(links.front().validators, validators);
 }
 
+TEST_F(LibraryUrlRefresh, AResolvedBookmarkMovesLinksRefreshAndOverwriteProtectionTogether)
+{
+    const auto original = fs::canonical(library.path);
+    const auto links = cache.sources();
+    auto moved = library.path;
+    moved += "-renamed";
+    fs::rename(library.path, moved);
+    library.path = moved;
+    LibraryUrlCache restored(moved, settings.path);
+    EXPECT_TRUE(restored.sources().empty());
+    restored.restoreMovedLibrary(original);
+    restored.restoreMovedLibrary(original); // A second instance resolved the same bookmark.
+    EXPECT_TRUE(cache.sources().empty());
+    EXPECT_EQ(restored.sources(), links);
+    PatchCatalog catalog(moved, settings.path);
+    std::string error;
+    ASSERT_TRUE(catalog.reload(error)) << error;
+    ASSERT_EQ(catalog.patches().size(), 1u);
+    EXPECT_TRUE(catalog.linked(catalog.patches().front().file));
+    const auto target = fs::canonical(moved) / destination.filename();
+    EXPECT_THROW(restored.write(target, updatedPatch, true), std::runtime_error);
+    const auto result = restored.refresh([&](const auto& link, const auto& headers) {
+        EXPECT_EQ(link.url, source.url);
+        EXPECT_EQ(headers, validators);
+        return LibraryUrlResponse{updatedPatch, {}};
+    }, cancelled);
+    EXPECT_EQ(result.updated, 1u) << result.firstError;
+    EXPECT_EQ(readLibraryFile(target, source.limit), updatedPatch);
+}
+
+TEST_F(LibraryUrlRefresh, MovingALibraryNeverOverwritesAnotherUrlList)
+{
+    testfiles::Directory other;
+    LibraryUrlCache existing(other.path, settings.path);
+    DownloadedLibraryFile download(source, updatedPatch);
+    existing.write(fs::canonical(other.path) / source.filename, updatedPatch, false, &download);
+    const auto before = cache.sources();
+    const auto unrelated = existing.sources();
+    EXPECT_THROW(existing.restoreMovedLibrary(fs::canonical(library.path)), std::runtime_error);
+    EXPECT_EQ(cache.sources(), before);
+    EXPECT_EQ(existing.sources(), unrelated);
+}
+
 TEST_F(LibraryUrlRefresh, RefetchesMissingFilesWithoutValidatorsAndCanDeleteTheCache)
 {
     ASSERT_TRUE(fs::remove(destination));
@@ -170,6 +213,28 @@ TEST_F(LibraryUrlRefresh, RefetchesMissingFilesWithoutValidatorsAndCanDeleteTheC
     EXPECT_TRUE(links.front().validators.lastModified.empty());
     cache.unlink(links.front(), true);
     EXPECT_TRUE(cache.sources().empty());
+    EXPECT_FALSE(fs::exists(destination));
+}
+
+TEST_F(LibraryUrlRefresh, ValidatorChangesNeedNoLibraryWriteAndCannotRecreateARemovedFile)
+{
+    const auto lock = library.path / ".library.lock";
+    ASSERT_TRUE(fs::remove(lock));
+    ASSERT_TRUE(fs::create_directory(lock)); // Any attempt to lock the library for writing would fail.
+    const auto result = cache.refresh([](const auto&, const auto&) {
+        return LibraryUrlResponse{patch, {"second", {}}};
+    }, cancelled);
+    EXPECT_EQ(result.unchanged, 1u) << result.firstError;
+    const auto links = cache.sources();
+    ASSERT_EQ(links.size(), 1u);
+    EXPECT_EQ(links.front().validators.etag, "second");
+    ASSERT_TRUE(fs::remove(lock));
+    const auto removed = cache.refresh([&](const auto&, const auto&) {
+        EXPECT_TRUE(fs::remove(destination));
+        return LibraryUrlResponse{patch, {"third", {}}};
+    }, cancelled);
+    EXPECT_EQ(removed.failed, 1u);
+    EXPECT_EQ(cache.sources(), links);
     EXPECT_FALSE(fs::exists(destination));
 }
 
@@ -329,6 +394,29 @@ TEST_F(LibraryUrlRefresh, FailedSourceDoesNotBlockOtherUpdates)
     EXPECT_EQ(readLibraryFile(bass, other.limit), updatedPatch);
 }
 
+namespace
+{
+auto numberedPatches(int count)
+{
+    std::vector<std::pair<std::string, std::string>> sounds;
+    for (int i = 0; i < count; ++i)
+        sounds.emplace_back(std::to_string(i) + ".sy1", patch);
+    return sounds;
+}
+
+void fillLibrary(const fs::path& root, int tailSize)
+{
+    // Exercise the real quota with small copies of one bank and a partial tail.
+    const auto full = root / "Full.zip";
+    ASSERT_TRUE(testfiles::zip(full, numberedPatches(1000)));
+    for (int i = 1; i < 99; ++i)
+        fs::copy_file(full, root / (std::to_string(i) + ".zip"));
+    auto sounds = numberedPatches(tailSize);
+    sounds.emplace_back("last.txt", patch);
+    ASSERT_TRUE(testfiles::zip(root / "Tail.zip", sounds));
+}
+}
+
 TEST(LibraryUrl, FullLibraryAllowsReplacementButKeepsPreviousFileAndLinkWhenRefreshWouldOverflow)
 {
     testfiles::Directory library, settings, input;
@@ -342,15 +430,7 @@ TEST(LibraryUrl, FullLibraryAllowsReplacementButKeepsPreviousFileAndLinkWhenRefr
     cache.write(target, original, false, &download);
     const auto links = cache.sources();
 
-    // Fill the real 100,000-entry quota using small copies of a single fixture.
-    std::vector<std::pair<std::string, std::string>> sounds;
-    for (int i = 0; i < 1000; ++i)
-        sounds.emplace_back(std::to_string(i) + ".sy1", patch);
-    ASSERT_TRUE(testfiles::zip(zip, sounds));
-    for (int i = 0; i < 99; ++i)
-        fs::copy_file(zip, library.path / (std::to_string(i) + ".zip"));
-    sounds.pop_back();
-    ASSERT_TRUE(testfiles::zip(library.path / "Tail.zip", sounds));
+    fillLibrary(library.path, 999);
     EXPECT_NO_THROW(cache.write(target, original, true, &download));
     EXPECT_THROW(cache.write(library.path / "Extra.sy1", patch, false), std::runtime_error);
     EXPECT_FALSE(fs::exists(library.path / "Extra.sy1"));
@@ -364,4 +444,36 @@ TEST(LibraryUrl, FullLibraryAllowsReplacementButKeepsPreviousFileAndLinkWhenRefr
     EXPECT_NE(result.firstError.find("limit"), std::string::npos);
     EXPECT_EQ(cache.sources(), links);
     EXPECT_EQ(readLibraryFile(target, bank.limit), original);
+}
+
+TEST_F(LibraryUrlRefresh, RecountsBanksChangedByAnotherInstanceBetweenTwoDownloads)
+{
+    const auto bank = parseLibraryUrl("https://example.org/Kit.zip");
+    const auto zip = destination.parent_path() / bank.filename;
+    testfiles::Directory input;
+    const auto expanded = input.path / bank.filename;
+    ASSERT_TRUE(testfiles::zip(expanded, {{"A.sy1", patch}}));
+    const auto original = readLibraryFile(expanded, bank.limit);
+    DownloadedLibraryFile download(bank, original, validators);
+    cache.write(zip, original, false, &download);
+    fillLibrary(library.path, 997); // 99,999 sounds including both links.
+    const auto local = library.path / "Tail.zip";
+    const auto stamp = fs::last_write_time(local);
+    ASSERT_TRUE(testfiles::zip(expanded, {{"A.sy1", patch}, {"B.sy1", patch}}));
+    const auto result = cache.refresh([&](const auto& url, const auto&) {
+        if (url.url == source.url) return LibraryUrlResponse{updatedPatch, validators};
+        // A different writer changes an unrelated archive while the lock is released.
+        auto sounds = numberedPatches(997);
+        sounds.emplace_back("last.sy1", patch);
+        const auto bytes = fs::file_size(local);
+        EXPECT_TRUE(testfiles::zip(local, sounds));
+        EXPECT_EQ(fs::file_size(local), bytes);
+        fs::last_write_time(local, stamp);
+        return LibraryUrlResponse{readLibraryFile(expanded, bank.limit), validators};
+    }, cancelled);
+    EXPECT_EQ(result.updated, 1u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_NE(result.firstError.find("limit"), std::string::npos);
+    EXPECT_EQ(readLibraryFile(destination, source.limit), updatedPatch);
+    EXPECT_EQ(readLibraryFile(zip, bank.limit), original);
 }
