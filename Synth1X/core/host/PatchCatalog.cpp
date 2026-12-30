@@ -2,6 +2,7 @@
 #include "LibraryFiles.h"
 #include "ProcessorBridge.h"
 #include "PatchTagInference.h"
+#include "SettingsWriteLock.h"
 #include "patch/PatchFormat.h"
 #include <algorithm>
 #include <chrono>
@@ -85,10 +86,19 @@ TagOverrides overridesAt(const fs::path& root,const std::string& id) {
         throw std::runtime_error("Invalid library tag overrides");
     return {PatchCatalog::splitTags(manual),PatchCatalog::splitTags(hidden)};
 }
-void storeOverrides(const fs::path& root,const std::string& id,const TagOverrides& tags) {
-    fs::create_directories(tagPath(root,id).parent_path());
-    if(tags.manual.empty() && tags.hidden.empty())fs::remove(tagPath(root,id));
-    else replaceText(tagPath(root,id),tagOverridesHeader+PatchCatalog::tagText(tags.manual)+"\n"+PatchCatalog::tagText(tags.hidden)+"\n");
+template<class Edit>
+void updateOverrides(const fs::path& root, CatalogPatch& patch, Edit edit) {
+    // Other instances can edit either field of this sidecar between scans.
+    const SettingsWriteLock lock(root / "tags");
+    auto tags = overridesAt(root, patch.id);
+    edit(tags);
+    const auto path = tagPath(root, patch.id);
+    fs::create_directories(path.parent_path());
+    if (tags.manual.empty() && tags.hidden.empty()) fs::remove(path);
+    else replaceText(path, tagOverridesHeader + PatchCatalog::tagText(tags.manual) + "\n" +
+                           PatchCatalog::tagText(tags.hidden) + "\n");
+    patch.tags = std::move(tags.manual);
+    patch.hiddenTags = std::move(tags.hidden);
 }
 void requireRoot(const fs::path& root) {
     if(root.empty())throw std::runtime_error("The user library folder is unavailable.");
@@ -442,9 +452,9 @@ bool PatchCatalog::setTags(const std::string& id,const std::string& text,std::st
         requireRoot(directory);
         const auto found=std::find_if(entries.begin(),entries.end(),[&](const auto& p){return p.id==id;});
         if(found==entries.end())throw std::runtime_error("This patch is no longer in the library. Refresh the list.");
-        auto tags=splitTags(text);
-        storeOverrides(directory,id,{tags,found->hiddenTags});
-        found->tags=std::move(tags);error.clear();return true;
+        auto manual = splitTags(text);
+        updateOverrides(directory, *found, [&](TagOverrides& tags) { tags.manual = std::move(manual); });
+        error.clear();return true;
     } catch(const std::exception& e){error=e.what();return false;}
 }
 bool PatchCatalog::hideAutomaticTag(const std::string& id,const std::string& tag,std::string& error) {
@@ -454,9 +464,11 @@ bool PatchCatalog::hideAutomaticTag(const std::string& id,const std::string& tag
         if(found==entries.end())throw std::runtime_error("This patch is no longer in the library.");
         if(std::none_of(found->automaticTags.begin(),found->automaticTags.end(),[&](const auto& suggestion){return suggestion.tag==tag;}))
             throw std::runtime_error("This automatic tag is no longer available.");
-        auto hidden=found->hiddenTags;
-        if(std::none_of(hidden.begin(),hidden.end(),[&](const auto& other){return lower(tag)==lower(other);}))hidden.push_back(tag);
-        storeOverrides(directory,id,{found->tags,hidden});found->hiddenTags=std::move(hidden);error.clear();return true;
+        updateOverrides(directory, *found, [&](TagOverrides& tags) {
+            if (std::none_of(tags.hidden.begin(), tags.hidden.end(), [&](const auto& other) { return lower(tag) == lower(other); }))
+                tags.hidden.push_back(tag);
+        });
+        error.clear();return true;
     }catch(const std::exception& e){error=e.what();return false;}
 }
 bool PatchCatalog::restoreAutomaticTags(const std::string& id,std::string& error) {
@@ -464,7 +476,8 @@ bool PatchCatalog::restoreAutomaticTags(const std::string& id,std::string& error
         requireRoot(directory);
         const auto found=std::find_if(entries.begin(),entries.end(),[&](const auto& p){return p.id==id;});
         if(found==entries.end())throw std::runtime_error("This patch is no longer in the library.");
-        storeOverrides(directory,id,{found->tags,{}});found->hiddenTags.clear();error.clear();return true;
+        updateOverrides(directory, *found, [](TagOverrides& tags) { tags.hidden.clear(); });
+        error.clear();return true;
     }catch(const std::exception& e){error=e.what();return false;}
 }
 std::vector<CatalogBank> PatchCatalog::banks() const {
