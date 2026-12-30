@@ -4,6 +4,7 @@
 #ifdef OS_IOS
 #include <algorithm>
 #include <unordered_map>
+#include <vector>
 #endif
 
 namespace synth1x::editor::native
@@ -22,6 +23,10 @@ public:
 
     void OnMouseDown(float x, float y, const iplug::igraphics::IMouseMod& mod) override
     {
+        // IGraphics already captured this new touch. UIKit may have reused an
+        // ID whose previous press lost capture before the next idle update.
+        endTouch(mod.touchID);
+        releaseUncapturedTouches();
         activeTouches.try_emplace(mod.touchID, -1);
         moveTouch(x, y, mod.touchID);
     }
@@ -34,6 +39,22 @@ public:
     void OnTouchCancelled(float, float, const iplug::igraphics::IMouseMod& mod) override
     {
         endTouch(mod.touchID);
+    }
+
+    void releaseUncapturedTouches()
+    {
+        // A popup can clear IGraphics capture without sending a cancellation.
+        if (activeTouches.empty())
+            return;
+        capturedTouches.clear();
+        GetUI()->GetTouches(this, capturedTouches);
+        for (auto touch = activeTouches.begin(); touch != activeTouches.end();)
+        {
+            const auto id = touch->first;
+            ++touch;
+            if (std::find(capturedTouches.begin(), capturedTouches.end(), id) == capturedTouches.end())
+                endTouch(id);
+        }
     }
 #endif
 
@@ -80,6 +101,7 @@ public:
 private:
     using TouchID = iplug::igraphics::ITouchID;
     std::unordered_map<TouchID, int> activeTouches;
+    std::vector<TouchID> capturedTouches;
 
     bool keyIsHeld(int key) const
     {

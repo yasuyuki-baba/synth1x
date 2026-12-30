@@ -599,4 +599,8 @@ void Synth1X::updateKeyboardInput()
     if(!graphics || !keyboardVisible)return;
     if(!editorKeyboardHasFocus(graphics->GetWindow()))releaseKeyboardNotes();
     else if(graphics->GetControlInTextEntry())releaseComputerNotes();
+#ifdef OS_IOS
+    if(auto* control=graphics->GetControlWithTag(keyboardTag))
+        control->As<ScreenKeyboardControl>()->releaseUncapturedTouches();
+#endif
 }

@@ -104,6 +104,13 @@ keys; verify note release on mouse-up. Check PC note release on hiding, focus
 loss and editor close. Mouse, PC and external notes share ordinary MIDI ordering
 rather than independent ownership of the same pitch.
 
+On iOS, use a polyphonic sound with a short release. Hold two different
+on-screen keys and lift one finger. The other key should stay lit and sound.
+Repeat with both fingers on one key and verify it releases only on the last
+lift. Then hold a key and open the OSC1 waveform menu with a second finger.
+Lift both fingers and dismiss the menu. Check that no note or highlight
+remains and that tapping the same key again immediately plays and releases it.
+
 Scroll the Library with wheel/trackpad input and drag the scrollbar thumb from
 top to bottom; click the track to jump. Check a short/empty list, fractional
 rows, first/last bounds, clipped drawing and row/favorite hit tests after scrolling.
