@@ -80,7 +80,13 @@ if(IOS)
     set_source_files_properties(editor/MobileEditor.mm editor/MobileDocuments.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(SYNTH1X_APP_GROUP "group.${SYNTH1X_APP_ID}")
+    # Only the container hosts the AUv3. Keep this entitlement out of the extension.
+    set(SYNTH1X_HOST_AUDIO_ENTITLEMENT "")
+    if(NOT IPLUG2_IOS_PLATFORM STREQUAL "SIMULATOR")
+        set(SYNTH1X_HOST_AUDIO_ENTITLEMENT "<key>inter-app-audio</key><true/>")
+    endif()
     configure_file(apple/AppGroup.entitlements.in AppGroup.entitlements @ONLY)
+    configure_file(apple/AppHost.entitlements.in AppHost.entitlements @ONLY)
     target_sources(Synth1XCore PRIVATE apple/MobileSettings.mm)
     set_target_properties(Synth1XCore PROPERTIES OBJCXX_STANDARD 20)
     target_compile_definitions(Synth1XCore PRIVATE SYNTH1X_IOS_APP_GROUP="${SYNTH1X_APP_GROUP}")
@@ -88,6 +94,8 @@ if(IOS)
     set_target_properties(Synth1X Synth1XUnit PROPERTIES
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/AppGroup.entitlements"
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
+    set_target_properties(Synth1X PROPERTIES
+        XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/AppHost.entitlements")
 endif()
 
 # Only the licenses for code and fonts linked into this build.

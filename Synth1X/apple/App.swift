@@ -36,7 +36,7 @@ final class Player: ObservableObject {
             try session.setActive(true)
             #endif
             let description = AudioComponentDescription(
-                componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53793358, // Sy3X
+                componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53315833, // S1X3
                 componentManufacturer: 0x42414241, componentFlags: 0, componentFlagsMask: 0)
             let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
             #if targetEnvironment(simulator)

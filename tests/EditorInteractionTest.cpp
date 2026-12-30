@@ -260,6 +260,28 @@ TEST(EditorLibraryScroll, RevealsOnlyTheNeededRowsAndClampsToAFullLastViewport)
     EXPECT_EQ(editorLibraryReveal(40,16,8.5,24),9);
 }
 
+TEST(EditorLibraryScroll, TouchSlopKeepsTapsAndSwipesSeparate)
+{
+    EditorLibrarySwipe swipe(100,100);
+    EXPECT_FALSE(swipe.move(102,96,0,40));
+    EXPECT_TRUE(swipe.isTap(102,96));
+    EXPECT_EQ(swipe.move(102,80,0,40),0.5);
+    EXPECT_FALSE(swipe.isTap(100,100));
+    EXPECT_EQ(swipe.move(100,100,0.5,40),0);
+    EXPECT_FALSE(swipe.isTap(100,100));
+
+    EditorLibrarySwipe horizontal(100,100);
+    EXPECT_FALSE(horizontal.isTap(120,100));
+    EXPECT_EQ(horizontal.move(120,100,3,40),3);
+}
+
+TEST(EditorLibraryScroll, SwipeCanReverseImmediatelyAtTheScrollBoundary)
+{
+    EditorLibrarySwipe swipe(100,100);
+    EXPECT_EQ(editorLibraryScrollOffset(40,16,*swipe.move(100,60,24,40)),24);
+    EXPECT_EQ(swipe.move(100,70,24,40),23.75);
+}
+
 TEST(EditorResize, ParentDimensionsScaleTheWholeCanvasForDpiAndKeyboard)
 {
     EXPECT_FLOAT_EQ(*editorResizeScale(1600,1050,1,false),1.25f);

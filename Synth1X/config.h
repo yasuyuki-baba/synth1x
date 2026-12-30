@@ -5,7 +5,7 @@
 #define PLUG_VERSION_HEX SYNTH1X_VERSION_HEX
 #define PLUG_VERSION_STR SYNTH1X_VERSION_STR
 #ifdef AUv3_API
-#define PLUG_UNIQUE_ID 'Sy3X'
+#define PLUG_UNIQUE_ID 'S1X3'
 #else
 // Used by the AUv2 subtype and by iPlug2 to derive the VST3 class ID.
 #define PLUG_UNIQUE_ID 'Sy1X'

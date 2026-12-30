@@ -62,8 +62,12 @@ Synth1X::Synth1X(const InstanceInfo& info)
             }
         }
 #endif
-        return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
-                            editorScale);
+        auto* graphics = MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
+                                      editorScale);
+#ifdef OS_IOS
+        graphics->EnableMultiTouch(true);
+#endif
+        return graphics;
     };
     mLayoutFunc = [this](igraphics::IGraphics* graphics) { layoutEditor(graphics); };
 #endif
