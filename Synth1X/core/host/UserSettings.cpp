@@ -43,6 +43,7 @@ fs::path environmentPath(const char *name)
 constexpr char settingsFile[] = "settings.xml";
 constexpr std::uintmax_t settingsLimit = 64 * 1024;
 constexpr char scaleKey[] = "editorScale";
+constexpr char sectionTabsKey[] = "synthSectionTabs";
 constexpr char libraryKey[] = "presetDirectory";
 
 tinyxml2::XMLElement* readUserSettings(const fs::path& directory, tinyxml2::XMLDocument& doc)
@@ -140,7 +141,7 @@ bool updateUserSetting(const fs::path& directory, const char* key, const std::st
             doc.InsertEndChild(settings);
         }
         settings->SetAttribute(key, value.c_str());
-        // Import the legacy library location when saving zoom before a library location has been set.
+        // Carry the legacy library location forward when saving an editor preference.
         if (!settings->Attribute(libraryKey))
         {
             const auto path = readLegacyLibrarySetting(directory);
@@ -230,5 +231,15 @@ bool PresetFiles::saveDefaultEditorScale(const fs::path& directory, float scale,
         return false;
     }
     return updateUserSetting(directory, scaleKey, formatEditorScale(scale), error);
+}
+
+bool PresetFiles::loadSynthSectionTabs(const fs::path& directory)
+{
+    return readUserSetting(directory, sectionTabsKey) == "true";
+}
+
+bool PresetFiles::saveSynthSectionTabs(const fs::path& directory, bool enabled, std::string& error)
+{
+    return updateUserSetting(directory, sectionTabsKey, enabled ? "true" : "false", error);
 }
 } // namespace synth1x::host

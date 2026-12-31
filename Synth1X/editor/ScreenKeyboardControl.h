@@ -53,6 +53,19 @@ public:
         GetUI()->GetTouches(this, capturedTouches);
         touches.releaseMissing(capturedTouches, keySender());
     }
+#else
+    void OnMouseDown(float x, float y, const iplug::igraphics::IMouseMod& mod) override
+    {
+        // A different finger can open a popup and end the previous capture.
+        releaseKey();
+        IVKeyboardControl::OnMouseDown(x, y, mod);
+    }
+
+    void releaseUncapturedTouches()
+    {
+        if (mLastTouchedKey >= 0 && !GetUI()->ControlIsCaptured(this))
+            releaseKey();
+    }
 #endif
 
     void OnMouseOut() override

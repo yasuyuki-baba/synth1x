@@ -174,6 +174,16 @@ Confirm it requests the saved zoom. For standalone, restart the app and verify
 the same preference. Restore the original default after the check. Sound
 automation, patch exports and project sound state keep display preferences separate.
 
+On desktop choose **View → Section Tabs**. Check **All** and the five focused
+tabs at 50%, 100% and 125%. Drag horizontally on a heading or between controls,
+then drag a knob across a tab boundary. The knob should keep the gesture.
+Hold a PC keyboard note while switching sections and release it afterwards.
+On a Windows touchscreen, hold a piano key with one finger and switch tabs
+with another. Open a menu during a held note and check for stuck keys.
+Verify the selected section survives visits to MIDI and Library. A fresh
+instance should remember the display mode and start on **All**. Switch back
+to **Full Panel** and confirm the original control positions and values.
+
 The bridge caches mapped source snapshots by a published parameter revision and
 random-history validity. Same-value setters, loads and recall publish revisions;
 history notifications, pending filter edits, phase resets and master volume remain

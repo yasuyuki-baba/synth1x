@@ -2,23 +2,26 @@
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
-#include "editor/MobileSynthLayout.h"
+#include "editor/SynthTabLayout.h"
 
 namespace synth1x::editor::native
 {
 // Attached behind the panel controls. A drag that starts on a dial, selector
 // or key stays captured by that control, even when it crosses the strip.
-class MobileSynthControl final : public IControl
+class SynthTabsControl final : public IControl
 {
 public:
-    MobileSynthControl() : IControl(IRECT()) { mDblAsSingleClick=true; }
+    explicit SynthTabsControl(bool tabbed) : IControl(IRECT()),enabled(tabbed)
+    {
+        mDblAsSingleClick=true;
+        mIgnoreMouse=!enabled;
+    }
 
-    void resize(const MobileEditorLayout& next,int width,int height)
+    void resize(const SynthTabArea& next,SynthTab initial=SynthTab::all)
     {
         layout=next;
-        if(!selectionMade) selected=initialMobileSynthPage(width,height);
-        const auto tabs=mobileSynthTabs(layout);
-        SetTargetAndDrawRECTs(IRECT(tabs.x,tabs.y,tabs.x+tabs.width,layout.footer));
+        if(!selectionMade) selected=initial;
+        SetTargetAndDrawRECTs(rect(layout.bounds));
         arrange();
     }
 
@@ -28,20 +31,31 @@ public:
         arrange();
     }
 
-    bool focused() const { return selected!=MobileSynthPage::all; }
+    bool tabbed() const { return enabled; }
+    bool focused() const { return enabled && selected!=SynthTab::all; }
+    float layoutScale() const { return layout.scale; }
+
+    void setTabbed(bool value)
+    {
+        if(value==enabled) return;
+        enabled=value;
+        mIgnoreMouse=!enabled;
+        arrange();
+        GetUI()->SetAllControlsDirty();
+    }
 
     void Draw(IGraphics& g) override
     {
-        if(!layout.width) return;
+        if(!enabled || !layout.bounds.width) return;
         const auto colors=controlAppearance(*this);
-        const auto bar=rect(mobileSynthTabs(layout));
-        const float width=bar.W()/mobileSynthLabels.size();
-        for(int i=0;i<int(mobileSynthLabels.size());++i)
+        const auto bar=rect(layout.tabs());
+        const float width=bar.W()/synthTabLabels.size();
+        for(int i=0;i<int(synthTabLabels.size());++i)
         {
             const bool active=i==int(selected);
             const auto box=IRECT(bar.L+i*width+1,bar.T,bar.L+(i+1)*width-1,bar.B);
             g.FillRoundRect(active ? colors.accent : colors.panel,box,5.f);
-            const auto* label=mobileSynthLabels[i];
+            const auto* label=synthTabLabels[i];
             const IText text(std::min(16.f/layout.scale,bar.H()*.46f),
                              active ? colors.background : colors.text,"Synth1XUIBold");
             IRECT measured;
@@ -59,8 +73,8 @@ public:
 
     void OnMouseUp(float x,float y,const IMouseMod&) override
     {
-        if(IsHidden() || !layout.width) return;
-        const auto next=mobileSynthGesture(selected,mobileSynthTabs(layout),layout.scale,startX,startY,x,y);
+        if(!enabled || IsHidden() || !layout.bounds.width) return;
+        const auto next=synthTabGesture(selected,layout.tabs(),GetUI()->GetDrawScale(),startX,startY,x,y);
         if(next==selected) return;
         // Never hide a parameter during an active host automation gesture.
         auto& g=*GetUI();
@@ -78,9 +92,9 @@ private:
     // IGraphics::Resize here, which would release touches on held piano keys.
     void arrange()
     {
-        if(!layout.width) return;
+        if(!layout.bounds.width) return;
         auto& g=*GetUI();
-        const MobileSynthLayout synth(layout,selected);
+        const SynthTabLayout synth(layout,selected,enabled);
         for(int i=0;i<int(editorPanels().size());++i)
         {
             auto* section=g.GetControlWithTag(panelTag+i)->As<SectionControl>();
@@ -88,7 +102,7 @@ private:
             section->Hide(!visible);
             if(visible)
             {
-                section->setMobileHeading(synth.heading(i),focused());
+                section->setHeading(synth.heading(i),focused(),layout.scale);
                 section->SetTargetAndDrawRECTs(rect(synth.panels[i]));
             }
             const auto& controls=editorPanels()[i].controls;
@@ -96,7 +110,16 @@ private:
             {
                 auto* control=g.GetControlWithTag(parameterTag+controls[cell].parameter);
                 control->Hide(!visible);
-                if(visible) control->SetTargetAndDrawRECTs(rect(synth.control(i,cell)));
+                if(!visible) continue;
+                auto bounds=rect(synth.control(i,cell));
+                if(focused())
+                {
+                    // Leave empty space in large cells available for swiping.
+                    const bool dial=dynamic_cast<PanelKnobControl*>(control)!=nullptr;
+                    bounds=bounds.GetCentredInside(std::min(bounds.W(),(dial ? 144.f : 220.f)/layout.scale),
+                                                   std::min(bounds.H(),(dial ? 144.f : 68.f)/layout.scale));
+                }
+                control->SetTargetAndDrawRECTs(bounds);
             }
         }
         const auto timing=synth.delayTiming();
@@ -105,15 +128,18 @@ private:
             auto* control=g.GetControlWithTag(delayTimingTag+line);
             control->Hide(IsHidden() || timing.width==0);
             if(control->IsHidden()) continue;
-            const float size=std::min({timing.height*.28f,timing.width*.115f,14.f/layout.scale});
-            const float y=timing.y+timing.height*.5f+(line-1)*size*1.18f;
+            const float size=enabled ? std::min({timing.height*.28f,timing.width*.115f,14.f/layout.scale})
+                                     : Typography::auxiliary;
+            const float spacing=enabled ? size*1.18f : timing.height/3.f;
+            const float y=timing.y+timing.height*.5f+(line-1)*spacing;
             control->SetText(control->GetText().WithSize(size));
-            control->SetTargetAndDrawRECTs(IRECT(timing.x,y-size*.58f,timing.x+timing.width,y+size*.58f));
+            control->SetTargetAndDrawRECTs(IRECT(timing.x,y-spacing*.5f,timing.x+timing.width,y+spacing*.5f));
         }
     }
 
-    MobileEditorLayout layout{};
-    MobileSynthPage selected=MobileSynthPage::all;
+    SynthTabArea layout{};
+    bool enabled;
+    SynthTab selected=SynthTab::all;
     bool selectionMade=false;
     float startX=0, startY=0;
 };

@@ -289,6 +289,7 @@ inline constexpr EditorBounds editorCopyAToBBounds {628,82,52,30};
 inline constexpr EditorBounds editorCopyBToABounds {688,82,52,30};
 // Persistent controls stay outside the Synth/MIDI/Library view groups.
 inline constexpr EditorBounds editorDisplayScaleBounds {20,82,144,28};
+inline constexpr EditorBounds editorViewBounds {172,82,64,28};
 inline constexpr EditorBounds editorLibrarySummaryBounds {250,82,284,30};
 inline constexpr EditorBounds editorVersionBounds {700,802,224,28};
 inline constexpr EditorBounds editorOversamplingBounds {940,802,148,28};

@@ -1,51 +1,80 @@
 #pragma once
-#include "MobileEditorLayout.h"
+#include "EditorLayout.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 
 namespace synth1x::editor
 {
-enum class MobileSynthPage { all, osc, filter, voice, mod, fx };
-inline constexpr std::array<const char*,6> mobileSynthLabels{"All","OSC","Filter/Amp","Voice","Mod","FX"};
+enum class SynthTab { all, osc, filter, voice, mod, fx };
+inline constexpr std::array<const char*,6> synthTabLabels{"All","OSC","Filter/Amp","Voice","Mod","FX"};
 
-inline MobileSynthPage initialMobileSynthPage(int width,int height)
+// Map both edges from the original panel. Shared edges stay together, even
+// after many window resizes, and the knobs still draw in uniform units.
+inline EditorBounds mapEditorBounds(EditorBounds item,EditorBounds from,EditorBounds to)
 {
-    return std::min(width,height)>=600 ? MobileSynthPage::all : MobileSynthPage::osc;
+    const auto x=[&](int edge) {return to.x+((edge-from.x)*to.width+from.width/2)/from.width;};
+    const auto y=[&](int edge) {return to.y+((edge-from.y)*to.height+from.height/2)/from.height;};
+    return {x(item.x),y(item.y),x(item.x+item.width)-x(item.x),y(item.y+item.height)-y(item.y)};
 }
 
-inline EditorBounds mobileSynthTabs(const MobileEditorLayout& layout)
+// The host supplies the available area and the original All arrangement.
+// Individual tabs use the same grid on every platform.
+struct SynthTabArea
 {
-    return {20,124,layout.width-40,std::clamp(int(std::lround(44/layout.scale)),40,122)};
+    EditorBounds bounds;
+    float scale;
+    std::array<EditorBounds,12> panels;
+
+    EditorBounds tabs() const
+    {
+        return {bounds.x,bounds.y,bounds.width,std::clamp(int(std::lround(44/scale)),40,122)};
+    }
+};
+
+inline SynthTabArea desktopSynthTabArea(float scale)
+{
+    // Keep small windows readable and let zoom above 100% enlarge everything.
+    SynthTabArea area{{20,124,1240,666},std::min(1.f,scale),{}};
+    for(std::size_t i=0;i<area.panels.size();++i)
+        area.panels[i]=editorPanels()[i].bounds;
+    return area;
 }
 
 // Only the strip and the background behind the controls receive gestures.
 // Use points so a swipe takes the same travel at any host zoom.
-inline MobileSynthPage mobileSynthGesture(MobileSynthPage page,EditorBounds tabs,float scale,
-                                         float x,float y,float endX,float endY)
+inline SynthTab synthTabGesture(SynthTab page,EditorBounds tabs,float scale,
+                               float x,float y,float endX,float endY)
 {
     const float dx=(endX-x)*scale, dy=(endY-y)*scale;
-    constexpr int count=int(mobileSynthLabels.size());
+    constexpr int count=int(synthTabLabels.size());
     if(std::abs(dx)>=36 && std::abs(dx)>1.5f*std::abs(dy))
-        return MobileSynthPage(std::clamp(int(page)+(dx<0 ? 1 : -1),0,count-1));
+        return SynthTab(std::clamp(int(page)+(dx<0 ? 1 : -1),0,count-1));
     if(std::hypot(dx,dy)<=10 && y>=tabs.y && y<tabs.y+tabs.height &&
        x>=tabs.x && x<tabs.x+tabs.width)
-        return MobileSynthPage(std::min(count-1,int((x-tabs.x)*count/tabs.width)));
+        return SynthTab(std::min(count-1,int((x-tabs.x)*count/tabs.width)));
     return page;
 }
 
-struct MobileSynthLayout
+struct SynthTabLayout
 {
-    using Page=MobileSynthPage;
+    using Page=SynthTab;
     std::array<EditorBounds,12> panels{};
     Page page;
     float scale;
 
-    MobileSynthLayout(const MobileEditorLayout& layout,Page selected)
-        : page(selected),scale(layout.scale)
+    SynthTabLayout(const SynthTabArea& layout,Page selected,bool enabled=true)
+        : page(enabled ? selected : Page::all),scale(layout.scale)
     {
-        const auto tabs=mobileSynthTabs(layout);
+        if(!enabled)
+        {
+            panels=layout.panels;
+            return;
+        }
+        const auto tabs=layout.tabs();
         const int top=tabs.y+tabs.height+8;
-        const EditorBounds area{tabs.x,top,tabs.width,layout.footer-top};
+        const EditorBounds area{tabs.x,top,tabs.width,layout.bounds.y+layout.bounds.height-top};
         const bool wide=area.width>area.height;
         const auto tile=[&](int x,int y,int width,int height,int columns,int rows) {
             const int w=area.width+10, h=area.height+8;
@@ -57,7 +86,7 @@ struct MobileSynthLayout
         {
             case Page::all:
                 for(std::size_t i=0;i<panels.size();++i)
-                    panels[i]=mapEditorBounds(layout.panels[i],{20,124,area.width,layout.footer-124},area);
+                    panels[i]=mapEditorBounds(layout.panels[i],layout.bounds,area);
                 break;
             case Page::osc:
                 panels[0]=area;

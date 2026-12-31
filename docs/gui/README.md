@@ -1,6 +1,6 @@
 # Editor behavior and visual contract
 
-Ordinary sound design belongs on one Synth surface with Synth1-inspired functional
+The default desktop Synth panel shows all sound controls in Synth1-inspired
 groups. In the wide layout, oscillators occupy the left column above adjacent
 Voice and Unison panels. Filter and Amplifier share the center column. The two
 LFOs stack above ARP in the right column.
@@ -102,11 +102,16 @@ software keyboard changes the logical height. Platform pixel scaling is accounte
 for separately. Bounds below the minimum scaled canvas
 size cannot contain the full canvas at the supported minimum scale.
 
+On desktop, use **View → Section Tabs** below the logo to give each group
+more space. The first tab, **All**, shows every section together. Choose
+**View → Full Panel** to recover the full height of the original panel.
+Synth1X saves the display mode in `settings.xml` for new instances and
+standalone launches. A fresh installation starts in **Full Panel**.
+
 [AUv3](../apple-auv3.md) takes its size from the host, with a minimum scale of
-0.2. On iPhone and iPad, **Synth** opens on **All** when both dimensions of
-the editor are at least 600 points. Smaller views start on **OSC**. **All**
-keeps the complete panel, with the effects wrapping into two rows in
-portrait. The other tabs give more space to related controls.
+0.2. On iPhone and iPad the section tabs are always present. **Synth** opens on
+**All** when both dimensions of the editor are at least 600 points. Smaller
+views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 
 | Tab | Sections |
 | --- | --- |
@@ -116,11 +121,12 @@ portrait. The other tabs give more space to related controls.
 | Mod | Both LFOs |
 | FX | Effect, chorus, delay and EQ |
 
-Tap a tab or swipe horizontally on the strip, a section heading or empty
-panel space. Swiping stops at the first or last tab. Drags that start on
+Click or tap a tab, or drag or swipe horizontally on the strip, a section
+heading or empty panel space. Navigation stops at the first or last tab. Drags that start on
 a control or key stay with it. Switching sections leaves held keys alone.
-The selection stays in the open editor when changing sounds, rotating the
-device or visiting MIDI and Library. It is not stored in the patch or AU state.
+The selection stays in the open editor when changing sounds, resizing,
+rotating the device or visiting MIDI and Library. The patch and host session
+store neither the display mode nor the selected section.
 
 All three iOS tabs fill the same area between the header and footer, so the
 tabs and keyboard stay in place when switching views. MIDI places Bend range

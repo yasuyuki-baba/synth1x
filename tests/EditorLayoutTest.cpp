@@ -351,8 +351,8 @@ TEST(EditorLayout, MidiRowsGroupSourceSensitivityAndDestinationWithoutOverlaps)
 
 TEST(EditorLayout, ComparisonActionsStayCompactBesideTheCurrentSoundDisplay)
 {
-    const std::array<EditorBounds,7> bounds{editorMasterVolumeBounds,editorPanBounds,editorPresetDisplayBounds,editorComparisonBounds,
-        editorCopyAToBBounds,editorCopyBToABounds,editorLibrarySummaryBounds};
+    const std::array bounds{editorMasterVolumeBounds,editorPanBounds,editorPresetDisplayBounds,editorComparisonBounds,
+        editorCopyAToBBounds,editorCopyBToABounds,editorLibrarySummaryBounds,editorDisplayScaleBounds,editorViewBounds};
     for(std::size_t i=0;i<bounds.size();++i) {
         EXPECT_GE(bounds[i].x,0);EXPECT_GE(bounds[i].y,0);
         EXPECT_LE(bounds[i].x+bounds[i].width,1280);EXPECT_LE(bounds[i].y+bounds[i].height,112);

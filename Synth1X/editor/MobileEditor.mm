@@ -1,7 +1,7 @@
 #include "../Synth1X.h"
 #include "EditorControlTags.h"
 #include "EditorControls.h"
-#include "MobileSynthControl.h"
+#include "SynthTabsControl.h"
 #include "EditorStyle.h"
 #include "editor/MobileEditorLayout.h"
 #include "editor/EditorPresetFile.h"
@@ -51,8 +51,8 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     if(auto* keyboard=graphics.GetControlWithTag(keyboardTag))
         keyboard->SetRECT(IRECT(20,y+42,w-20,y+122));
 
-    if(auto* tabs=graphics.GetControlWithTag(mobileSynthTag))
-        tabs->As<MobileSynthControl>()->resize(layout,width,height);
+    if(auto* tabs=graphics.GetControlWithTag(synthTabsTag))
+        tabs->As<SynthTabsControl>()->resize(layout.synthArea(),initialMobileSynthTab(width,height));
 
     const EditorBounds panel{20,124,w-40,layout.footer-124};
     const auto midi=mobileMidiLayout(panel);

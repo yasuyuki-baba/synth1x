@@ -4,9 +4,7 @@
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
-#ifdef OS_IOS
-#include "MobileSynthControl.h"
-#endif
+#include "SynthTabsControl.h"
 #include "editor/EditorInteraction.h"
 #include "editor/EditorValueDisplay.h"
 #include "editor/EditorTextFit.h"
@@ -146,25 +144,43 @@ void HeaderControl::Draw(IGraphics& g) {
     g.DrawLine(appearance.headerEdge,0,height-1,mRECT.R,height-1);
 }
 
+namespace {
+const SynthTabsControl* activeSynthTabs(const IGraphics& graphics)
+{
+    auto* control=graphics.GetControlWithTag(synthTabsTag);
+    auto* tabs=control ? control->As<SynthTabsControl>() : nullptr;
+    return tabs && tabs->tabbed() && tabs->layoutScale()>0 ? tabs : nullptr;
+}
+
+float fittedSize(IGraphics& g,const IText& text,const char* label,float width)
+{
+    IRECT measured;
+    g.MeasureText(text,label,measured);
+    return text.mSize*std::min(1.f,width/std::max(1.f,measured.W()));
+}
+}
+
 SectionControl::SectionControl(const synth1x::editor::EditorPanel& section)
     : IControl(rect(section.bounds)), section(section) { mIgnoreMouse=true; }
+
+void SectionControl::setHeading(int height,bool detail,float scale)
+{
+    focused=detail;
+    headingHeight=float(height);
+    headingFont=detail ? std::min(height*.72f,16.f/scale) : std::min(height*.55f,Typography::heading);
+}
 
 void SectionControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this,section.title);
     const auto surface=appearance.panel;
     g.FillRoundRect(surface,mRECT,3.f);
     g.DrawRoundRect(appearance.border,mRECT,3.f,nullptr,0.5f);
-#ifdef OS_IOS
     const float height=headingHeight;
-    const float font=focused ? std::min(height*.72f,16.f/g.GetDrawScale()) : std::min(height*.55f,Typography::heading);
-#else
-    constexpr float height=32.f, font=Typography::heading;
-#endif
     const auto heading=IRECT(mRECT.L+12,mRECT.T+height*.25f,mRECT.R-10,mRECT.T+height*.8125f);
-    g.DrawText(IText(font,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
+    g.DrawText(IText(headingFont,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
     g.DrawLine(appearance.border,heading.L,mRECT.T+height-2,heading.R,mRECT.T+height-2,nullptr,0.5f);
-#ifdef OS_IOS
     if(focused) return; // Overview decorations follow the original cell arrangement.
+#ifdef OS_IOS
     if(std::string_view(section.title)=="MIDI") {
         const auto midi=mobileMidiLayout({int(mRECT.L),int(mRECT.T),int(mRECT.W()),int(mRECT.H())});
         for(const auto& divider:midi.dividers)g.FillRect(appearance.border,rect(divider));
@@ -178,14 +194,22 @@ void SectionControl::Draw(IGraphics& g) {
         g.FillRoundRect(appearance.groupPanel,local(group),3.f);
         g.DrawRoundRect(appearance.border,local(group),3.f,nullptr,0.5f);
     }
-    for(const auto& divider:synth1x::editor::editorPanelDividers(section))
+    for(auto divider:synth1x::editor::editorPanelDividers(section)) {
+        // In All the dials are centered in each cell, including their readouts.
+        if(std::string_view(section.title)=="AMPLIFIER" && activeSynthTabs(g))
+            divider.y=editorControlBounds(section,4).y;
         g.FillRect(appearance.border,local(divider));
+    }
 }
 
 PanelKnobControl::PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style)
     : IVKnobControl(bounds,parameter,label,style.WithColor(kBG,COLOR_TRANSPARENT)
         .WithLabelText(style.labelText.WithSize(Typography::label))
         .WithValueText(style.valueText.WithSize(Typography::value)),true,false) {
+#ifdef OS_IOS
+    // Header and MIDI knobs also use the entire touch target on iOS.
+    tabbed=true;
+#endif
     mTrackToHandleDistance=2.5f;
     SetTooltip("Drag to adjust. Click value to edit the original source number.");
 }
@@ -197,26 +221,8 @@ void PanelKnobControl::OnMouseDblClick(float x,float y,const IMouseMod& mod) {
         IVKnobControl::OnMouseDblClick(x,y,mod);
 }
 
-#ifdef OS_IOS
-namespace {
-bool focusedSynth(const IGraphics& graphics)
+void PanelKnobControl::resizeSynthKnob(IGraphics& g,float scale,bool detail)
 {
-    auto* tabs=graphics.GetControlWithTag(mobileSynthTag);
-    return tabs && tabs->As<MobileSynthControl>()->focused();
-}
-
-float fittedSize(IGraphics& g,const IText& text,const char* label,float width)
-{
-    IRECT measured;
-    g.MeasureText(text,label,measured);
-    return text.mSize*std::min(1.f,width/std::max(1.f,measured.W()));
-}
-}
-
-void PanelKnobControl::resizeSynthKnob(IGraphics& g)
-{
-    const float scale=g.GetDrawScale();
-    const bool detail=focusedSynth(g);
     // Short landscape cells have room beside the dial for both text lines.
     const bool side=detail && mRECT.H()*scale<66.f && mRECT.W()>mRECT.H()*1.5f;
     const float font=std::min(mRECT.H()*(side ? .3f : .21f),detail ? 16.f/scale : Typography::label);
@@ -244,7 +250,6 @@ void PanelKnobControl::resizeSynthKnob(IGraphics& g)
     // IVKnobControl uses half the dial diameter as the drag length.
     SetGearing(std::max(4.f,260.f/(mWidgetBounds.W()*scale)));
 }
-#endif
 
 void PanelKnobControl::OnResize() {
     IVKnobControl::OnResize();
@@ -258,14 +263,21 @@ void PanelKnobControl::OnResize() {
         mValueBounds=IRECT(mRECT.L,mRECT.B-28,mRECT.R,mRECT.B);
         return;
     }
-#ifdef OS_IOS
     const int parameter=GetParamIdx();
     if(parameter!=50 && parameter!=51 && parameter!=editorPanControl.parameter &&
        parameter!=editorMasterVolumeControl.parameter && GetUI()) {
-        resizeSynthKnob(*GetUI());
-        return;
+        if(const auto* tabs=activeSynthTabs(*GetUI())) {
+            tabbed=true;
+            resizeSynthKnob(*GetUI(),tabs->layoutScale(),tabs->focused());
+            return;
+        }
+        if(tabbed) {
+            tabbed=false;
+            mStyle.labelText=mStyle.labelText.WithSize(Typography::label).WithAlign(EAlign::Center);
+            mStyle.valueText=mStyle.valueText.WithSize(Typography::value).WithAlign(EAlign::Center);
+            SetGearing(DEFAULT_GEARING);
+        }
     }
-#endif
     const float diameter=static_cast<float>(synth1x::editor::editorKnobDiameter(GetParamIdx(),static_cast<int>(mRECT.H())));
     mLabelBounds=IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+16);
     mWidgetBounds=IRECT(mRECT.MW()-diameter/2,mRECT.T+17,mRECT.MW()+diameter/2,mRECT.T+17+diameter);
@@ -278,9 +290,7 @@ void PanelKnobControl::DrawValue(IGraphics& g,bool mouseOver) {
     const auto value=synth1x::editor::editorValueDisplay(GetParamIdx(),GetParam()->FromNormalized(GetValue()));
     const auto blend=GetBlend();
     auto text=mStyle.valueText;
-#ifdef OS_IOS
-    text=text.WithSize(fittedSize(g,text,value.c_str(),mValueBounds.W()-4));
-#endif
+    if(tabbed) text=text.WithSize(fittedSize(g,text,value.c_str(),mValueBounds.W()-4));
     g.DrawText(text,value.c_str(),mValueBounds,&blend);
 }
 
@@ -321,16 +331,14 @@ void SourceChoiceControl::Draw(IGraphics& g) {
     float size=large ? 22.f : Typography::button;
     auto caption=IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+(large ? 28 : 16));
     auto box=IRECT(mRECT.L+4,mRECT.T+(large ? 36 : 20),mRECT.R-4,large ? mRECT.B-4 : std::min(mRECT.B-4,mRECT.T+48));
-#ifdef OS_IOS
-    if(!midiChoice) {
-        const float font=std::min(mRECT.H()*.27f,focusedSynth(g) ? 16.f/g.GetDrawScale() : Typography::label);
+    if(const auto* tabs=activeSynthTabs(g); tabs && !midiChoice) {
+        const float font=std::min(mRECT.H()*.27f,tabs->focused() ? 16.f/tabs->layoutScale() : Typography::label);
         size=font;
         labelText=labelText.WithSize(fittedSize(g,labelText.WithSize(font),label,mRECT.W()-4));
         const float y=mRECT.MH()-font*1.75f;
         caption=IRECT(mRECT.L,y,mRECT.R,y+font*1.25f);
         box=IRECT(mRECT.L+4,y+font*1.5f,mRECT.R-4,y+font*3.5f);
     }
-#endif
     g.DrawText(labelText,label,caption);
     g.FillRoundRect(appearance.control,box,3.f);
     g.DrawRoundRect(appearance.controlEdge,box,3.f,nullptr,0.5f);
@@ -778,7 +786,7 @@ void drawChoiceField(IGraphics& g,const IRECT& bounds,const char* title,float la
                      const NativeAppearance& appearance,const IColor& labelColor)
 {
     const IText label{Typography::auxiliary,labelColor,"Synth1XUI"};
-    g.DrawText(label,title,IRECT(bounds.L,bounds.T,bounds.L+labelWidth-2,bounds.B));
+    if(labelWidth>0) g.DrawText(label,title,IRECT(bounds.L,bounds.T,bounds.L+labelWidth-2,bounds.B));
     const auto box=IRECT(bounds.L+labelWidth,bounds.T,bounds.R,bounds.B);
     g.FillRoundRect(appearance.panel,box,3.f);
     g.DrawRoundRect(appearance.controlEdge,box,3.f,nullptr,.5f);
@@ -788,20 +796,20 @@ void drawChoiceField(IGraphics& g,const IRECT& bounds,const char* title,float la
 }
 }
 
-FooterChoiceControl::FooterChoiceControl(const IRECT& bounds,const char* title,float width,
+ChoiceFieldControl::ChoiceFieldControl(const IRECT& bounds,const char* title,float width,
                                        const char* value,IActionFunction callback)
     : IControl(bounds),label(title),text(value),labelWidth(width),action(std::move(callback)) {}
 
-void FooterChoiceControl::Draw(IGraphics& g) {
+void ChoiceFieldControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this);
     drawChoiceField(g,mRECT,label.c_str(),labelWidth,text.c_str(),appearance,appearance.muted);
 }
 
-void FooterChoiceControl::OnMouseDown(float,float,const IMouseMod&) {
+void ChoiceFieldControl::OnMouseDown(float,float,const IMouseMod&) {
     if(action)action(this);
 }
 
-void FooterChoiceControl::setText(const char* value) {
+void ChoiceFieldControl::setText(const char* value) {
     if(text==value)return;
     text=value;SetDirty(false);
 }

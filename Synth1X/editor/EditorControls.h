@@ -4,6 +4,7 @@
 #include "editor/EditorLibraryFilters.h"
 #include "IControls.h"
 #include "editor/EditorLayout.h"
+#include "editor/EditorTypography.h"
 #include "editor/EditorPalette.h"
 #include "editor/EditorPresetDisplay.h"
 #include "host/PatchCatalog.h"
@@ -100,23 +101,20 @@ class SectionControl final : public IControl
 public:
     explicit SectionControl(const EditorPanel& section);
     void Draw(IGraphics& graphics) override;
-#ifdef OS_IOS
-    void setMobileHeading(int height,bool detail) { headingHeight=float(height);focused=detail; }
-#endif
+    void setHeading(int height,bool detail,float scale);
 private:
     const EditorPanel& section;
-#ifdef OS_IOS
-    float headingHeight=32.f;
+    float headingHeight=32.f,headingFont=EditorTypography::heading;
     bool focused=false;
-#endif
 };
 
 class PanelKnobControl final : public IVKnobControl
 {
 public:
-#ifdef OS_IOS
-    bool IsHit(float x,float y) const override { return mRECT.Contains(x,y); }
-#endif
+    bool IsHit(float x,float y) const override
+    {
+        return tabbed ? mRECT.Contains(x,y) : IVKnobControl::IsHit(x,y);
+    }
     PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style);
     void OnMouseDblClick(float x,float y,const IMouseMod& mod) override;
     void OnResize() override;
@@ -124,10 +122,9 @@ public:
     void DrawHandle(IGraphics& graphics,const IRECT& bounds) override;
     void DrawPointer(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
     void DrawIndicatorTrack(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
-#ifdef OS_IOS
 private:
-    void resizeSynthKnob(IGraphics& graphics);
-#endif
+    bool tabbed=false;
+    void resizeSynthKnob(IGraphics& graphics,float scale,bool detail);
 };
 
 // Selectors retain original source words and their host automation ranges.
@@ -237,10 +234,10 @@ private:
     std::string placeholder;
 };
 
-class FooterChoiceControl final : public IControl
+class ChoiceFieldControl final : public IControl
 {
 public:
-    FooterChoiceControl(const IRECT& bounds,const char* label,float labelWidth,
+    ChoiceFieldControl(const IRECT& bounds,const char* label,float labelWidth,
                         const char* text,IActionFunction action);
     void Draw(IGraphics& graphics) override;
     void OnMouseDown(float x,float y,const IMouseMod& mod) override;

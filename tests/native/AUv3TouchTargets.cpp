@@ -1,7 +1,7 @@
 // Convert the hosted AU view's screen bounds to AXe taps in UIKit points.
 #include "editor/EditorLibraryColumns.h"
 #include "editor/EditorTypography.h"
-#include "editor/MobileSynthLayout.h"
+#include "editor/MobileEditorLayout.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -45,11 +45,11 @@ int main(int argc, char** argv)
     std::putchar(',');
     menu(header.save, "save", "export", 2);
     // Sample the active fill above the label, inside the same cell we tap.
-    const auto tabs = mobileSynthTabs(layout);
-    for (std::size_t i = 0; i < mobileSynthLabels.size(); ++i)
+    const auto tabs = layout.synthArea().tabs();
+    for (std::size_t i = 0; i < synthTabLabels.size(); ++i)
     {
         std::putchar(',');
-        tap(layout, mobileSynthLabels[i], tabs.x + tabs.width * (i + 0.5) / mobileSynthLabels.size(),
+        tap(layout, synthTabLabels[i], tabs.x + tabs.width * (i + 0.5) / synthTabLabels.size(),
             tabs.y + tabs.height * 0.2);
     }
     // Showing the keyboard can change the scale and the footer position.

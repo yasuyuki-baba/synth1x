@@ -1,17 +1,13 @@
 #pragma once
-#include "EditorLayout.h"
+#include "SynthTabLayout.h"
 #include "EditorResize.h"
 #include <array>
 
 namespace synth1x::editor
 {
-// Map both edges from the original panel. Shared edges stay together, even
-// after many window resizes, and the knobs still draw in uniform units.
-inline EditorBounds mapEditorBounds(EditorBounds item,EditorBounds from,EditorBounds to)
+inline SynthTab initialMobileSynthTab(int width,int height)
 {
-    const auto x=[&](int edge) {return to.x+((edge-from.x)*to.width+from.width/2)/from.width;};
-    const auto y=[&](int edge) {return to.y+((edge-from.y)*to.height+from.height/2)/from.height;};
-    return {x(item.x),y(item.y),x(item.x+item.width)-x(item.x),y(item.y+item.height)-y(item.y)};
+    return std::min(width,height)>=600 ? SynthTab::all : SynthTab::osc;
 }
 
 struct MobileLibraryHeader
@@ -32,6 +28,8 @@ struct MobileEditorLayout
     int width,height,footer;
     float scale;
     std::array<EditorBounds,12> panels;
+
+    SynthTabArea synthArea() const { return {{20,124,width-40,footer-124},scale,panels}; }
 };
 
 // The host supplies points. Choose the arrangement which gives the controls
