@@ -1,4 +1,5 @@
 #pragma once
+#include "serialization/PatchFileName.h"
 #include <array>
 #include <string_view>
 #include <cctype>
@@ -68,23 +69,25 @@ enum class LibraryFileKind
 
 inline std::string libraryExtension(const std::filesystem::path& path)
 {
-    const auto bytes = path.extension().u8string();
-    std::string extension(bytes.begin(), bytes.end());
-    for(auto& c : extension)
-        if(static_cast<unsigned char>(c) < 128)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return extension;
+    const auto name = libraryPathUtf8(path.filename());
+    const auto extension = libraryFileExtension(name);
+    return extension.size() < name.size() ? extension : std::string{};
+}
+
+inline std::filesystem::path libraryStem(const std::filesystem::path& path)
+{
+    return libraryExtension(path) == presetExtension ? path.stem().stem() : path.stem();
 }
 
 inline bool isXmlPatchFile(const std::filesystem::path& path)
 {
-    return libraryExtension(path) == ".sy1x";
+    return isXmlPatchExtension(libraryExtension(path));
 }
 
 inline LibraryFileKind libraryFileKind(const std::filesystem::path& path)
 {
     const auto extension = libraryExtension(path);
-    if(extension == ".sy1" || extension == ".sy1x") return LibraryFileKind::patch;
+    if(extension == ".sy1" || isXmlPatchExtension(extension)) return LibraryFileKind::patch;
     if(extension == ".zip") return LibraryFileKind::zip;
     if(extension == ".rar") return LibraryFileKind::rar;
     if(extension == ".7z") return LibraryFileKind::sevenZip;

@@ -39,7 +39,15 @@ synth1x::host::LibraryUrlResponse fetchLibraryUrl(const synth1x::host::LibraryUr
     return {std::move(request.bytes), {std::move(request.etag), std::move(request.lastModified)}, request.notModified};
 }
 
-constexpr auto urlHint = "Paste a direct HTTPS link to a .sy1x, .sy1, .zip, .rar or .7z file and press Enter";
+constexpr auto urlHint = "Paste a direct HTTPS link to a .sy1x.xml, .sy1x, .sy1, .zip, .rar or .7z file and press Enter";
+#if defined(OS_MAC)
+// AppKit filters by the last extension. The library checks the complete suffix.
+constexpr auto importTypes = "xml sy1x sy1 zip rar 7z";
+constexpr auto saveType = "xml";
+#elif !defined(OS_IOS)
+constexpr auto importTypes = "sy1x.xml sy1x sy1 zip rar 7z";
+constexpr auto saveType = "sy1x.xml";
+#endif
 std::vector<synth1x::editor::EditorBankMenuRow> libraryBankRows(const std::vector<synth1x::host::CatalogBank>& banks)
 {
     std::vector<std::pair<std::string,std::string>> entries;
@@ -145,7 +153,7 @@ void Synth1X::refreshBrowser()
         control->SetTooltip(bankLabel.c_str());
     }
     if(auto* control=graphics->GetControlWithTag(librarySearchTag))
-        control->SetTooltip("Search names, banks and tags. Use several words to narrow results. Drop .sy1x, .sy1, .zip, .rar or .7z files onto the sound list to add sounds.");
+        control->SetTooltip("Search names, banks and tags. Use several words to narrow results. Drop .sy1x.xml, .sy1x, .sy1, .zip, .rar or .7z files onto the sound list to add sounds.");
     const auto& selectedTags=libraryFilter.selectedTags;
     const auto tagLabel=selectedTags.empty() ? std::string("All tags") : selectedTags.size()==1 ? selectedTags.front() : "Tags: "+std::to_string(selectedTags.size())+" (all)";
     if(auto* control=graphics->GetControlWithTag(tagFilterTag)) {
@@ -1020,7 +1028,7 @@ void Synth1X::promptForImport(bool folder)
     if (folder)
         graphics->PromptForDirectory(path, accept);
     else
-        graphics->PromptForFile(file, path, EFileAction::Open, "sy1x sy1 zip rar 7z", accept);
+        graphics->PromptForFile(file, path, EFileAction::Open, importTypes, accept);
 #endif
 }
 
@@ -1056,7 +1064,7 @@ void Synth1X::savePreset(PresetAction action)
             if (matches)
             {
                 auto destination = selected->file;
-                destination.replace_extension(synth1x::editor::presetExtension);
+                destination.replace_extension(synth1x::presetExtension);
                 writePreset(destination, true, selected);
                 return;
             }
@@ -1065,7 +1073,7 @@ void Synth1X::savePreset(PresetAction action)
 
     const std::weak_ptr<int> lifetime = dialogLifetime;
     const auto generation = browserGeneration.load();
-    const auto filename = synth1x::editor::suggestedPresetName(currentPatch) + synth1x::editor::presetExtension;
+    const auto filename = synth1x::editor::suggestedPresetName(currentPatch) + synth1x::presetExtension;
     // Export the sound as it was when the user opened the picker. Leave
     // selection, A/B slots and the edit baseline alone, even after a switch.
     std::optional<std::string> exportText;
@@ -1104,7 +1112,7 @@ void Synth1X::savePreset(PresetAction action)
 #else
     const auto root = exportText ? std::string{} : synth1x::host::libraryPathUtf8(catalog.root());
     WDL_String file(filename.c_str()), path(root.c_str());
-    ui->PromptForFile(file, path, EFileAction::Save, "sy1x",
+    ui->PromptForFile(file, path, EFileAction::Save, saveType,
         [this, lifetime, generation, exportText](const WDL_String& chosen, const WDL_String&) {
             if (lifetime.expired() || !chosen.GetLength()) return;
             if (!exportText && generation != browserGeneration.load())
@@ -1114,14 +1122,39 @@ void Synth1X::savePreset(PresetAction action)
                 return;
             }
             std::filesystem::path destination(std::u8string(chosen.Get(), chosen.Get() + chosen.GetLength()));
-            // A typed legacy suffix never authorizes replacing a .sy1 file.
+            const auto picked = synth1x::host::libraryPathUtf8(destination.filename());
+            const auto saveName = synth1x::editor::presetSaveFilename(picked);
+            if (saveName.empty())
+            {
+                browserStatus = "Enter a valid preset name.";
+                refreshBrowser();
+                return;
+            }
             // Recheck collisions whenever the picker confirmed a different path.
-            bool confirm = !synth1x::host::isXmlPatchFile(destination);
-            if (synth1x::host::libraryExtension(destination) == ".sy1")
-                destination.replace_extension(synth1x::editor::presetExtension);
-            else if (confirm)
-                destination += synth1x::editor::presetExtension;
-#ifdef OS_LINUX
+            bool confirm = saveName != picked;
+            if (confirm)
+                destination.replace_filename(std::u8string(saveName.begin(), saveName.end()));
+#if defined(SYNTH1X_AUV3_BUILD) && defined(OS_MAC)
+            // The sandbox may grant export access to only the exact file
+            // selected in AppKit. Let the user confirm the corrected name.
+            if (confirm && exportText)
+            {
+                WDL_String corrected(saveName.c_str()), folder(synth1x::host::libraryPathUtf8(destination.parent_path()).c_str());
+                GetUI()->PromptForFile(corrected, folder, EFileAction::Save, saveType,
+                    [this, lifetime, exportText](const WDL_String& exact, const WDL_String&) {
+                        if (lifetime.expired() || !exact.GetLength()) return;
+                        const std::filesystem::path file(std::u8string(exact.Get(), exact.Get() + exact.GetLength()));
+                        if (synth1x::host::libraryExtension(file) == synth1x::presetExtension)
+                            writePreset(file, false, nullptr, exportText);
+                        else
+                        {
+                            browserStatus = "Keep the .sy1x.xml suffix when exporting.";
+                            refreshBrowser();
+                        }
+                    });
+                return;
+            }
+#elif defined(OS_LINUX)
             // The pinned GTK file chooser does not enable overwrite confirmation.
             confirm = true;
 #endif
@@ -1193,7 +1226,7 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
                 refreshBrowser();
                 return;
             }
-            const auto name = title.empty() ? synth1x::host::libraryPathUtf8(destination.stem()) : title;
+            const auto name = title.empty() ? synth1x::host::libraryPathUtf8(synth1x::host::libraryStem(destination)) : title;
             synth1x::host::PresetBrowserState snapshot;
             const auto text = presetText(name, generation, &snapshot);
             const auto relative = std::filesystem::weakly_canonical(destination)
@@ -1226,7 +1259,7 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
     };
     if (original && replace)
     {
-        browserStatus = "The .sy1x file already exists. Use Save as.";
+        browserStatus = "The .sy1x.xml file already exists. Use Save as.";
         refreshBrowser();
         return;
     }

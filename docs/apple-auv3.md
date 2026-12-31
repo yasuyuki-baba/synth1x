@@ -79,7 +79,7 @@ Normal launches still use live audio.
 - After the tab checks, [the Files test](../tools/smoke_auv3_files.py) returns
   to portrait and taps **Add... → Add files...**. It opens the local Synth1X
   folder in the system picker, imports `Demo.sy1` and loads its first
-  Library row. **Save → Export...** writes `Smoke tone.sy1x` to the same
+  Library row. **Save → Export...** writes `Smoke tone.sy1x.xml` to the same
   folder. The test checks the converted patch name, version and controls,
   imports the copy again and compares the files in the App Group byte for
   byte. The `-files-` screenshots show the pickers and the loaded sound.

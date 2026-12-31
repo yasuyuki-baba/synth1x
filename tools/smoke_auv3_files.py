@@ -16,7 +16,7 @@ def find(items, name):
         title = normalize(label)
         if title == normalize(name):
             return point
-        if name.endswith((".sy1", ".sy1x")) and title.startswith(normalize(name.rsplit(".", 1)[0].split()[0])):
+        if name.endswith((".sy1", ".sy1x", ".sy1x.xml")) and title.startswith(normalize(name.rsplit(".", 1)[0].split()[0])):
             return point
         if name == "Synth1X" and title.startswith("synth") and len(title) > 5:
             return point
@@ -130,7 +130,7 @@ def check_files(udid, family, documents, library, results, points, screen, fixtu
 
     print(f"{family} Files tap targets: {points}", flush=True)
     source = documents / "Demo.sy1"
-    exported = documents / "Smoke tone.sy1x"
+    exported = documents / "Smoke tone.sy1x.xml"
     if source.resolve().parent == library.resolve() or not (library / ".tags.cache").exists():
         raise RuntimeError(f"Expected separate Files and App Group locations, got {documents} and {library}")
     try:

@@ -23,7 +23,7 @@ Version 3 processor states render continuous controls without the Synth1 integer
 patch conversion. Versions 1 and 2 retain the legacy integer mapping. Validate saved values
 by stable parameter ID rather than XML child order or numeric text spelling.
 States for Synth1X version 200 patches retain `patchFormat="200"` and use the
-direct fractional mapping mode. The processor stores a loaded `.sy1x` patch in
+direct fractional mapping mode. The processor stores a loaded XML patch in
 `presetText` as version 200 lines, so existing state readers can recall it
 without parsing XML patch files. The file schema, patch format and processor
 state version are independent. The legacy p126 host range is unchanged.

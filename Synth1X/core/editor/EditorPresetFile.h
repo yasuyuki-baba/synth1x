@@ -1,12 +1,11 @@
 #pragma once
+#include "serialization/PatchFileName.h"
 #include <algorithm>
-#include <cctype>
 #include <string>
 #include <string_view>
 
 namespace synth1x::editor
 {
-inline constexpr char presetExtension[] = ".sy1x";
 inline constexpr std::size_t maxPresetNameBytes = 255 - std::string_view(presetExtension).size();
 
 inline bool presetFileCharacter(unsigned char c)
@@ -14,21 +13,33 @@ inline bool presetFileCharacter(unsigned char c)
     return c >= 32 && c != 127 && std::string_view("/\\:*?\"<>|").find(c) == std::string_view::npos;
 }
 
-inline void stripPresetExtension(std::string& name)
+// Some file pickers leave .xml outside the selected text. Pasting a full
+// filename can then yield Pad.sy1x.xml.xml or Pad.sy1.xml.
+inline std::string_view presetNameStem(std::string_view name)
 {
-    const auto dot = name.rfind('.');
-    if (dot == std::string::npos) return;
-    auto suffix = name.substr(dot);
-    for (char& c : suffix)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (suffix == ".sy1" || suffix == presetExtension)
-        name.resize(dot);
+    auto suffix = libraryFileExtension(name);
+    if (suffix == ".xml")
+    {
+        name.remove_suffix(suffix.size());
+        suffix = libraryFileExtension(name);
+    }
+    if (suffix == ".sy1" || isXmlPatchExtension(suffix))
+        name.remove_suffix(suffix.size());
+    return name;
+}
+
+inline std::string presetSaveFilename(const std::string& name)
+{
+    const auto stem = presetNameStem(name);
+    if (stem.find_first_not_of(' ') == stem.npos || stem.size() > maxPresetNameBytes) return {};
+    if (libraryFileExtension(name) == presetExtension) return name;
+    return std::string(stem) + presetExtension;
 }
 
 // Both Save as and Export suggest a single filename, even for imported titles.
 inline std::string suggestedPresetName(std::string title)
 {
-    stripPresetExtension(title);
+    title.resize(presetNameStem(title).size());
     for (auto& c : title)
         if (!presetFileCharacter(c)) c = '_';
     if (title.size() > maxPresetNameBytes || title.find_first_not_of(' ') == std::string::npos) return "Untitled";
@@ -44,7 +55,7 @@ inline std::string libraryPresetPath(std::string name, std::string_view folder)
                part.size() <= 255 &&
                std::all_of(part.begin(), part.end(), presetFileCharacter);
     };
-    stripPresetExtension(name);
+    name.resize(presetNameStem(name).size());
     if (!valid(name) || name.size() > maxPresetNameBytes) return {};
     std::string path;
     while (!folder.empty())

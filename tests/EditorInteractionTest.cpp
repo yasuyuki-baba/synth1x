@@ -325,10 +325,12 @@ TEST(EditorResize, ParentOwnedBoundsKeepTheEffectsAndFooterVisible)
 
 TEST(EditorPresetFile, NamesStayInsideTheLibraryAndExportsUseOneFilename)
 {
-    EXPECT_EQ(libraryPresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1x");
-    EXPECT_EQ(libraryPresetPath("Lead.SY1", ""), "Lead.sy1x");
-    EXPECT_EQ(libraryPresetPath("Lead.Sy1X", ""), "Lead.sy1x");
-    EXPECT_EQ(libraryPresetPath("A.B", "User/"), "User/A.B.sy1x");
+    EXPECT_EQ(libraryPresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.SY1", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.Sy1X", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.Sy1X.Xml", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.xml", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("A.B", "User/"), "User/A.B.sy1x.xml");
     EXPECT_EQ(suggestedPresetName("Lead/Bass:1"), "Lead_Bass_1");
     EXPECT_EQ(suggestedPresetName(""), "Untitled");
     EXPECT_EQ(suggestedPresetName("  .sy1"), "Untitled");
@@ -336,13 +338,25 @@ TEST(EditorPresetFile, NamesStayInsideTheLibraryAndExportsUseOneFilename)
     EXPECT_EQ(suggestedPresetName("Pad.Sy1"), "Pad");
     EXPECT_EQ(suggestedPresetName("Pad.sY1X"), "Pad");
     EXPECT_EQ(suggestedPresetName("../Bank"), "_._Bank");
-    for (auto name : {"", " ", ".sy1", ".sy1x", "..", "../Pad", "X/Y", "X\\Y", "Lead\n2", "C:Drive"})
+    for (auto name : {"", " ", ".sy1", ".sy1x", ".sy1x.xml", ".xml", "..", "../Pad", "X/Y", "X\\Y", "Lead\n2", "C:Drive"})
         EXPECT_TRUE(libraryPresetPath(name, "").empty()) << name;
     for (auto folder : {"..", "/outside", "Live//Pads", "X/../Y", ".hidden", "X\\Y", "C:/Sound"})
         EXPECT_TRUE(libraryPresetPath("Lead", folder).empty()) << folder;
-    EXPECT_EQ(libraryPresetPath(std::string(250, 'a'), "").size(), 255u);
-    EXPECT_TRUE(libraryPresetPath(std::string(251, 'a'), "").empty());
-    EXPECT_EQ(suggestedPresetName(std::string(251, 'a')), "Untitled");
+    EXPECT_EQ(libraryPresetPath(std::string(246, 'a'), "").size(), 255u);
+    EXPECT_TRUE(libraryPresetPath(std::string(247, 'a'), "").empty());
+    EXPECT_EQ(suggestedPresetName(std::string(247, 'a')), "Untitled");
+}
+
+TEST(EditorPresetFile, PickerNamesKeepOneCompoundSuffix)
+{
+    for (auto name : {"Warm Pad", "Warm Pad.sy1", "Warm Pad.sy1x", "Warm Pad.xml", "Warm Pad.sy1.xml",
+                      "Warm Pad.sy1x.xml", "Warm Pad.sy1x.xml.xml"})
+        EXPECT_EQ(presetSaveFilename(name), "Warm Pad.sy1x.xml") << name;
+    EXPECT_EQ(presetSaveFilename("Pad.v2.Sy1X.XML"), "Pad.v2.Sy1X.XML");
+    EXPECT_EQ(suggestedPresetName("Pad.v2.Sy1X.XML"), "Pad.v2");
+    EXPECT_EQ(presetSaveFilename("Pad.v2"), "Pad.v2.sy1x.xml");
+    EXPECT_TRUE(presetSaveFilename(".sy1x.xml").empty());
+    EXPECT_TRUE(presetSaveFilename(std::string(247, 'a')).empty());
 }
 
 TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)

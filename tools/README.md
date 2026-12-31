@@ -32,9 +32,10 @@ but omit LoadingProbe, the host benchmark and the tag probe.
 ## Automatic tag reports
 
 `tag_patches.py` runs the product's portable loading and inference code without
-starting a plugin or rendering audio. It accepts a `.sy1` or `.sy1x` patch, ZIP/RAR/7z bank or a
-recursive directory, and writes JSON with stable relative source IDs, exact source
-SHA-256 hashes, load errors, suggested tags and their reasons. Name words/categories
+starting a plugin or rendering audio. It accepts a patch (`.sy1`, `.sy1x.xml` or
+`.sy1x`), a ZIP/RAR/7z bank or a folder scanned recursively. It writes JSON
+with stable relative source IDs, exact source SHA-256 hashes, load errors,
+suggested tags and their reasons. Name words/categories
 and settings have distinct rule identifiers. Reports describe heuristic suggestions,
 not measured sound classification or an accuracy score. Manual tags and hidden-tag
 overrides are not applied to these diagnostic suggestions.

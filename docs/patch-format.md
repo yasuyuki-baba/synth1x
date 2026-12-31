@@ -1,9 +1,12 @@
 # Synth1X patch format
 
-Synth1X saves one sound as a UTF-8 XML file with the extension `.sy1x`.
-It also reads original Synth1 `.sy1` files and the version 200 text files
+Synth1X saves each sound as a UTF-8 XML file such as `Warm Pad.sy1x.xml`.
+The library recognizes the full `.sy1x.xml` suffix and ignores other `.xml`
+files. Existing `.sy1x` files use the same XML schema and remain readable.
+
+Synth1X also reads original Synth1 `.sy1` files and the version 200 text files
 written by earlier Synth1X releases. Synth1 and older Synth1X releases cannot
-open `.sy1x` files. See [saving and edited sounds](gui/patch-library.md#saving-and-edited-sounds)
+open XML patches. See [saving and edited sounds](gui/patch-library.md#saving-and-edited-sounds)
 for conversion and overwrite behavior.
 
 ## XML schema 1

@@ -114,7 +114,7 @@ std::vector<LibraryUrlSource> LibraryUrlCache::sources() const
         const auto source = parseLibraryUrl(record.url);
         if (record.filename != record.filename.filename() || name.empty() || name.front() == '.' ||
             name.find_first_of("/\\:") != std::string::npos ||
-            record.filename.extension() != source.filename.extension() ||
+            libraryExtension(record.filename) != libraryExtension(source.filename) ||
             record.digest.size() != 64 || !names.insert(record.filename).second)
             throw std::runtime_error("Invalid library URL destination.");
         record.validators = safeValidators(std::move(record.validators));
@@ -180,7 +180,7 @@ void LibraryUrlCache::write(const fs::path& destination, const std::string& byte
     }
     else
     {
-        if (destination.parent_path() != root || destination.extension() != download->path().extension() ||
+        if (destination.parent_path() != root || libraryExtension(destination) != libraryExtension(download->path()) ||
             fs::is_symlink(fs::symlink_status(destination)))
             throw std::runtime_error("Invalid library URL destination.");
         LibraryUrlSource record{destination.filename(), download->url, fingerprint(bytes),

@@ -55,6 +55,7 @@ TEST(LibraryUrl, RejectsNonDirectLinksCredentialsBadEscapesAndUnsafeNames)
         "https://example.org?next=/bank.zip", "https://example.org:65536/bank.zip",
         "https://user:pass@example.org/bank.zip", "https://example.org/download?file=bank.zip",
         "https://example.org/bank.zip/", "https://example.org/bank.txt#bank.zip",
+        "https://example.org/Lead.xml?name=Lead.sy1x.xml", "https://example.org/Lead.sy1x.bak.xml",
         "https://example.org/..%2fbank.zip", "https://example.org/a%5Cbank.zip",
         "https://example.org/.hidden.zip", "https://example.org/C%3Afile.sy1",
         "https://example.org/CON.zip", "https://example.org/lPt1.bank.zip",
@@ -488,8 +489,10 @@ TEST(LibraryUrl, XmlCacheKeepsDownloadedBytesAndRejectsInvalidRefresh)
     ASSERT_TRUE(processor.loadPatch(patch, error));
     const auto plain = processor.savePatch();
     const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(plain));
-    const auto source = parseLibraryUrl("https://example.org/Lead.SY1X?test=1");
+    const auto source = parseLibraryUrl("https://example.org/Lead.SY1X%2Exml?test=1");
+    EXPECT_EQ(source.filename, "Lead.SY1X.xml");
     EXPECT_EQ(source.limit, PatchLibrary::maximumPatchBytes);
+    EXPECT_NO_THROW(validateLibraryDownload(parseLibraryUrl("https://example.org/Lead.sy1x"), xml));
     auto oversized = synth1x::parseContinuousPatch(plain);
     oversized.name.assign(PatchLibrary::maximumNameBytes + 1, 'a');
     EXPECT_THROW(validateLibraryDownload(source, synth1x::formatXmlPatch(oversized)), std::runtime_error);
@@ -521,4 +524,38 @@ TEST(LibraryUrl, XmlCacheKeepsDownloadedBytesAndRejectsInvalidRefresh)
     ASSERT_TRUE(catalog.reload(error)) << error;
     ASSERT_EQ(catalog.patches().size(), 1u);
     EXPECT_EQ(catalog.patches().front().patch.text, processor.savePatch());
+}
+
+TEST(LibraryUrl, KeepBothNumbersTheStemAndRefreshesOnlyTheLinkedXmlPreset)
+{
+    testfiles::Directory library, settings;
+    const auto root = fs::canonical(library.path);
+    const auto source = parseLibraryUrl("https://example.org/Warm%20Pad.sy1x.xml");
+    const auto local = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch()));
+    DownloadedLibraryFile download(source, local);
+    LibraryUrlCache cache(root, settings.path);
+    EXPECT_THROW(cache.write(root / "Warm Pad.xml", local, false, &download), std::runtime_error);
+    EXPECT_FALSE(fs::exists(root / "Warm Pad.xml"));
+
+    PatchCatalog catalog(root, settings.path);
+    std::string id, error;
+    ASSERT_TRUE(catalog.saveFile(source.filename, local, false, id, error)) << error;
+    PresetImportResult imported;
+    ASSERT_TRUE(catalog.registerBatch({}, [](const auto&) { return ConflictChoice{FileConflict::keepBoth}; },
+                                      imported, &download));
+    ASSERT_EQ(catalog.urlSources().size(), 1u);
+    const auto copy = root / "Warm Pad (2).sy1x.xml";
+    EXPECT_EQ(catalog.urlSources().front().filename, copy.filename());
+    ASSERT_EQ(catalog.patches().size(), 2u);
+    auto updated = synth1x::parseXmlPatch(local);
+    updated.name = "New pad";
+    const auto xml = synth1x::formatXmlPatch(updated);
+    std::atomic<bool> stop{false};
+    const auto result = cache.refresh([&](const auto& link, const auto&) {
+        EXPECT_EQ(link.url, source.url);
+        return LibraryUrlResponse{xml, {}};
+    }, stop);
+    ASSERT_EQ(result.updated, 1u) << result.firstError;
+    EXPECT_EQ(readLibraryFile(root / source.filename, source.limit), local);
+    EXPECT_EQ(readLibraryFile(copy, source.limit), xml);
 }

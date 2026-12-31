@@ -445,11 +445,15 @@ TEST(PresetFiles, XmlSaveExportAndArchiveCachePreserveTheSound)
     const auto plain = processor.savePatch();
     const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(plain));
     PresetFiles files(library.path);
-    ASSERT_TRUE(files.save("New.sy1x", xml, false, id, error)) << error;
+    write(library.path / "Other.xml", xml);
+    write(library.path / "Palette.xml", "<Palette/>");
+    EXPECT_FALSE(files.exportCopy(library.path / "Palette.xml", xml, true, error));
+    EXPECT_EQ(readLibraryFile(library.path / "Palette.xml", 65536), "<Palette/>");
+    ASSERT_TRUE(files.save("New.sy1x.xml", xml, false, id, error)) << error;
     ASSERT_EQ(files.entries().size(), 1u);
     EXPECT_EQ(files.entries().front().text, xml);
-    EXPECT_EQ(readLibraryFile(library.path / "New.sy1x", 65536), xml);
-    const auto invalid = destination.path / "New.sy1x";
+    EXPECT_EQ(readLibraryFile(library.path / "New.sy1x.xml", 65536), xml);
+    const auto invalid = destination.path / "New.sy1x.xml";
     for (const auto& bad : {plain, std::string("<Synth1XPatch/>")})
     {
         write(invalid, bad);
@@ -457,7 +461,7 @@ TEST(PresetFiles, XmlSaveExportAndArchiveCachePreserveTheSound)
             return ConflictChoice{FileConflict::replace};
         });
         EXPECT_FALSE(result.errors.empty());
-        EXPECT_EQ(readLibraryFile(library.path / "New.sy1x", 65536), xml);
+        EXPECT_EQ(readLibraryFile(library.path / "New.sy1x.xml", 65536), xml);
     }
     const auto copy = destination.path / "Sound.Sy1X";
     EXPECT_TRUE(files.exportCopy(copy, xml, false, error)) << error;
@@ -466,7 +470,7 @@ TEST(PresetFiles, XmlSaveExportAndArchiveCachePreserveTheSound)
     EXPECT_FALSE(files.exportCopy(destination.path / "Sound.sy1", xml, true, error));
     EXPECT_EQ(readLibraryFile(copy, 65536), xml);
     ASSERT_TRUE(testfiles::zip(library.path / "Bank.zip", {{"1.sy1", patch}, {"2.sy1x", xml},
-                                                          {"3.sy1x", "Invalid XML"}}));
+                                                          {"3.sy1x.xml", "Invalid XML"}}));
     for (std::size_t pass = 0; pass < 2; ++pass)
     {
         std::size_t reused = 0;
@@ -478,4 +482,23 @@ TEST(PresetFiles, XmlSaveExportAndArchiveCachePreserveTheSound)
         EXPECT_EQ(files.entries()[1].archiveEntry, "2.sy1x");
         EXPECT_FALSE(files.entries()[2].error.empty());
     }
+}
+
+TEST(PresetFiles, KeepBothPreservesTheFullSuffixAndOnlyChangesTheStem)
+{
+    testfiles::Directory library, other;
+    const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch()));
+    const auto name = "Pad.v2.Sy1X.XML";
+    EXPECT_EQ(libraryStem(name), "Pad.v2");
+    EXPECT_EQ(libraryStem("Pad.v2.sy1x"), "Pad.v2");
+    write(other.path / name, xml);
+    write(library.path / name, xml);
+    write(library.path / "Pad.v2 (2).Sy1X.XML", xml);
+    PresetFiles files(library.path);
+    auto imported = files.import(other.path / name, [](const auto&) {
+        return ConflictChoice{FileConflict::keepBoth};
+    });
+    EXPECT_TRUE(imported.errors.empty());
+    EXPECT_EQ(files.entries().size(), 3u);
+    EXPECT_EQ(readLibraryFile(library.path / "Pad.v2 (3).Sy1X.XML", 65536), xml);
 }

@@ -51,7 +51,7 @@ void validateWrite(const fs::path& path, const std::string& text)
         throw std::runtime_error(failure);
 }
 // Bump this revision when archive decoding or catalog entry construction changes.
-constexpr std::string_view archiveCacheHeader = "archive cache 2\n";
+constexpr std::string_view archiveCacheHeader = "archive cache 3\n";
 constexpr std::size_t archiveCacheLimit = 128u * 1024u * 1024u;
 void appendArchiveField(std::string& record, std::string_view field)
 {
@@ -264,7 +264,7 @@ bool PresetFiles::scan(std::string &error, bool validateSources, std::size_t* re
             {
                 if (!admit({1, 0})) continue;
                 next.push_back(
-                    {identity(relative), libraryPathUtf8(file.stem()), relative, {}, {}, failure, file});
+                    {identity(relative), libraryPathUtf8(libraryStem(file)), relative, {}, {}, failure, file});
                 continue;
             }
             if (!admit(LibrarySize::bank(bank.patches()))) continue;
@@ -361,7 +361,7 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
         else
         {
             if (libraryFileKind(source) == LibraryFileKind::unsupported)
-                throw std::runtime_error("Choose a .sy1 or .sy1x file, ZIP, RAR, 7z or folder.");
+                throw std::runtime_error("Choose a .sy1, .sy1x.xml or .sy1x file, ZIP, RAR, 7z or folder.");
             files.push_back(source);
         }
         std::sort(files.begin(), files.end());
@@ -396,13 +396,14 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                         }
                         if (policy == FileConflict::keepBoth)
                         {
-                            auto original = destination;
+                            const auto stem = libraryStem(destination);
+                            const auto suffix = destination.filename().native().substr(stem.native().size());
                             for (unsigned n = 2; fs::exists(destination); ++n)
                             {
-                                auto sibling = original.stem();
+                                auto sibling = stem;
                                 sibling += " (" + std::to_string(n) + ")";
-                                sibling += original.extension();
-                                destination = original.parent_path() / sibling;
+                                sibling += suffix;
+                                destination.replace_filename(sibling);
                             }
                         }
                         else
@@ -446,7 +447,7 @@ bool PresetFiles::writePreset(const fs::path &relative, const std::string &text,
     {
         if (relative.empty() || relative.is_absolute() || libraryFileKind(relative) != LibraryFileKind::patch ||
             !inside(root, root / relative))
-            throw std::runtime_error("Save a .sy1x file inside the preset directory.");
+            throw std::runtime_error("Save a .sy1x.xml file inside the preset directory.");
         if (!exportCopy(root / relative, text, replace, error))
             return false;
         id = identity(libraryPathUtf8((root / relative).lexically_normal().lexically_relative(root)));
@@ -464,7 +465,7 @@ bool PresetFiles::exportCopy(const fs::path& destination, const std::string& tex
     try
     {
         if (!destination.is_absolute() || libraryFileKind(destination) != LibraryFileKind::patch)
-            throw std::runtime_error("Choose a .sy1x file.");
+            throw std::runtime_error("Choose a .sy1x.xml file.");
         validateWrite(destination, text);
         // The file picker can also select a linked preset inside the library.
         LibraryUrlCache(root, settings).write(destination, text, replace);

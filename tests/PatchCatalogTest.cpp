@@ -606,7 +606,7 @@ TEST(PatchCatalog, InferenceUsesResolvedDialsForLegacyAndContinuousSources) {
 TEST(PatchCatalog, ConvertingTextPresetMovesLatestTagsFavoritesAndAssignments)
 {
     CatalogFiles files;
-    const auto root = files.dir / "Library", source = root / "Pads/One.SY1", target = root / "Pads/One.sy1x";
+    const auto root = files.dir / "Library", source = root / "Pads/One.SY1", target = root / "Pads/One.sy1x.xml";
     fs::create_directories(source.parent_path());
     ProcessorBridge bridge;
     std::string error, id;
@@ -657,7 +657,7 @@ TEST(PatchCatalog, ConvertingTextPresetMovesLatestTagsFavoritesAndAssignments)
 TEST(PatchCatalog, ConversionRefusesStaleLinkedArchivedAndLegacyPresetsOrExistingTargets)
 {
     CatalogFiles files;
-    const auto root = files.dir / "Library", source = root / "One.sy1", target = root / "One.sy1x";
+    const auto root = files.dir / "Library", source = root / "One.sy1", target = root / "One.sy1x.xml";
     fs::create_directories(root);
     const auto text = ProcessorBridge{}.savePatch();
     const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(text));
@@ -716,7 +716,7 @@ TEST(PatchCatalog, ConversionRollsBackOnCatalogReloadFailure)
     EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
     EXPECT_NE(error.find("empty patch"), std::string::npos) << error;
     EXPECT_EQ(readLibraryFile(source, text.size()), text);
-    EXPECT_FALSE(fs::exists(root / "One.sy1x"));
+    EXPECT_FALSE(fs::exists(root / "One.sy1x.xml"));
     EXPECT_EQ(catalog.readProgramAssignment(8, error), original.id);
     fs::remove_all(broken);
     ASSERT_TRUE(catalog.reload(error)) << error;
@@ -739,15 +739,15 @@ TEST(PatchCatalog, ConversionRefusesSymlinkSubstitutionWhileConfirming)
     std::string error, id;
     ASSERT_TRUE(catalog.reload(error)) << error;
     const auto original = catalog.patches().at(0);
-    fs::create_symlink(files.dir / "Missing", root / "Pads/One.sy1x");
+    fs::create_symlink(files.dir / "Missing", root / "Pads/One.sy1x.xml");
     EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
-    ASSERT_TRUE(fs::is_symlink(root / "Pads/One.sy1x"));
-    fs::remove(root / "Pads/One.sy1x");
+    ASSERT_TRUE(fs::is_symlink(root / "Pads/One.sy1x.xml"));
+    fs::remove(root / "Pads/One.sy1x.xml");
     fs::rename(root / "Pads", outside);
     fs::create_directory_symlink(outside, root / "Pads");
     EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
     EXPECT_EQ(readLibraryFile(outside / "One.sy1", text.size()), text);
-    EXPECT_FALSE(fs::exists(outside / "One.sy1x"));
+    EXPECT_FALSE(fs::exists(outside / "One.sy1x.xml"));
 }
 #endif
 
@@ -951,7 +951,7 @@ TEST(PatchCatalog, PickedCopiesSurviveTemporaryFilesAndASecondInstanceCanRecallE
     const auto text = synth1x::formatXmlPatch(edited);
     std::string id;
     const auto destination = synth1x::editor::libraryPresetPath(edited.name, "Live/Leads");
-    EXPECT_EQ(destination, "Live/Leads/New Lead.sy1x");
+    EXPECT_EQ(destination, "Live/Leads/New Lead.sy1x.xml");
     ASSERT_TRUE(other.saveFile(destination, text, false, id, error)) << error;
     ASSERT_TRUE(other.setFavorite(id, true, error)) << error;
     ASSERT_TRUE(other.setTags(id, "Live", error)) << error;

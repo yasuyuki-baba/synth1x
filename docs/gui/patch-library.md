@@ -112,8 +112,9 @@ pick up changes from another instance. Use Files to
 ## Add from URL
 
 Choose **Add... → Add from URL...** and paste a direct HTTPS link to a
-`.sy1` or `.sy1x` patch or a `.zip`, `.rar` or `.7z` bank. On desktop, press Enter
-and confirm the file and site. On iPhone or iPad, tap **Download**.
+patch (`.sy1`, `.sy1x.xml` or `.sy1x`) or a bank (`.zip`, `.rar` or `.7z`).
+On desktop, press Enter and confirm the file and site. On iPhone or iPad,
+tap **Download**.
 Synth1X validates the download and caches the file in the current library.
 If the filename is taken, choose **Replace**, **Keep both** or **Skip**.
 Use **Cancel** in the header to stop the transfer.
@@ -149,8 +150,8 @@ add the URL again.
 
 ## Files and registration
 
-Choose **Add... → Add files...** to import a `.sy1` or `.sy1x` patch or a ZIP, RAR or
-7z bank. The desktop file picker accepts one file at a time. To add several,
+Choose **Add... → Add files...** to import a patch or a ZIP, RAR or 7z bank.
+The desktop file picker accepts one file at a time. To add several,
 drop them on the Library list. On iPhone and iPad, select one or more files
 in Files. **Add... → Add folder...** imports supported files in a folder and
 its subfolders.
@@ -159,8 +160,9 @@ Synth1X copies external files into the library and keeps the folder hierarchy.
 Import them again to pick up changes to the originals. Files already in the
 library are used in place.
 
-The configured user directory is recursively scanned for `.sy1` and `.sy1x`
-files, including entries in ZIP, RAR and 7z banks. External additions and replacements become visible on refresh or
+Synth1X scans the library folder, subfolders and archives for `.sy1`,
+`.sy1x.xml` and `.sy1x` files. It ignores other `.xml` files.
+External additions and replacements become visible on refresh or
 editor reopen. A manual Refresh requested during another library job is queued
 and rescans after that job completes. Archives remain single files: they are read in memory and never expanded
 or rewritten. Invalid sources remain visible with an error and do not prevent
@@ -179,7 +181,7 @@ unsupported and remain visible with a source error. The decoder working-memory
 limit is 256 MiB; decoded headers, solid folders and BCJ2 substreams must each fit
 the 64-MiB bank limit. Header entry counts are bounded before allocation.
 
-Loose `.sy1` and `.sy1x` files in the same folder share a bank, and
+Loose patches in the same folder share a bank, and
 archive entry subdirectories form banks under the archive's relative filename.
 For example, `Pads/Collection.zip/Analog/Soft` is distinct from
 `Leads/Collection.zip/Analog/Soft`. The bank menu shows directory and archive hierarchy in one indented list, without
@@ -197,8 +199,9 @@ resets the scroll/candidate. Empty directories are omitted. Files directly in th
 Bank paths use forward slashes on every platform. Empty folders are omitted.
 Grouping leaves sound IDs, tags, favorites, source text and original archive program
 ordinals unchanged. Archive directory grouping never expands or rewrites the archive.
-A physical filename conflict offers Replace, Keep both (numbered suffix), or Skip,
-with an apply-to-all option. Source text and sound titles do not determine
+A filename conflict offers **Replace**, **Keep both** or **Skip**, with an
+apply-to-all option. **Keep both** numbers the copy before the full suffix,
+as in `Warm Pad (2).sy1x.xml`. Source text and sound titles do not determine
 collisions. Two different filenames may intentionally contain identical sounds.
 
 After registration, the browser clears other filters and shows exactly that
@@ -213,12 +216,14 @@ editor with dialog lifetime guards.
 ## Saving and edited sounds
 
 The **Save** menu offers three ways to write the active A/B sound, including
-edits. All three write [Synth1X XML patches](../patch-format.md) (`.sy1x`),
-preserving fractional controls, reserved values and master volume.
+edits. All three write [Synth1X XML patches](../patch-format.md), preserving
+fractional controls, reserved values and master volume. New files use the
+full `.sy1x.xml` suffix, as in `Warm Pad.sy1x.xml`.
 
-- **Save** asks before overwriting a local `.sy1x` file. For a local Synth1X
-  `.sy1` file with `ver=200`, it offers to replace the file with a `.sy1x`
-  file in the same folder. Confirming saves the edits and transfers the
+- **Save** asks before overwriting a local `.sy1x.xml` or `.sy1x` file
+  in place. For a local Synth1X `.sy1` file with `ver=200`, it offers to
+  replace the file with a `.sy1x.xml` file in the same folder.
+  Confirming saves the edits and transfers the
   favorite, manual tags, hidden tags and Program Change assignments. Cancel
   to leave the original untouched. If the destination already exists or you
   want to keep both versions, choose **Save as...** and use a different name.
@@ -231,7 +236,9 @@ preserving fractional controls, reserved values and master volume.
 - **Export...** writes a copy to a location you choose. It leaves the current
   sound, library selection and `*` marker unchanged. The copy retains its sound
   name even if you change the filename. If you export into the library folder,
-  use **Refresh** to pick up the file.
+  use **Refresh** to pick up the file. In the sandboxed macOS version, keep the
+  full `.sy1x.xml` suffix. If the picker returns a different suffix, a second
+  save panel asks you to confirm the corrected filename.
 
 **Save** and **Save as...** stage the complete file before publishing it.
 A successful save selects and reveals the file and establishes a new baseline.
@@ -327,7 +334,7 @@ Metadata IDs use relative file plus archive-entry identity; safe encoded keys pr
 path/underscore collisions. Existing managed `banks/bank-*` directories and their
 metadata remain readable with their original IDs and ordinals. Only recognized
 legacy records are excluded from file indexing to avoid duplicates. Ordinary
-ZIP/RAR/7z banks and `.sy1` or `.sy1x` files remain discoverable alongside managed records.
+ZIP/RAR/7z banks and loose patches remain discoverable alongside managed records.
 
 | Platform | Default library folder |
 | --- | --- |

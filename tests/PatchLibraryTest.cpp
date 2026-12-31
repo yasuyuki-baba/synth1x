@@ -155,19 +155,22 @@ TEST(PatchLibrary, MixedArchiveKeepsItsOrderingColorsAndValidSiblings)
     patch.metadata = {"color=cyan"};
     const auto xml = synth1x::formatXmlPatch(patch);
     TemporaryFile file(".zip");
-    ASSERT_TRUE(writeZip(file.path, {{"Bank/10.sy1", ownedPatch}, {"Bank/2.Sy1X", xml},
-                                    {"Bank/3.sy1x", "Not XML"}, {"__MACOSX/4.sy1x", xml},
-                                    {"Bank/._2.sy1x", xml}, {"Other.xml", xml}}));
+    ASSERT_TRUE(writeZip(file.path, {{"Bank/10.sy1", ownedPatch}, {"Bank/2.Sy1X.Xml", xml},
+                                    {"Bank/3.sy1x.xml", "Not XML"}, {"__MACOSX/4.sy1x.xml", xml},
+                                    {"Bank/._2.sy1x.xml", xml}, {"Other.xml", xml}}));
     PatchLibrary bank;
     std::string error;
     ASSERT_TRUE(bank.openFile(file.path.string(), error)) << error;
     ASSERT_EQ(bank.patches().size(), 3u);
-    EXPECT_EQ(bank.patches()[0].entry, "Bank/2.Sy1X");
-    EXPECT_EQ(bank.patches()[0].name, "Bank/2.Sy1X  -  Bright & soft");
+    EXPECT_EQ(bank.patches()[0].entry, "Bank/2.Sy1X.Xml");
+    EXPECT_EQ(bank.patches()[0].name, "Bank/2.Sy1X.Xml  -  Bright & soft");
     EXPECT_EQ(bank.patches()[0].color, 0x00ffffu);
     EXPECT_EQ(bank.patches()[0].text, xml);
     EXPECT_FALSE(bank.patches()[1].error.empty());
     EXPECT_EQ(bank.patches()[2].text, ownedPatch);
+    EXPECT_FALSE(bank.openSource("NotXML.sy1x.xml", ownedPatch, error));
+    EXPECT_FALSE(bank.openSource("Other.xml", xml, error));
+    EXPECT_FALSE(bank.openSource("Pad.sy1x.xml.bak", xml, error));
     EXPECT_FALSE(bank.openSource("NotXML.sy1x", ownedPatch, error));
     EXPECT_FALSE(bank.openSource("NotText.sy1", xml, error));
     EXPECT_FALSE(bank.openSource("Bad.sy1x", "<Synth1XPatch/>", error));

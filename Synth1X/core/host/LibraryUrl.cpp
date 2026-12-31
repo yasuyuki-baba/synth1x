@@ -141,7 +141,7 @@ LibraryUrl parseLibraryUrl(const std::string& text)
     }
     const auto kind = libraryFileKind(filename);
     if (kind == LibraryFileKind::unsupported)
-        throw std::runtime_error("Use a direct link to a .sy1, .sy1x, .zip, .rar or .7z file.");
+        throw std::runtime_error("Use a direct link to a .sy1, .sy1x.xml, .sy1x, .zip, .rar or .7z file.");
     return {std::move(url), filename, kind == LibraryFileKind::patch ? PatchLibrary::maximumPatchBytes
                                                                     : PatchLibrary::maximumBankBytes};
 }

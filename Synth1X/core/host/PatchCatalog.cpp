@@ -467,7 +467,7 @@ bool PatchCatalog::replaceTextPatch(const CatalogPatch& original, const std::str
             throw std::runtime_error("The preset exceeds the file size limit.");
         const auto expected = formatContinuousPatch(parseXmlPatch(xml));
         auto destination = source;
-        destination.replace_extension(".sy1x");
+        destination.replace_extension(presetExtension);
         const auto newId = PresetFiles::identity(libraryPathUtf8(destination.lexically_relative(root)));
 
         // Count this as a replacement even at the library limit. Hold the
@@ -481,7 +481,7 @@ bool PatchCatalog::replaceTextPatch(const CatalogPatch& original, const std::str
             read(source, PatchLibrary::maximumPatchBytes) != original.patch.text)
             throw std::runtime_error("The original preset changed. Refresh or use Save as.");
         if (fs::exists(fs::symlink_status(destination)))
-            throw std::runtime_error("The .sy1x file already exists. Use Save as.");
+            throw std::runtime_error("The .sy1x.xml file already exists. Use Save as.");
         for (const auto& record : LibraryUrlCache(root, settings).sources()) {
             const auto linked = root / record.filename;
             std::error_code ignored;

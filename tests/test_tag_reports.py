@@ -114,13 +114,17 @@ class TagProbe(unittest.TestCase):
         source = ('<Synth1XPatch schemaVersion="1" patchFormat="200"><Metadata>'
                   '<Name>Test &amp; One</Name></Metadata><Dials>' + dials +
                   '</Dials></Synth1XPatch>').encode()
-        file = self.root / "patch.sy1x"
+        file = self.root / "patch.sy1x.xml"
         file.write_bytes(source)
+        (self.root / "unrelated.xml").write_bytes(source)
         archive = self.root / "bank.zip"
         with zipfile.ZipFile(archive, "w") as bank:
             bank.writestr("Nested/One.SY1X", source)
-        for path, count in ((file, 1), (archive, 1), (self.root, 2)):
+            bank.writestr("Nested/Two.Sy1X.Xml", source)
+            bank.writestr("Nested/Other.xml", source)
+        for path, count in ((file, 1), (archive, 2), (self.root, 3)):
             result = scan(path, self.probe)
+            self.assertEqual(result["summary"]["patches"], count)
             self.assertEqual(result["summary"]["valid"], count)
             for entry in result["patches"]:
                 self.assertEqual(entry["name"], "Test & One")
