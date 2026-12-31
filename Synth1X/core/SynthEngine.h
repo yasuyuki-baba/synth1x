@@ -94,7 +94,6 @@ namespace synth1x
         }
 
     private:
-        void initWaveTables (float sampleRate);
         int audioFactor=1;
         std::array<std::array<float,256*16>,2> oversampledAudio{};
         dsp::VoiceAudioDownsampler audioDownsamplers;

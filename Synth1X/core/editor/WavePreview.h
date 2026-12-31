@@ -1,11 +1,25 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
 
 namespace synth1x::editor
 {
+// One repeatable C4 at 48 kHz, before the filter and amplifier. The first
+// four dials also drive the individual source sketches.
+struct OscillatorPreview
+{
+    static constexpr std::array parameters{0,1,96,8,5,45,6,7,76,95,97,2,3,4,9,72,91};
+    using Values=std::array<float,parameters.size()>;
+    static constexpr int steps=512;
+    std::array<float,steps+1> samples;
+    float peak{};
+
+    explicit OscillatorPreview(const Values& values);
+};
+
 // Ideal shapes in cycles, before tuning, modulation and mixing. The selectors
 // use patch values, including different wave orders for OSC, SUB and LFO.
 inline float wavePreview(int parameter,int selection,float phase,float pulseWidth=64.f)

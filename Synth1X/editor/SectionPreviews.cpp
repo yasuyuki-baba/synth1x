@@ -118,23 +118,37 @@ public:
     }
 };
 
-void oscillators(const Plot& p,std::array<float,4> values)
+void oscillators(const Plot& p,OscillatorPreview::Values values)
 {
-    const auto [osc1,osc2,sub,width]=values;
-    constexpr int ids[]{0,1,96};
+    // Leave twice as much room for the combined, time-based trace.
+    const auto panel=[&](int start,int width) {
+        auto part=p;
+        const float inset=8*p.unit;
+        part.bounds.L=p.x(start/5.f)+inset;
+        part.bounds.R=p.x((start+width)/5.f)-inset;
+        return part;
+    };
     constexpr const char* names[]{"OSC 1","OSC 2","SUB"};
-    const int waves[]{int(osc1),int(osc2),int(sub)};
     for(int i=0;i<3;++i)
     {
-        auto part=p;
-        const float inset=12*p.unit;
-        part.bounds.L=p.x(i/3.f)+inset;
-        part.bounds.R=p.x((i+1)/3.f)-inset;
+        const auto part=panel(i,1);
         const auto ink=i==1 ? p.colors.displayText : p.colors.accent;
         part.label(.5f,names[i],ink,true);
         part.grid(8);
-        part.trace(ink,[&](float x) {return .5f+.46f*wavePreview(ids[i],waves[i],std::min(2*x,std::nextafter(2.f,0.f)),width);});
+        part.trace(ink,[&](float x) {
+            const float phase=std::min(2*x,std::nextafter(2.f,0.f));
+            return .5f+.46f*wavePreview(OscillatorPreview::parameters[i],int(values[i]),phase,values[3]);
+        });
     }
+
+    const auto mix=panel(3,2);
+    const OscillatorPreview wave(values);
+    const float scale=.46f/std::max(1.f,wave.peak);
+    mix.label(.5f,"MIX  (C4)",p.colors.displayText,true);
+    mix.grid();
+    mix.trace(p.colors.displayText,[&](float x){return .5f+scale*wave.samples[int(x*wave.steps)];});
+    mix.label(.03f,"0 ms",p.colors.muted);
+    mix.label(.96f,"10.7 ms",p.colors.muted);
 }
 
 template<bool Amplifier>
@@ -418,7 +432,7 @@ void attachSectionPreviews(IGraphics& g,const std::atomic<int>& outputRate)
 {
     // Panel indices follow editorPanels(). Each renderer receives just its
     // source dials, in the order specified here.
-    g.AttachControl(new SectionPreview<4>({0,1,96,8},oscillators),previewTag);
+    g.AttachControl(new SectionPreview<OscillatorPreview::parameters.size()>(OscillatorPreview::parameters,oscillators),previewTag);
     g.AttachControl(new SectionPreview<8>({14,19,20,21,15,16,17,18},filter),previewTag+1);
     g.AttachControl(new SectionPreview<4>({25,26,27,28},envelope<true>),previewTag+2);
     g.AttachControl(new SectionPreview<5>({57,42,43,44,67},lfo<42>),previewTag+3);

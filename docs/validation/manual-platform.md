@@ -60,6 +60,12 @@ dial drag still edits its parameter. Shrink and restore the window, rotate the
 device and switch to MIDI and Library. Check that no graph obscures controls
 or appears on **All** or **Full Panel**.
 
+On **OSC**, choose Sine and Saw, raise OSC2 Pitch to +7 st and set Mix
+near the center. Change FM, Sync, Ring and Mix individually. Check that the
+combined trace changes while the three source sketches stay put. With Ring
+enabled, changing FM should leave this Saw example unchanged. Restore the
+previous sound with A/B and check all four traces.
+
 On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
 five filter types. Move Env depth through 63 and check that the ENV marker
 crosses CUT from left to right. Changing Attack should reshape only the

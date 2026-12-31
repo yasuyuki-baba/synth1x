@@ -79,12 +79,12 @@ else()
     include(cmake/Synth1XArchives.cmake)
 endif()
 set(synth1x_core_sources
-    Synth1X/core/SynthEngine.cpp Synth1X/core/VoiceDispatcher.cpp
+    Synth1X/core/SynthEngine.cpp Synth1X/core/VoiceDispatcher.cpp Synth1X/core/dsp/WaveTableBank.cpp
     Synth1X/core/SynthVoice.cpp Synth1X/core/SynthVoicePairedFilter.cpp
     Synth1X/core/VoiceCorePool.cpp Synth1X/core/dsp/OutputPipeline.cpp Synth1X/core/dsp/SharedModulationRuntime.cpp
     Synth1X/core/render/RenderPolicy.cpp Synth1X/core/patch/PatchLoader.cpp Synth1X/core/patch/PatchMapper.cpp Synth1X/core/patch/Synth1PatchMapper.cpp
     Synth1X/core/patch/PatchFormat.cpp
-    Synth1X/core/editor/EditorValueDisplay.cpp Synth1X/core/editor/EffectsPreview.cpp
+    Synth1X/core/editor/EditorValueDisplay.cpp Synth1X/core/editor/EffectsPreview.cpp Synth1X/core/editor/WavePreview.cpp
     Synth1X/core/host/ProcessorBridge.cpp Synth1X/core/host/ProcessorState.cpp Synth1X/core/host/PatchLibrary.cpp
     Synth1X/core/host/EditorPaletteStore.cpp Synth1X/core/host/PatchComparison.cpp Synth1X/core/host/PatchTagInference.cpp Synth1X/core/host/PatchCatalog.cpp Synth1X/core/host/PresetFiles.cpp
     Synth1X/core/host/LibraryFiles.cpp Synth1X/core/host/LibraryCapacity.cpp Synth1X/core/host/LibraryUrl.cpp Synth1X/core/host/LibraryUrlCache.cpp Synth1X/core/host/UserSettings.cpp

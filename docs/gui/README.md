@@ -120,7 +120,7 @@ views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 
 | Tab | Sections | Preview when space permits |
 | --- | --- | --- |
-| OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub wave shapes before mixing. Pulse width affects OSC1 and OSC2. |
+| OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub source shapes alongside the combined waveform before filtering |
 | Filter/Amp | Filter and amplifier | Filter frequency response and two ADSR envelopes with a shared key release marker and compressed timing |
 | Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
 | Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
@@ -130,6 +130,18 @@ These diagrams illustrate settings. They update as parameters change, with no
 live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
+
+On **OSC**, the first three graphs each show two cycles of the selected
+shape. Pulse width affects OSC1 and OSC2. **MIX (C4)** shows the first
+10.7 ms of a middle C (MIDI 60) through the oscillator section at 48 kHz
+and 1x oversampling. Try tuning OSC2 up a fifth, then switching Sync on
+and off. The right-hand trace shows how each OSC1 cycle resets OSC2.
+
+The combined waveform follows Mix, FM, Sync, Ring, tuning, start phase,
+detune and Sub settings. Ring takes priority over FM phase modulation.
+Moving Mix fully toward OSC2 also fades out Sub. The example uses a single
+voice with fixed settings and excludes modulation envelopes, LFOs, unison,
+filters and effects. Peaks above unity scale down to fit the graph.
 
 On **Mod**, each LFO shows its free-running rate in Hz. Turn on **Tempo**
 to see the period as a fraction of a whole note. **D** means dotted and
