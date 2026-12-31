@@ -247,6 +247,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
             graphics->AttachControl(control,parameterTag+item.parameter);
         }
     }
+    attachSectionPreviews(*graphics);
     // Group tempo and actual stereo tap times directly below Delay Time.
     const auto timingBounds=synth1x::editor::editorDelayTimingBounds;
     for(int line=0;line<3;++line)

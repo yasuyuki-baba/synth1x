@@ -113,13 +113,22 @@ standalone launches. A fresh installation starts in **Full Panel**.
 **All** when both dimensions of the editor are at least 600 points. Smaller
 views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 
-| Tab | Sections |
-| --- | --- |
-| OSC | Oscillators, sub oscillator and modulation envelope |
-| Filter/Amp | Filter and amplifier, including their envelopes |
-| Voice | Voice, unison and arpeggiator |
-| Mod | Both LFOs |
-| FX | Effect, chorus, delay and EQ |
+| Tab | Sections | Preview when space permits |
+| --- | --- | --- |
+| OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub wave shapes before mixing. Pulse width affects OSC1 and OSC2. |
+| Filter/Amp | Filter and amplifier | ADSR envelopes with a shared key release marker and compressed timing |
+| Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
+| Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
+| FX | Effect, chorus, delay and EQ | Stereo repeats and the nominal EQ curve from 20 Hz to 20 kHz |
+
+These diagrams illustrate settings. They update as parameters change, with no
+live audio analysis. Noise and random patterns use repeatable examples. The
+delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
+Use the separate tap readout for actual playback times.
+
+Previews appear only when the selected section has enough room for its
+controls. **All** and **Full Panel** retain their original layouts. A swipe
+can start on a preview. Edit values with the controls below it.
 
 Click or tap a tab, or drag or swipe horizontally on the strip, a section
 heading or empty panel space. Navigation stops at the first or last tab. Drags that start on

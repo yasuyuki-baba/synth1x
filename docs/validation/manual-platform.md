@@ -50,6 +50,16 @@ MIDI/audio device, verify device selection and sample-rate changes, and close an
 reopen the application. Do not infer device latency or hard real-time guarantees
 from portable tests or successful offline rendering.
 
+## Synth section previews
+
+Use **View → Section Tabs** on desktop or the Synth tabs on iOS. In a large
+window, select each group, adjust the corresponding controls and switch A/B.
+Check the [previews](../gui/README.md) follow the displayed sound. Swipe across
+a graph while holding a keyboard note, then release the note. Check that a
+dial drag still edits its parameter. Shrink and restore the window, rotate the
+device and switch to MIDI and Library. Check that no graph obscures controls
+or appears on **All** or **Full Panel**.
+
 ## Library and keyboard interaction
 
 For a library with more banks than fit on screen, open the bank selector and check

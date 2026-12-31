@@ -1,6 +1,7 @@
 #include "editor/EditorResize.h"
 #include "editor/MobileEditorLayout.h"
 #include "editor/SynthTabLayout.h"
+#include "editor/EnvelopePreview.h"
 #include "editor/EditorPresetFile.h"
 #include "editor/EditorDisplayScale.h"
 #include "editor/EditorLibraryScroll.h"
@@ -417,6 +418,67 @@ TEST(SynthTabLayout, FullPanelRestoresEveryOriginalControlAfterUsingSectionTabs)
     }
 }
 
+TEST(SynthTabLayout, PreviewsUseSpareRoomAndLeaveControlRowsIntact)
+{
+    for(const auto area:{desktopSynthTabArea(1.f),mobileEditorLayout(1032,1376,false).synthArea(),
+                         mobileEditorLayout(1376,1032,true).synthArea()})
+    {
+        const SynthTabLayout full(area,SynthTab::filter,false);
+        for(int i=0;i<int(editorPanels().size());++i) EXPECT_EQ(full.preview(i).height,0);
+        for(auto tab:{SynthTab::all,SynthTab::osc,SynthTab::filter,SynthTab::voice,SynthTab::mod,SynthTab::fx})
+        {
+            SCOPED_TRACE(synthTabLabels[int(tab)]);
+            const SynthTabLayout layout(area,tab);
+            for(int i=0;i<int(editorPanels().size());++i)
+            {
+                const auto graph=layout.preview(i);
+                const auto panel=layout.panels[i];
+                const bool visible=tab!=SynthTab::all && panel.width && i!=8 && i!=9;
+                ASSERT_EQ(graph.height>0,visible) << editorPanels()[i].title;
+                if(!visible) continue;
+                EXPECT_GE(graph.x,panel.x);
+                EXPECT_LE(graph.x+graph.width,panel.x+panel.width);
+                EXPECT_GE(graph.y,panel.y+layout.heading(i));
+                for(int j=0;j<int(editorPanels()[i].controls.size());++j)
+                {
+                    const auto cell=layout.control(i,j);
+                    EXPECT_GE(cell.y,graph.y+graph.height);
+                    EXPECT_GE(cell.height*area.scale,85);
+                }
+            }
+        }
+    }
+    for(const auto area:{desktopSynthTabArea(.5f),mobileEditorLayout(402,874,false).synthArea(),
+                         mobileEditorLayout(874,402,false).synthArea()})
+        for(auto tab:{SynthTab::osc,SynthTab::filter,SynthTab::voice,SynthTab::mod,SynthTab::fx})
+        {
+            const SynthTabLayout layout(area,tab);
+            for(int i=0;i<int(editorPanels().size());++i) EXPECT_EQ(layout.preview(i).height,0);
+        }
+}
+
+TEST(EnvelopePreview, CompressedStagesMeetAndUseTheCorrectSustainLaw)
+{
+    for(float raw:{0.f,63.5f,127.f})
+    {
+        const EnvelopePreview filter(false,raw,raw,raw,raw);
+        const EnvelopePreview amp(true,raw,raw,raw,raw);
+        EXPECT_FLOAT_EQ(filter.hold,raw/127);
+        EXPECT_LT(amp.peak,amp.settled);
+        EXPECT_LT(amp.settled,amp.keyOff);
+        EXPECT_LT(amp.keyOff,amp.end);
+        EXPECT_LE(amp.end,1);
+        EXPECT_FLOAT_EQ(amp.level(amp.peak/2),.5f);
+        EXPECT_FLOAT_EQ(amp.level(amp.peak),1);
+        EXPECT_FLOAT_EQ(amp.level(amp.settled),amp.hold);
+        EXPECT_FLOAT_EQ(amp.level(amp.keyOff),amp.hold);
+        EXPECT_LE(amp.level((amp.end+amp.keyOff)/2),amp.hold);
+        EXPECT_FLOAT_EQ(amp.level(amp.end),0);
+    }
+    EXPECT_FLOAT_EQ(EnvelopePreview(true,0,0,63.5f,0).hold,
+                    (synth1x::ampSustainLevel(63)+synth1x::ampSustainLevel(64))/2);
+}
+
 TEST(MobileEditorLayout, SynthStartsWithAUsablePage)
 {
     using Page=SynthTab;
@@ -548,6 +610,7 @@ TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTarge
                     targets.push_back(hit);
                 }
                 if(std::string_view(source.title)=="DELAY")targets.push_back(synth.delayTiming());
+                if(const auto plot=synth.preview(i);plot.height) targets.push_back(plot);
                 checkTargets(targets);
                 for(const auto target:targets)
                 {

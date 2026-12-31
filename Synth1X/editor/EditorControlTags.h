@@ -12,6 +12,7 @@ inline constexpr int bankTag = 1000, presetTag = 1001, statusTag = 1002, paramet
 inline constexpr int comparisonTag=1040,copyATag=1041,copyBTag=1042;
 inline constexpr int synthTabsTag=2999;
 inline constexpr int panelTag = 3000;
+inline constexpr int previewTag=3040;
 inline constexpr int midiPanelTag=3020;
 inline constexpr int midiProgramsTag=3024;
 inline constexpr int keyboardTag=1010, keyboardToggleTag=1011;

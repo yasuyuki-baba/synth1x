@@ -1,0 +1,274 @@
+#include "EditorControls.h"
+#include "EditorControlTags.h"
+#include "EditorStyle.h"
+#include "editor/EffectsPreview.h"
+#include "editor/EnvelopePreview.h"
+#include "editor/VoicePreview.h"
+#include "editor/WavePreview.h"
+
+namespace synth1x::editor::native
+{
+namespace
+{
+// Normalized coordinates with the origin in the bottom left. Keep the
+// legends and strokes legible when the host scales the canvas down.
+struct Plot
+{
+    IGraphics& g;
+    IRECT bounds;
+    NativeAppearance colors;
+    float unit;
+
+    float x(float u) const { return bounds.L+u*bounds.W(); }
+    float y(float v) const { return bounds.B-v*bounds.H(); }
+
+    void grid(int columns=16) const
+    {
+        for(int i=0;i<=columns;++i)
+        {
+            const float edge=x(float(i)/columns);
+            g.DrawLine(colors.text.WithOpacity(i%4==0 ? .12f : .055f),edge,bounds.T,edge,bounds.B);
+        }
+        for(int i=0;i<=4;++i)
+            g.DrawLine(colors.text.WithOpacity(i==2 ? .20f : .09f),bounds.L,y(i*.25f),bounds.R,y(i*.25f));
+    }
+
+    void label(float u,const char* text,IColor color,bool above=false) const
+    {
+        const float cy=above ? bounds.T-10*unit : bounds.B+10*unit;
+        g.DrawText(IText(12*unit,color,"Synth1XUIBold"),text,IRECT(x(u)-70*unit,cy-9*unit,x(u)+70*unit,cy+9*unit));
+    }
+
+    void dot(float u,float v,IColor ink) const
+    {
+        g.FillCircle(colors.display,x(u),y(v),3.6f*unit);
+        g.DrawCircle(ink,x(u),y(v),3.6f*unit,nullptr,1.7f*unit);
+    }
+
+    template<class Sample>
+    void trace(IColor ink,Sample sample,float baseline=.5f,float end=1.f) const
+    {
+        constexpr int steps=512;
+        std::array<float,steps+1> points;
+        for(int i=0;i<=steps;++i) points[i]=y(sample(end*i/steps));
+        // Build the closed fill and open stroke separately. NanoVG caches a
+        // path on first use, so extending a preserved stroke loses the baseline.
+        const auto curve=[&] {
+            g.PathClear();
+            g.PathMoveTo(x(0),points.front());
+            for(int i=1;i<=steps;++i) g.PathLineTo(x(end*i/steps),points[i]);
+        };
+        curve();
+        g.PathLineTo(x(end),y(baseline));
+        g.PathLineTo(x(0),y(baseline));
+        g.PathClose();
+        g.PathFill(IPattern::CreateLinearGradient(0,bounds.T,0,bounds.B,
+            {{ink.WithOpacity(.23f),0.f},{ink.WithOpacity(.055f),1.f}}));
+        curve();
+        g.PathStroke(ink,2*unit);
+    }
+};
+
+// iPlug updates linked values on automation, parameter edits and state
+// recall. Passive controls need no polling, timers or audio-thread data.
+template<std::size_t N>
+class SectionPreview final : public IControl
+{
+    using DrawPlot=void(*)(const Plot&,std::array<float,N>);
+    DrawPlot drawPlot;
+public:
+    SectionPreview(std::array<int,N> parameters,DrawPlot draw) : IControl(IRECT()),drawPlot(draw)
+    {
+        mIgnoreMouse=true;
+        SetNVals(N);
+        for(int i=0;i<NVals();++i) SetParamIdx(parameters[i],i);
+        Hide(true);
+    }
+
+    void Draw(IGraphics& g) override
+    {
+        std::array<float,N> values{};
+        for(int i=0;i<NVals();++i) values[i]=float(GetParam(i)->FromNormalized(GetValue(i)));
+        const auto colors=controlAppearance(*this);
+        const float unit=1.f/std::min(1.f,g.GetDrawScale());
+        const auto box=mRECT.GetPadded(-1.f);
+        g.FillRoundRect(colors.display,box,4.f);
+        g.DrawRoundRect(colors.controlEdge,box,4.f,nullptr,.8f*unit);
+        drawPlot({g,box.GetPadded(-18*unit),colors,unit},values);
+    }
+};
+
+void oscillators(const Plot& p,std::array<float,4> values)
+{
+    const auto [osc1,osc2,sub,width]=values;
+    constexpr int ids[]{0,1,96};
+    constexpr const char* names[]{"OSC 1","OSC 2","SUB"};
+    const int waves[]{int(osc1),int(osc2),int(sub)};
+    for(int i=0;i<3;++i)
+    {
+        auto part=p;
+        const float inset=12*p.unit;
+        part.bounds.L=p.x(i/3.f)+inset;
+        part.bounds.R=p.x((i+1)/3.f)-inset;
+        const auto ink=i==1 ? p.colors.displayText : p.colors.accent;
+        part.label(.5f,names[i],ink,true);
+        part.grid(8);
+        part.trace(ink,[&](float x) {return .5f+.46f*wavePreview(ids[i],waves[i],std::min(2*x,std::nextafter(2.f,0.f)),width);});
+    }
+}
+
+template<bool Amplifier>
+void envelope(const Plot& p,std::array<float,4> values)
+{
+    const auto [a,d,s,r]=values;
+    const EnvelopePreview env(Amplifier,a,d,s,r);
+    const auto ink=Amplifier ? p.colors.displayText : p.colors.accent;
+    p.grid(20);
+    p.label(env.keyOff,"KEY OFF",p.colors.muted,true);
+    for(const float u:{env.peak,env.settled,env.keyOff,env.end})
+        p.g.DrawDottedLine(ink.WithOpacity(u==env.keyOff ? .8f : .36f),p.x(u),p.bounds.T,p.x(u),p.bounds.B,
+                           nullptr,p.unit,3*p.unit);
+    p.label(env.peak*.5f,"A",ink);
+    p.label((env.peak+env.settled)*.5f,"D",ink);
+    p.label((env.settled+env.keyOff)*.5f,"S",ink);
+    p.label((env.keyOff+env.end)*.5f,"R",ink);
+    p.trace(ink,[&](float u) {return env.level(u);},0.f,env.end);
+    p.dot(env.peak,1,ink);
+    p.dot(env.settled,env.hold,ink);
+    p.dot(env.keyOff,env.hold,ink);
+    p.dot(env.end,0,ink);
+}
+
+template<int Wave>
+void lfo(const Plot& p,std::array<float,4> values)
+{
+    const auto [enabled,shape,rate,amount]=values;
+    const auto ink=Wave==42 ? p.colors.accent : p.colors.displayText;
+    // Show the complete shape behind the amount-scaled trace. Compress the
+    // rate range for legibility, without implying a time or tempo scale.
+    const float cycles=1.f+rate/32.f+((shape==3 || shape==4) ? 4.f : 0.f);
+    const auto sample=[&](float u) {return .46f*wavePreview(Wave,int(shape),u*cycles);};
+    p.grid();
+    if(amount<127)
+        p.trace(p.colors.muted.WithOpacity(.42f),[&](float u){return .5f+sample(u);});
+    p.trace(enabled ? ink : p.colors.muted,[&](float u){return .5f+sample(u)*amount/127.f;});
+}
+
+void voice(const Plot& p,std::array<float,3> values)
+{
+    const auto [mode,polyphony,glide]=values;
+    const auto ink=p.colors.accent;
+    p.grid();
+    // Three overlapping key presses illustrate voice allocation. The mono
+    // and legato examples share pitch motion but differ in retriggering.
+    constexpr float notes[]{.15f,.85f,.55f};
+    for(int i=0;i<3;++i)
+    {
+        const float start=i/3.f;
+        const float pitch=notes[i];
+        if(mode==0)
+        {
+            const float length=(polyphony==0 ? 3 : std::min(3.f,polyphony))/3.f;
+            p.g.FillRoundRect(ink,IRECT(p.x(start),p.y(pitch)-4*p.unit,
+                              p.x(std::min(start+length,1.f))-2*p.unit,p.y(pitch)+4*p.unit),3*p.unit);
+            continue;
+        }
+        const float slide=glide/(127.f*3.f);
+        p.g.PathClear();
+        if(i)
+        {
+            p.g.PathMoveTo(p.x(start),p.y(notes[i-1]));
+            for(int j=1;j<=32;++j)
+            {
+                const float t=j/32.f;
+                const float v=pitch+(notes[i-1]-pitch)*(1-t)*std::exp(-4*t);
+                p.g.PathLineTo(p.x(start+t*slide),p.y(v));
+            }
+        }
+        else p.g.PathMoveTo(p.x(start),p.y(pitch));
+        p.g.PathLineTo(p.x((i+1)/3.f),p.y(pitch));
+        p.g.PathStroke(ink,2*p.unit);
+        if(i==0 || mode==1) p.dot(start,i ? notes[i-1] : pitch,ink);
+    }
+}
+
+void unison(const Plot& p,std::array<float,5> values)
+{
+    const auto [enabled,count,detune,spread,pitch]=values;
+    const auto voices=unisonPreview(int(count),detune,spread,int(pitch));
+    const auto ink=enabled ? p.colors.displayText : p.colors.muted;
+    p.grid(12);
+    p.label(0,"L",ink);
+    p.label(.5f,"CENTER",ink);
+    p.label(1,"R",ink);
+    p.label(.5f,"PITCH",p.colors.muted,true);
+    for(int i=0;i<voices.count;++i)
+    {
+        const float u=.5f+.5f*voices.pan[i],v=.5f+.5f*voices.cents[i]/voices.extent;
+        p.g.DrawLine(ink.WithOpacity(.5f),p.x(u),p.y(.5f),p.x(u),p.y(v),nullptr,2*p.unit);
+        p.dot(u,v,ink);
+    }
+}
+
+void arpeggiator(const Plot& p,std::array<float,4> values)
+{
+    const auto [enabled,pattern,range,gate]=values;
+    const auto arp=arpeggiatorPreview(int(pattern),int(range),gate);
+    const auto ink=enabled ? p.colors.accent : p.colors.muted;
+    p.grid(arp.count);
+    p.label(.5f,"C   E   G",p.colors.muted,true);
+    for(int i=0;i<arp.count && arp.gate>0;++i)
+    {
+        const float y=p.y(.08f+.84f*arp.level[i]);
+        const float left=p.x(float(i)/arp.count);
+        const float right=std::max(left+p.unit,p.x((i+arp.gate)/arp.count)-p.unit);
+        p.g.FillRoundRect(ink,IRECT(left,y-3*p.unit,right,y+3*p.unit),p.unit);
+    }
+}
+
+void delay(const Plot& p,std::array<float,6> values)
+{
+    const auto [enabled,type,feedback,mix,time,spread]=values;
+    const auto left=enabled ? p.colors.accent : p.colors.muted;
+    const auto right=enabled ? p.colors.displayText : p.colors.muted;
+    p.grid();
+    p.label(0,"L",left,true);
+    p.label(0,"R",right);
+    for(const auto& tap:delayPreview(int(type),feedback,mix,time,spread))
+    {
+        if(tap.level<=0) break;
+        const float h=p.bounds.H()*.5f*std::sqrt(tap.level);
+        p.g.DrawLine(left,p.x(tap.left),p.y(.5f),p.x(tap.left),p.y(.5f)-h,nullptr,4*p.unit);
+        p.g.DrawLine(right,p.x(tap.right),p.y(.5f),p.x(tap.right),p.y(.5f)+h,nullptr,4*p.unit);
+    }
+}
+
+void equalizer(const Plot& p,std::array<float,4> values)
+{
+    const auto [frequency,level,q,tone]=values;
+    const EqualizerPreview eq(frequency,level,q,tone);
+    p.grid(12);
+    p.trace(p.colors.displayText,[&](float u){return std::clamp(.5f+eq.decibels(u)/60.f,0.f,1.f);});
+    p.label(0,"20",p.colors.muted);
+    p.label(1.f/3,"200",p.colors.muted);
+    p.label(2.f/3,"2k",p.colors.muted);
+    p.label(1,"20k",p.colors.muted);
+}
+}
+
+void attachSectionPreviews(IGraphics& g)
+{
+    // Panel indices follow editorPanels(). Each renderer receives just its
+    // source dials, in the order specified here.
+    g.AttachControl(new SectionPreview<4>({0,1,96,8},oscillators),previewTag);
+    g.AttachControl(new SectionPreview<4>({15,16,17,18},envelope<false>),previewTag+1);
+    g.AttachControl(new SectionPreview<4>({25,26,27,28},envelope<true>),previewTag+2);
+    g.AttachControl(new SectionPreview<4>({57,42,43,44},lfo<42>),previewTag+3);
+    g.AttachControl(new SectionPreview<4>({58,47,48,49},lfo<47>),previewTag+4);
+    g.AttachControl(new SectionPreview<3>({38,94,39},voice),previewTag+5);
+    g.AttachControl(new SectionPreview<5>({73,93,75,84,85},unison),previewTag+6);
+    g.AttachControl(new SectionPreview<4>({59,31,32,34},arpeggiator),previewTag+7);
+    g.AttachControl(new SectionPreview<6>({65,82,36,37,35,83},delay),previewTag+10);
+    g.AttachControl(new SectionPreview<4>({61,62,63,60},equalizer),previewTag+11);
+}
+}

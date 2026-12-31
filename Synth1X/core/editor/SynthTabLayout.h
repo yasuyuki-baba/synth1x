@@ -63,6 +63,7 @@ struct SynthTabLayout
     std::array<EditorBounds,12> panels{};
     Page page;
     float scale;
+    int previewHeight=0;
 
     SynthTabLayout(const SynthTabArea& layout,Page selected,bool enabled=true)
         : page(enabled ? selected : Page::all),scale(layout.scale)
@@ -108,6 +109,35 @@ struct SynthTabLayout
                     panels[8+i]=wide ? tile(i%2,i/2,1,1,2,2) : tile(0,i,1,1,1,4);
                 break;
         }
+        // Reserve room for every control row first. Show the whole set of
+        // previews together so neighbouring sections keep aligned controls.
+        if(page==Page::all || area.width*scale<540 || area.height*scale<400) return;
+        int height=int(166/scale);
+        for(int i=0;i<int(panels.size());++i)
+        {
+            const auto& panel=panels[i];
+            if(!panel.width) continue;
+            if(panel.width*scale<280) return;
+            const int rows=i==0 ? (panel.height>panel.width ? 8 : 4) : i==1 ? 3 : 2;
+            const int free=panel.height-heading(i)-6-int(rows*88/scale);
+            const int spare=(page==Page::fx ? 2 : 1)*free-int(14/scale);
+            height=std::min({height,spare,int(panel.height*.30f)});
+        }
+        if(height*scale<(page==Page::fx ? 74 : 96)) return;
+        previewHeight=height;
+        if(page==Page::fx)
+        {
+            // Only Delay and EQ have plots. Share their space across both
+            // rows so dials stay the same size across all four sections.
+            const int shift=(height+int(14/scale))/2;
+            panels[8].height-=shift;
+            panels[9].height-=shift;
+            if(!wide) panels[9].y-=shift;
+            panels[10].y-=wide ? shift : 2*shift;
+            panels[11].y-=shift;
+            panels[10].height+=shift;
+            panels[11].height+=shift;
+        }
     }
 
     int heading(int index) const
@@ -116,6 +146,16 @@ struct SynthTabLayout
         if(page==Page::all)
             return 32*bounds.height/editorPanels()[index].bounds.height;
         return std::min(int(26/scale),bounds.height/(page==Page::osc ? 12 : 6));
+    }
+
+    EditorBounds preview(int index) const
+    {
+        const auto& panel=panels[index];
+        // Effect and Chorus retain their original controls on the FX page.
+        if(!previewHeight || !panel.width || index==8 || index==9) return {};
+        const int inset=int(12/scale);
+        return {panel.x+inset,panel.y+heading(index)+int(6/scale),
+                panel.width-2*inset,previewHeight};
     }
 
     EditorBounds control(int index,int cell) const
@@ -127,7 +167,8 @@ struct SynthTabLayout
 
         // Each row lists its cell count. Keep related controls (such as
         // envelope stages) together and leave a cell for Delay's tap times.
-        const int header=heading(index);
+        const auto graph=preview(index);
+        const int header=graph.height ? graph.y+graph.height+int(8/scale)-bounds.y : heading(index);
         const auto grid=[&](std::initializer_list<int> rows,int slot) {
             int row=0;
             for(int columns:rows)

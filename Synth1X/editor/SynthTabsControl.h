@@ -105,6 +105,12 @@ private:
                 section->setHeading(synth.heading(i),focused(),layout.scale);
                 section->SetTargetAndDrawRECTs(rect(synth.panels[i]));
             }
+            if(auto* preview=g.GetControlWithTag(previewTag+i))
+            {
+                const auto bounds=synth.preview(i);
+                preview->Hide(!visible || !bounds.height);
+                if(!preview->IsHidden()) preview->SetTargetAndDrawRECTs(rect(bounds));
+            }
             const auto& controls=editorPanels()[i].controls;
             for(int cell=0;cell<int(controls.size());++cell)
             {

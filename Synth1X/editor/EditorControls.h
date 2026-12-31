@@ -19,6 +19,8 @@ namespace synth1x::editor::native
 using namespace iplug;
 using namespace iplug::igraphics;
 
+void attachSectionPreviews(IGraphics& graphics);
+
 // Compose the SDK momentary-button lifecycle with application callbacks.
 class ActionButtonControl : public IVButtonControl
 {
