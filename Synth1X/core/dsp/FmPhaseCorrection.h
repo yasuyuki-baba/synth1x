@@ -15,6 +15,10 @@ namespace synth1x::dsp
         };
         void reset() noexcept { ready=false; }
         bool hasHistory() const noexcept { return ready; }
+        // Sync follows the native phase until an external rebase.
+        uint32_t referencePhase(uint32_t phase) const noexcept
+        { return ready && phase==lastPhase ? reference : phase; }
+
         Advance advance(float depth,float source,uint32_t increment,uint32_t phase,bool enabled) noexcept
         {
             constexpr uint32_t mask=0x07ffffffu;

@@ -61,10 +61,13 @@ device and switch to MIDI and Library. Check that no graph obscures controls
 or appears on **All** or **Full Panel**.
 
 On **OSC**, choose Sine and Saw, raise OSC2 Pitch to +7 st and set Mix
-near the center. Change FM, Sync, Ring and Mix individually. Check that the
-combined trace changes while the three source sketches stay put. With Ring
-enabled, changing FM should leave this Saw example unchanged. Restore the
-previous sound with A/B and check all four traces.
+near the center. Raise FM and enable Sync. Check the left-pointing FM arrow,
+the right-pointing Sync arrow and the reset marks on **MIX (C4)**. The
+**UNLINKED** trace should match the original shape. Enable Ring and check
+that it replaces the FM arrow and changes the Mix endpoint to **1×2**.
+Changing FM should now leave this Saw example unchanged. Sweep Mix and
+watch the indicator move. The three source sketches should stay put.
+Restore the previous sound with A/B and check all four graphs.
 
 On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
 five filter types. Move Env depth through 63 and check that the ENV marker

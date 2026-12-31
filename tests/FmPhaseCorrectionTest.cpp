@@ -89,6 +89,7 @@ TEST(FmPhaseCorrection, OscillatorUsesReferencePhaseForNoiseSync)
         };
         // With no wavetable and full OSC2 mix, output is the synchronized noise.
         EXPECT_EQ(render(native,false),render(corrected,true));
+        EXPECT_EQ(corrected.getSyncPhase(),native.getOsc1Phase());
         phaseDiffers|=native.getOsc1Phase()!=corrected.getOsc1Phase();
     }
     EXPECT_TRUE(phaseDiffers);

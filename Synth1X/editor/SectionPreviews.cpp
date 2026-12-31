@@ -108,7 +108,12 @@ public:
     {
         if(outputRate) lastRate=outputRate->load(std::memory_order_relaxed);
         std::array<float,N> values{};
-        for(int i=0;i<NVals();++i) values[i]=float(GetParam(i)->FromNormalized(GetValue(i)));
+        // Match the bridge's normalized precision on both edits and A/B recall.
+        for(int i=0;i<NVals();++i)
+        {
+            const float normalized=static_cast<float>(GetValue(i));
+            values[i]=float(GetParam(i)->FromNormalized(normalized));
+        }
         const auto colors=controlAppearance(*this);
         const float unit=1.f/std::min(1.f,g.GetDrawScale());
         const auto box=mRECT.GetPadded(-1.f);
@@ -117,6 +122,78 @@ public:
         drawPlot({g,box.GetPadded(-18*unit),colors,unit,lastRate},values);
     }
 };
+
+// The gap between the source titles carries FM or Ring. Sync runs the
+// other way under the plots, so both directions can be visible together.
+void oscillatorLinks(const Plot& p,const OscillatorPreview& wave)
+{
+    const float u=p.unit;
+    const auto link=[&](const char* name,IColor ink,bool above,bool product) {
+        const float y=above ? p.bounds.T-10*u : p.bounds.B+10*u;
+        const float direction=above ? -1.f : 1.f;
+        const float center=p.x(.2f);
+        const float end=(p.bounds.W()*.1f-(above ? 23.f : 0.f)*u)*direction;
+        const float gap=(above && !product ? 12.f : 20.f)*u*direction;
+        p.label(.2f,name,ink,above);
+        p.g.DrawLine(ink,center-end,y,center-gap,y,nullptr,1.3f*u);
+        p.g.DrawLine(ink,center+gap,y,center+end,y,nullptr,1.3f*u);
+        p.g.FillCircle(ink,center-end,y,2*u);
+        if(product) p.g.FillCircle(ink,center+end,y,2*u);
+        else
+        {
+            const float base=center+end-direction*7*u;
+            p.g.FillTriangle(ink,center+end,y,base,y-4*u,base,y+4*u);
+        }
+    };
+    if(wave.ringActive) link("RING",p.colors.text,true,true);
+    else if(wave.fmActive) link("FM",p.colors.displayText,true,false);
+    if(wave.syncActive) link("SYNC",p.colors.accent,false,false);
+}
+
+void oscillatorMix(const Plot& p,const OscillatorPreview& wave)
+{
+    const float u=p.unit;
+    const auto ink=p.colors.displayText;
+    const auto muted=p.colors.muted;
+    const float scale=.46f/std::max({1.f,wave.peak,wave.directPeak});
+    p.grid();
+    if(wave.showDirect)
+    {
+        const float y=p.bounds.T-10*u;
+        p.g.DrawLine(muted,p.x(.28f)-46*u,y,p.x(.28f)-33*u,y,nullptr,1.5f*u);
+        p.g.DrawLine(ink,p.x(.77f)-43*u,y,p.x(.77f)-30*u,y,nullptr,2*u);
+        p.label(.28f,"UNLINKED",muted,true);
+        p.trace(muted.WithOpacity(.58f),[&](float x) {
+            return .5f+scale*wave.direct[int(x*wave.steps)];
+        },std::nullopt);
+    }
+    p.label(wave.showDirect ? .77f : .5f,"MIX  (C4)",ink,true);
+
+    // A strong FM signal can trigger resets on consecutive frames. Keep
+    // the first mark in each cluster so the trace stays readable.
+    float last=p.bounds.L-6*u;
+    if(wave.syncActive) for(int i=1;i<=wave.steps;++i)
+    {
+        if(!wave.resets[i]) continue;
+        const float x=p.x(float(i)/wave.steps);
+        if(x-last<6*u) continue;
+        last=x;
+        p.g.DrawDottedLine(p.colors.accent.WithOpacity(.62f),x,p.bounds.T,x,p.bounds.B,nullptr,u,3*u);
+        p.g.FillTriangle(p.colors.accent,x-3*u,p.bounds.T,x+3*u,p.bounds.T,x,p.bounds.T+4*u);
+    }
+    p.trace(ink,[&](float x){return .5f+scale*wave.samples[int(x*wave.steps)];});
+    p.label(.03f,"0 ms",muted);
+    p.label(.96f,"10.7 ms",muted);
+
+    // The bar shows the Mix dial, independent of waveform peak levels.
+    const float center=p.x(.48f),y=p.bounds.B+10*u;
+    const float half=std::min(64*u,.16f*p.bounds.W());
+    const float marker=center-half+2*half*wave.balance;
+    p.g.DrawLine(muted.WithOpacity(.55f),center-half,y,center+half,y,nullptr,2*u);
+    p.g.FillCircle(p.colors.text,marker,y,3.5f*u);
+    p.label(.48f-(half+10*u)/p.bounds.W(),"1",p.colors.accent);
+    p.label(.48f+(half+(wave.ringActive ? 16 : 10)*u)/p.bounds.W(),wave.ringActive ? "1\xc3\x97" "2" : "2",ink);
+}
 
 void oscillators(const Plot& p,OscillatorPreview::Values values)
 {
@@ -141,14 +218,9 @@ void oscillators(const Plot& p,OscillatorPreview::Values values)
         });
     }
 
-    const auto mix=panel(3,2);
     const OscillatorPreview wave(values);
-    const float scale=.46f/std::max(1.f,wave.peak);
-    mix.label(.5f,"MIX  (C4)",p.colors.displayText,true);
-    mix.grid();
-    mix.trace(p.colors.displayText,[&](float x){return .5f+scale*wave.samples[int(x*wave.steps)];});
-    mix.label(.03f,"0 ms",p.colors.muted);
-    mix.label(.96f,"10.7 ms",p.colors.muted);
+    oscillatorLinks(p,wave);
+    oscillatorMix(panel(3,2),wave);
 }
 
 template<bool Amplifier>

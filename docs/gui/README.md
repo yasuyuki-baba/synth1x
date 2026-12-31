@@ -120,7 +120,7 @@ views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 
 | Tab | Sections | Preview when space permits |
 | --- | --- | --- |
-| OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub source shapes alongside the combined waveform before filtering |
+| OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub shapes, active oscillator links and the resulting mix before filtering |
 | Filter/Amp | Filter and amplifier | Filter frequency response and two ADSR envelopes with a shared key release marker and compressed timing |
 | Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
 | Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
@@ -131,17 +131,25 @@ live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
 
-On **OSC**, the first three graphs each show two cycles of the selected
-shape. Pulse width affects OSC1 and OSC2. **MIX (C4)** shows the first
-10.7 ms of a middle C (MIDI 60) through the oscillator section at 48 kHz
-and 1x oversampling. Try tuning OSC2 up a fifth, then switching Sync on
-and off. The right-hand trace shows how each OSC1 cycle resets OSC2.
+On **OSC**, the first three graphs show two cycles of each source shape.
+The connectors between OSC1 and OSC2 show how they interact.
 
-The combined waveform follows Mix, FM, Sync, Ring, tuning, start phase,
-detune and Sub settings. Ring takes priority over FM phase modulation.
-Moving Mix fully toward OSC2 also fades out Sub. The example uses a single
-voice with fixed settings and excludes modulation envelopes, LFOs, unison,
-filters and effects. Peaks above unity scale down to fit the graph.
+- **FM** points from OSC2 to OSC1. OSC2 changes how fast OSC1 moves
+  through its waveform, even with Mix all the way toward OSC1.
+- **Sync** points from OSC1 to OSC2. Try tuning OSC2 up a fifth and
+  switching Sync on. Dotted lines on the mix graph mark OSC2 resets.
+  Closely spaced resets share a marker.
+- **Ring** replaces the FM arrow. It multiplies the two signals and takes
+  priority over FM phase modulation. The Mix indicator below the graph
+  moves between OSC1 and the product **1×2**. With Ring off, it moves
+  between OSC1 and OSC2. Sub follows the OSC1 side in both modes.
+
+**MIX (C4)** shows the first 10.7 ms of middle C (MIDI 60) at 48 kHz and
+1x oversampling. The faint **UNLINKED** line shows the same note with
+FM, Sync and Ring off. Both traces use the same Mix, tuning, start phase,
+noise seed, detune, Sub settings and vertical scale. The reference hides
+when the traces match. This single-voice example excludes modulation
+envelopes, LFOs, unison, filters and effects.
 
 On **Mod**, each LFO shows its free-running rate in Hz. Turn on **Tempo**
 to see the period as a fraction of a whole note. **D** means dotted and

@@ -14,8 +14,11 @@ struct OscillatorPreview
     static constexpr std::array parameters{0,1,96,8,5,45,6,7,76,95,97,2,3,4,9,72,91};
     using Values=std::array<float,parameters.size()>;
     static constexpr int steps=512;
-    std::array<float,steps+1> samples;
-    float peak{};
+    using Trace=std::array<float,steps+1>;
+    Trace samples,direct{};
+    std::array<bool,steps+1> resets{};
+    float peak{},directPeak{},balance{};
+    bool fmActive{},syncActive{},ringActive{},showDirect{};
 
     explicit OscillatorPreview(const Values& values);
 };

@@ -98,12 +98,55 @@ TEST(WavePreview, SyncResetsTheDetunedSlaveOnlyAfterTheFirstMasterCycle)
     // MIDI 60 at 48 kHz wraps between frames 183 and 184.
     for(int i=0;i<184;++i) EXPECT_EQ(free.samples[i],sync.samples[i]);
     EXPECT_NE(free.samples[184],sync.samples[184]);
+    EXPECT_TRUE(sync.showDirect);
+    EXPECT_EQ(sync.direct,free.samples);
+    EXPECT_EQ(sync.directPeak,free.peak);
+    for(int i=0;i<=sync.steps;++i)
+    {
+        EXPECT_FALSE(free.resets[i]);
+        EXPECT_EQ(sync.resets[i],i==184 || i==367);
+    }
     const auto fixed=combined({{5,127},{2,72},{4,0}});
     EXPECT_NE(free.samples,fixed.samples);
     EXPECT_EQ(fixed.samples,combined({{5,127},{2,72},{4,0},{9,12}}).samples);
     EXPECT_NE(free.samples,combined({{5,127},{2,72},{9,12}}).samples);
     EXPECT_NE(free.samples,combined({{5,127},{2,72},{3,74.5f}}).samples);
     EXPECT_NE(free.samples,combined({{5,127},{2,72},{91,127}}).samples);
+}
+
+TEST(WavePreview, DirectComparisonKeepsTheSameVoicingAndHidesIdenticalTraces)
+{
+    const auto plain=combined({{0,2},{8,39},{5,57.5f},{76,71},{95,42},{97,1},{91,103}});
+    const auto fm=combined({{0,2},{8,39},{5,57.5f},{76,71},{95,42},{97,1},{91,103},{45,74}});
+    EXPECT_FALSE(plain.showDirect);
+    EXPECT_TRUE(fm.fmActive);
+    EXPECT_TRUE(fm.showDirect);
+    EXPECT_FLOAT_EQ(fm.balance,57.5f/127.f);
+    EXPECT_EQ(fm.direct,plain.samples);
+    EXPECT_NE(fm.samples,fm.direct);
+    // With OSC2 muted, Sync still resets the slave but cannot affect the mix.
+    const auto muted=combined({{6,1}});
+    EXPECT_TRUE(muted.syncActive);
+    EXPECT_EQ(muted.samples,muted.direct);
+    EXPECT_FALSE(muted.showDirect);
+}
+
+TEST(WavePreview, NoiseResetsFollowTheNativeFmClockAndRingTakesPriority)
+{
+    // At this fractional depth (1125475.25), negative noise cancels the
+    // native increment exactly. The audible phase carries -0.25 per frame.
+    const auto fm=combined({{1,4},{5,127},{6,1},{45,52.884258f}});
+    const auto ring=combined({{1,4},{5,127},{6,1},{45,52.884258f},{7,1}});
+    const auto noise=combined({{1,4},{5,127}});
+    EXPECT_EQ(fm.direct,noise.samples);
+    EXPECT_EQ(ring.direct,noise.samples);
+    EXPECT_TRUE(ring.ringActive);
+    EXPECT_FALSE(ring.fmActive);
+    for(int i=0;i<=fm.steps;++i)
+    {
+        EXPECT_EQ(fm.resets[i],i==217 || i==434);
+        EXPECT_EQ(ring.resets[i],i==184 || i==367);
+    }
 }
 
 TEST(WavePreview, SubTracksTheFirstOscillatorAndFadesOutWithIt)

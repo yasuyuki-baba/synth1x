@@ -52,10 +52,33 @@ OscillatorPreview::OscillatorPreview(const Values& values)
         .subShape=sub>=0 && sub<=3 ? subShapes[int(sub)] : 3,.subOctave=subDown==1 ? -1 : 0,
         .bank=&bank,.correctFmPhase=true,.fmTargetActive=depth!=0
     };
-    for(auto& sample:samples)
+    balance=input.mix;
+    fmActive=depth!=0 && !input.ring;
+    syncActive=input.sync;
+    ringActive=input.ring;
+
+    // Compare with the same note, including its initial phases and noise seed.
+    // Keep the mix and Sub gain fixed so only the oscillator links change.
+    const bool linked=fmActive || syncActive || ringActive;
+    auto uncoupled=oscillator;
+    auto plain=input;
+    plain.fmDepth=0;
+    plain.fmTargetActive=plain.sync=plain.ring=false;
+
+    for(int i=0;i<=steps;++i)
     {
-        sample=oscillator.processSample(input);
-        peak=std::max(peak,std::abs(sample));
+        // The reset affects the next sample. The Sync reference can wrap
+        // separately from the audible phase when FM carries a fraction.
+        const auto before=oscillator.getSyncPhase();
+        samples[i]=oscillator.processSample(input);
+        peak=std::max(peak,std::abs(samples[i]));
+        if(syncActive && i<steps) resets[i+1]=oscillator.getSyncPhase()<before;
+        if(linked)
+        {
+            direct[i]=uncoupled.processSample(plain);
+            directPeak=std::max(directPeak,std::abs(direct[i]));
+            showDirect|=direct[i]!=samples[i];
+        }
     }
 }
 }
