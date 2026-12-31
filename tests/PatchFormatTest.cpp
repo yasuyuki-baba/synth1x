@@ -181,6 +181,16 @@ TEST(PatchFormat, ContinuousFileEnablesFractionalModeAfterLegacyStateRestore)
     EXPECT_FLOAT_EQ(mapped.cutoffIndex,(37.25f/127.f)*1023.f);
 }
 
+TEST(PatchFormat, DialCommentsWithEqualsDoNotBecomeDuplicateParameters)
+{
+    ProcessorBridge processor;
+    std::string error;
+    const std::string source="Pad\nver=113\ninfo=pad # bank=A\n19,64 # cutoff=64\n20,12 ; resonance=12\n";
+    ASSERT_TRUE(processor.loadPatch(source,error))<<error;
+    const auto saved=synth1x::parseContinuousPatch(processor.savePatch());
+    EXPECT_EQ(saved.metadata,std::vector<std::string>{"info=pad # bank=A"});
+}
+
 TEST(PatchFormat, MetadataSurvivesEditsExportAndProjectRecall)
 {
     ProcessorBridge source;std::string error;
