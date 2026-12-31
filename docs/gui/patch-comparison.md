@@ -18,6 +18,8 @@ For patch selection, keep a reference in A, select B and audition candidates fro
 Library. For sound design, copy A to B, edit B and switch between the original and
 edited versions. Comparison itself does not write a patch file. Save/Save as
 continues to apply to the selected side and its source file.
+**Save → Rename...** updates the name in both slots if they refer to the
+same file. Each slot keeps its own edits and baseline.
 
 Search, bank, tag and favorite filters, scroll position and editor view remain
 shared. A/B switches clear the keyboard browsing candidate without changing those

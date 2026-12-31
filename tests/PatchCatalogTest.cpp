@@ -603,6 +603,109 @@ TEST(PatchCatalog, InferenceUsesResolvedDialsForLegacyAndContinuousSources) {
     EXPECT_EQ(bridge.saveState(),state);
 }
 
+TEST(PatchCatalog, RenameKeepsTheSavedSoundAndMovesTheLatestLibraryMetadata)
+{
+    CatalogFiles files;
+    const auto root = files.dir / "Library", source = root / "Pads/Old.Sy1X.XML";
+    fs::create_directories(source.parent_path());
+    auto patch = synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch());
+    patch.name = "Warm Pad";
+    patch.metadata = {"author=Tester", "color=cyan"};
+    patch.values[19] = 37.25f;
+    std::ofstream(source, std::ios::binary) << synth1x::formatXmlPatch(patch);
+    PatchCatalog browser(root), worker(root);
+    std::string error, id;
+    ASSERT_TRUE(browser.reload(error)) << error;
+    const auto original = browser.patches().at(0);
+    ASSERT_TRUE(browser.setFavorite(original.id, true, error)) << error;
+    ASSERT_TRUE(browser.setTags(original.id, "Stage", error)) << error;
+    ASSERT_TRUE(browser.hideAutomaticTag(original.id, "Pad", error)) << error;
+    ASSERT_TRUE(browser.assignProgram(7, original.id, error)) << error;
+
+    patch.name = "Air & Pad.v2";
+    ASSERT_TRUE(worker.renamePatch(original, patch.name, id, error)) << error;
+    EXPECT_FALSE(fs::exists(source));
+    EXPECT_NE(id, original.id);
+    ASSERT_TRUE(browser.reload(error)) << error;
+    ASSERT_EQ(browser.patches().size(), 1u);
+    const auto* saved = browser.findPatch(id);
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->bankId, "Pads");
+    EXPECT_EQ(saved->file.filename(), "Air & Pad.v2.Sy1X.XML");
+    EXPECT_EQ(saved->patch.name, patch.name);
+    EXPECT_EQ(saved->patch.text, synth1x::formatContinuousPatch(patch));
+    EXPECT_TRUE(saved->favorite);
+    EXPECT_EQ(saved->tags, std::vector<std::string>{"Stage"});
+    EXPECT_EQ(saved->hiddenTags, std::vector<std::string>{"Pad"});
+    EXPECT_EQ(browser.readProgramAssignment(7, error), id);
+}
+
+TEST(PatchCatalog, RenamePreservesLegacyFormatsAndCanCorrectOnlyTheInternalTitle)
+{
+    ProcessorBridge processor;
+    std::string error, id;
+    ASSERT_TRUE(processor.loadPatch(warm, error)) << error;
+    const auto text = processor.savePatch();
+    const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(text));
+    for (const auto& [suffix, bytes] : {std::pair{".sy1", warm}, std::pair{".SY1", text}, std::pair{".sy1x", xml}})
+    {
+        SCOPED_TRACE(suffix);
+        CatalogFiles files;
+        const auto source = files.dir / (std::string("One") + suffix);
+        std::ofstream(source, std::ios::binary) << bytes;
+        PatchCatalog catalog(files.dir);
+        ASSERT_TRUE(catalog.reload(error)) << error;
+        const auto original = catalog.patches().at(0);
+        ASSERT_TRUE(catalog.setFavorite(original.id, true, error)) << error;
+        ASSERT_TRUE(catalog.renamePatch(original, "One", id, error)) << error;
+        EXPECT_EQ(id, original.id);
+        EXPECT_EQ(catalog.patches().at(0).patch.name, "One");
+        EXPECT_TRUE(catalog.patches().front().favorite);
+
+        ASSERT_TRUE(catalog.renamePatch(catalog.patches().front(), "Two", id, error)) << error;
+        EXPECT_FALSE(fs::exists(source));
+        const auto renamed = readLibraryFile(files.dir / (std::string("Two") + suffix), PatchLibrary::maximumPatchBytes);
+        // Compare XML by its decoded content, but require byte preservation
+        // outside the title of sparse and version 200 text files.
+        auto expected = isXmlPatchFile(source) ? text : bytes;
+        ASSERT_NE(expected.find(original.patch.name), std::string::npos);
+        expected.replace(expected.find(original.patch.name), original.patch.name.size(), "Two");
+        if (isXmlPatchFile(source))
+            EXPECT_EQ(synth1x::formatContinuousPatch(synth1x::parseXmlPatch(renamed)), expected);
+        else
+            EXPECT_EQ(renamed, expected);
+    }
+}
+
+TEST(PatchCatalog, RenameRefusesInvalidNamesCollisionsAndXmlChangedAfterSelection)
+{
+    CatalogFiles files;
+    const auto root = files.dir / "Library", source = root / "One.sy1x.xml", target = root / "Two.sy1x.xml";
+    fs::create_directories(root);
+    const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch()));
+    std::ofstream(source, std::ios::binary) << xml;
+    PatchCatalog catalog(root);
+    std::string error, id;
+    ASSERT_TRUE(catalog.reload(error)) << error;
+    const auto original = catalog.patches().at(0);
+    ASSERT_TRUE(catalog.canRename(original));
+    for (auto name : {"", "  ", "..", "../Two", "Sub/Two", "Sub\\Two", "A\nB", "Aux", "COM1.old",
+                      ".hidden", " Two", "Two ", "Two.", "A:B"})
+        EXPECT_FALSE(catalog.renamePatch(original, name, id, error)) << name;
+    std::ofstream(target) << "occupied";
+    EXPECT_FALSE(catalog.renamePatch(original, "Two", id, error));
+    EXPECT_EQ(readLibraryFile(target, 100), "occupied");
+    EXPECT_EQ(readLibraryFile(source, xml.size()), xml);
+    ASSERT_TRUE(fs::remove(target));
+
+    // Even an edit that leaves all decoded dials and headers identical matters.
+    const auto changed = xml + "<!-- edited elsewhere -->";
+    std::ofstream(source, std::ios::binary) << changed;
+    EXPECT_FALSE(catalog.renamePatch(original, "Two", id, error));
+    EXPECT_EQ(readLibraryFile(source, changed.size()), changed);
+    EXPECT_FALSE(fs::exists(target));
+}
+
 TEST(PatchCatalog, ConvertingTextPresetMovesLatestTagsFavoritesAndAssignments)
 {
     CatalogFiles files;
@@ -677,22 +780,30 @@ TEST(PatchCatalog, ConversionRefusesStaleLinkedArchivedAndLegacyPresetsOrExistin
     EXPECT_EQ(readLibraryFile(source, warm.size()), warm);
     ASSERT_TRUE(catalog.reload(error)) << error;
     EXPECT_FALSE(catalog.replaceTextPatch(catalog.patches().front(), xml, id, error));
-    files.bank("Library/Bank.zip", {{"One.sy1", text}});
+    const auto bank = files.bank("Library/Bank.zip", {{"One.sy1", text}});
+    const auto bankBytes = readLibraryFile(bank, PatchLibrary::maximumBankBytes);
     ASSERT_TRUE(catalog.reload(error)) << error;
-    for (const auto& entry : catalog.patches())
-        if (!entry.archiveEntry.empty())
-            EXPECT_FALSE(catalog.replaceTextPatch(entry, xml, id, error));
+    const auto matches = catalog.search({"Bank.zip"});
+    ASSERT_EQ(matches.size(), 1u);
+    const auto entry = catalog.patches()[matches.front()];
+    ASSERT_EQ(entry.archiveEntry, "One.sy1");
+    EXPECT_FALSE(catalog.canRename(entry));
+    EXPECT_FALSE(catalog.replaceTextPatch(entry, xml, id, error));
+    EXPECT_FALSE(catalog.renamePatch(entry, "Two", id, error));
+    EXPECT_EQ(readLibraryFile(bank, bankBytes.size()), bankBytes);
 
     // A URL may have been linked since the Save dialog opened, with the
     // exact same bytes. Recheck the trusted index on disk.
     const DownloadedLibraryFile linked(parseLibraryUrl("https://example.org/One.sy1"), text);
     LibraryUrlCache(root, files.dir / "Settings").write(fs::canonical(source), text, true, &linked);
     EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.renamePatch(original, "Two", id, error));
+    EXPECT_FALSE(fs::exists(root / "Two.sy1"));
     EXPECT_EQ(readLibraryFile(source, text.size()), text);
     EXPECT_FALSE(fs::exists(target));
 }
 
-TEST(PatchCatalog, ConversionRollsBackOnCatalogReloadFailure)
+TEST(PatchCatalog, RenameAndConversionRollBackOnCatalogReloadFailure)
 {
     CatalogFiles files;
     const auto root = files.dir / "Library", source = root / "One.sy1";
@@ -713,6 +824,9 @@ TEST(PatchCatalog, ConversionRollsBackOnCatalogReloadFailure)
     std::ofstream(broken / "name") << "Broken";
     std::ofstream(broken / "0.name") << "Empty";
     std::ofstream(broken / "0.sy1");
+    EXPECT_FALSE(catalog.renamePatch(original, "One", id, error));
+    EXPECT_NE(error.find("empty patch"), std::string::npos) << error;
+    EXPECT_EQ(readLibraryFile(source, text.size()), text);
     EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
     EXPECT_NE(error.find("empty patch"), std::string::npos) << error;
     EXPECT_EQ(readLibraryFile(source, text.size()), text);

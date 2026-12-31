@@ -184,7 +184,8 @@ void Synth1X::refreshBrowser()
     for(const auto tag:{selectedNameTag,tagsEditTag})
         if(auto* control=graphics->GetControlWithTag(tag))control->SetTooltip(tagHelp.c_str());
     // The save worker can be moving the selected file and its user metadata.
-    const bool saving = libraryJob.valid() && libraryOperation == synth1x::editor::LibraryOperation::saveSound;
+    const bool saving = libraryJob.valid() && (libraryOperation == synth1x::editor::LibraryOperation::saveSound ||
+                                               libraryOperation == synth1x::editor::LibraryOperation::renameSound);
     for (const auto tag : {libraryListTag, midiProgramsTag, tagsEditTag, autoTagsTag})
         if (auto* control = graphics->GetControlWithTag(tag))
             control->SetDisabled(saving || (tag == tagsEditTag && !canEdit));
@@ -589,7 +590,8 @@ void Synth1X::applyLibraryJob(LibraryJob result)
         // registered list still needs the new members of linked banks.
         if (operation == LibraryOperation::scan && result.catalog.root() == catalog.root())
             result.catalog.updateRegistration(libraryFilter, catalog);
-        catalog = std::move(result.catalog);
+        // Keep the previous source in result.catalog until both A/B slots are updated.
+        std::swap(catalog, result.catalog);
         catalogLoaded = true;
     }
     switch (operation)
@@ -635,28 +637,39 @@ void Synth1X::applyLibraryJob(LibraryJob result)
         case LibraryOperation::exportSound:
             browserStatus = succeeded ? "Preset exported." : result.error;
             break;
+        case LibraryOperation::renameSound:
         case LibraryOperation::saveSound:
             if (!current || !succeeded)
             {
                 browserStatus = result.error;
                 break;
             }
-            if (!result.replacedId.empty())
             {
-                std::replace(libraryFilter.registeredIds.begin(), libraryFilter.registeredIds.end(),
-                             result.replacedId, result.savedId);
+                // A concurrent host save must see the new file ID, title and
+                // processor snapshot together, even before the next redraw.
                 std::lock_guard lock(sessionMutex);
-                if (!stateRestored.load() && result.generation == browserGeneration.load())
-                    comparison.remapLibraryId(result.replacedId, result.savedId);
+                if (stateRestored.load() || result.generation != browserGeneration.load()) break;
+                if (result.replacedId.empty())
+                    libraryFilter = {};
+                else
+                {
+                    std::replace(libraryFilter.registeredIds.begin(), libraryFilter.registeredIds.end(),
+                                 result.replacedId, result.savedId);
+                    const auto* before = result.catalog.findPatch(result.replacedId);
+                    const auto* after = catalog.findPatch(result.savedId);
+                    if (operation == LibraryOperation::renameSound && before && after)
+                        comparison.renameLibraryPatch(processor, *before, *after);
+                    else
+                        comparison.remapLibraryId(result.replacedId, result.savedId);
+                }
+                browserGeneration.fetch_add(1);
+                selectedPatchId = keyboardPatchId = result.savedId;
+                currentPatch = result.savedName;
+                if (operation == LibraryOperation::saveSound) browser.baseline = result.savedBaseline;
+                sessionBrowser = captureBrowser();
             }
-            else
-                libraryFilter = {};
-            browserGeneration.fetch_add(1);
-            selectedPatchId = keyboardPatchId = result.savedId;
-            currentPatch = result.savedName;
-            browser.baseline = result.savedBaseline;
             resultOffset = 0;
-            browserStatus = "Preset saved.";
+            browserStatus = operation == LibraryOperation::renameSound ? "Preset renamed." : "Preset saved.";
             {
                 auto matches = catalog.search(libraryFilter);
                 if (!result.replacedId.empty() && std::none_of(matches.begin(), matches.end(),
@@ -672,7 +685,7 @@ void Synth1X::applyLibraryJob(LibraryJob result)
                         break;
                     }
             }
-            showPage(synth1x::editor::editorLibraryView);
+            if (operation == LibraryOperation::saveSound) showPage(synth1x::editor::editorLibraryView);
             break;
     }
 }
@@ -784,9 +797,8 @@ void Synth1X::promptForLibraryUrl()
     if (!ui) return;
     showPage(synth1x::editor::editorLibraryView);
     auto* button = ui->GetControlWithTag(addTag);
-    button->SetTextEntryLength(8192);
-    ui->CreateTextEntry(*button, IText(Typography::input, COLOR_BLACK, "Synth1XUI", EAlign::Near),
-                        IRECT(20,136,1260,172), urlHint);
+    button->As<LibraryInputControl>()->beginInput(IRECT(20,136,1260,172), urlHint, 8192,
+        [this](const char* text) { if (text) addFromUrl(text); });
 }
 #endif
 
@@ -1043,8 +1055,13 @@ void Synth1X::savePreset(PresetAction action)
         return;
     }
     const auto* selected = catalog.findPatch(selectedPatchId);
-    if (action == PresetAction::save && selected && selected->error.empty() && !selected->file.empty() &&
-        selected->archiveEntry.empty() && !catalog.linked(selected->file))
+    if (action == PresetAction::save && selected && !selected->archiveEntry.empty()) return;
+    if (action == PresetAction::rename)
+    {
+        if (selected && catalog.canRename(*selected)) promptForRename(*selected);
+        return;
+    }
+    if (action == PresetAction::save && selected && catalog.canRename(*selected))
     {
         if (synth1x::host::isXmlPatchFile(selected->file))
         {
@@ -1289,15 +1306,90 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
         save();
 }
 
+void Synth1X::promptForRename(const synth1x::host::CatalogPatch& selected)
+{
+    auto* ui = GetUI();
+    if (!ui) return;
+    releaseComputerNotes();
+    const std::weak_ptr<int> lifetime = dialogLifetime;
+    const auto generation = browserGeneration.load();
+    const auto original = std::make_shared<const synth1x::host::CatalogPatch>(selected);
+    auto submit = [this, lifetime, generation, original](const char* input) {
+        if (lifetime.expired() || !GetUI() || !input) return;
+        const std::string name(synth1x::editor::presetNameStem(input));
+        const auto destination = original->renamedFile(name);
+        if (destination.empty())
+        {
+            browserStatus = "Enter a valid sound name without a folder.";
+            refreshBrowser();
+            return;
+        }
+        if (name == original->patch.name && destination == original->file) return;
+#ifdef OS_IOS
+        startRename(*original, name, generation);
+#else
+        // Clicking outside an SDK text field also commits it.
+        const auto filename = synth1x::host::libraryPathUtf8(destination.filename());
+        auto message = destination == original->file
+            ? "Change the patch name in " + filename + " to " + name + "?"
+            : "Rename " + synth1x::host::libraryPathUtf8(original->file.filename()) + " to " + filename +
+              " and update the patch name?";
+        message += "\n\nUnsaved edits will stay unsaved.";
+        GetUI()->ShowMessageBox(message.c_str(), "Rename preset", kMB_YESNO,
+            [this, lifetime, original, name, generation](EMsgBoxResult result) {
+                if (!lifetime.expired() && result == kYES) startRename(*original, name, generation);
+            });
+#endif
+    };
+#ifdef OS_IOS
+    promptMobileRename(ui->GetWindow(), selected.patch.name, submit);
+#else
+    auto* title = ui->GetControlWithTag(presetTag);
+    auto* button = ui->GetControlWithTag(saveTag);
+    if (title && button)
+        button->As<LibraryInputControl>()->beginInput(title->GetRECT().GetFromTop(26),
+                                                      selected.patch.name.c_str(), 255, submit);
+#endif
+}
+
+void Synth1X::startRename(const synth1x::host::CatalogPatch& original, const std::string& name, uint64_t generation)
+{
+    if (libraryJob.valid() || stateRestored.load() || generation != browserGeneration.load() ||
+        selectedPatchId != original.id || !catalog.canRename(original))
+    {
+        browserStatus = "Library or sound changed. Choose Rename again.";
+        refreshBrowser();
+        return;
+    }
+    try
+    {
+        libraryJob = std::async(std::launch::async, [root = catalog.root(), generation, original, name] {
+            LibraryJob job{synth1x::host::PatchCatalog(root)};
+            job.generation = generation;
+            job.replacedId = original.id;
+            job.savedName = name;
+            job.catalog.renamePatch(original, name, job.savedId, job.error);
+            return job;
+        });
+        libraryOperation = synth1x::editor::LibraryOperation::renameSound;
+        browserStatus = "Renaming preset...";
+    }
+    catch (const std::exception& e) { browserStatus = e.what(); }
+    refreshBrowser();
+}
+
 void Synth1X::showSaveMenu(IControl* caller)
 {
     presetMenu = std::make_unique<IPopupMenu>("Save preset");
-    const auto add = [this](const char* label, PresetAction action) {
-        presetMenu->AddItem(new IPopupMenu::Item(label, 0, static_cast<int>(action)));
+    const auto add = [this](const char* label, PresetAction action, bool enabled = true) {
+        presetMenu->AddItem(new IPopupMenu::Item(label, enabled ? 0 : IPopupMenu::Item::kDisabled,
+                                                 static_cast<int>(action)));
     };
-    add("Save", PresetAction::save);
+    const auto* selected = catalog.findPatch(selectedPatchId);
+    add("Save", PresetAction::save, !selected || selected->archiveEntry.empty());
     add("Save as...", PresetAction::saveAs);
     add("Export...", PresetAction::exportCopy);
+    add("Rename...", PresetAction::rename, selected && catalog.canRename(*selected));
     const std::weak_ptr<int> lifetime = dialogLifetime;
     presetMenu->SetFunction([this, lifetime](IPopupMenu* menu) {
         if (!lifetime.expired() && menu->GetChosenItem())

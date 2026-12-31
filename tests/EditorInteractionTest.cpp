@@ -67,6 +67,8 @@ TEST(EditorLibraryStatus, ImportAndSaveActivityEndsWhenTheJobFinishes)
     EXPECT_EQ(editorLibraryStatus(input).matches,"Adding sounds...");
     input.operation=LibraryOperation::saveSound;
     EXPECT_EQ(editorLibraryStatus(input).matches,"Saving sound...");
+    input.operation=LibraryOperation::renameSound;
+    EXPECT_EQ(editorLibraryStatus(input).matches,"Renaming sound...");
     input.operation=LibraryOperation::exportSound;
     EXPECT_EQ(editorLibraryStatus(input).matches,"Exporting sound...");
     input.busy=false;input.registeredOnly=true;

@@ -318,6 +318,55 @@ TEST(PatchFormat, XmlReadsCompactFilesAndEntitiesWithNoDeclaration)
     EXPECT_EQ(synth1x::parseXmlPatch(xmlFixture("",dialZero)).name,"Untitled");
 }
 
+TEST(PatchFormat, RenameXmlChangesOnlyTheNameAndKeepsTheDialsAndHeaders)
+{
+    for(const auto* name:{"","<Name/>","<Name><![CDATA[Old & plain]]></Name>"})
+    {
+        const auto source=xmlFixture(std::string(name)+"<!-- keep --><Author>Jo</Author>"
+            "<Header>type=one</Header><Header>type=two</Header><Color>blue</Color>",dialZero);
+        const auto result=synth1x::renamePatchTitle(source,"日本語 & Pad #2");
+        const auto before=synth1x::parseXmlPatch(source), after=synth1x::parseXmlPatch(result);
+        EXPECT_EQ(after.name,"日本語 & Pad #2");
+        EXPECT_EQ(after.metadata,before.metadata);
+        EXPECT_EQ(after.values,before.values);
+        EXPECT_NE(result.find("<!-- keep -->"),result.npos);
+        EXPECT_NE(result.find("1.25e+1"),result.npos);
+    }
+}
+
+TEST(PatchFormat, RenameText200KeepsExactDialsAndComments)
+{
+    const auto text=ProcessorBridge{}.savePatch();
+    const auto tail=text.substr(text.find("\n0,"));
+    const std::string header="# Header\r\nver=200\r\n";
+    const std::string body="author=Jo\r\n; comment\r\ncolor=blue"+tail;
+    const auto source=header+"  name=\"Old #1; Pad\" \r\n"+body;
+    const auto result=synth1x::renamePatchTitle(source,"Pad #2; \"Warm\"");
+    EXPECT_EQ(result,header+"  name=\"Pad #2; \\\"Warm\\\"\" \r\n"+body);
+    for(const auto& input:{header+body, "Old\r\n"+header+body, source})
+    {
+        const auto updated=synth1x::renamePatchTitle(input,"Pad #2; \"Warm\"");
+        const auto after=synth1x::parseContinuousPatch(updated);
+        EXPECT_EQ(after.name,"Pad #2; \"Warm\"");
+        EXPECT_EQ(after.values,synth1x::parseContinuousPatch(input).values);
+        EXPECT_EQ(after.metadata,synth1x::readPatchMetadata(input));
+        EXPECT_TRUE(updated.ends_with(body));
+    }
+}
+
+TEST(PatchFormat, RenameLegacyKeepsTheSourceVersionAndSparseValues)
+{
+    const std::string body="ver=113\r\ncolor=cyan\r\n2,255\r\n21,128 ; original";
+    const std::string source="# comment\r\n  Old  ; keep\r\n"+body;
+    EXPECT_EQ(synth1x::renamePatchTitle(source,"Warm, bright"),"# comment\r\n  Warm, bright  ; keep\r\n"+body);
+    EXPECT_EQ(synth1x::renamePatchTitle(body,"Bass"),"Bass\r\n"+body);
+    EXPECT_EQ(synth1x::renamePatchTitle("Old\n2,1\n","New"),"New\n2,1\n");
+    EXPECT_EQ(synth1x::renamePatchTitle("Old","New"),"New");
+    EXPECT_THROW(synth1x::renamePatchTitle("2,1\n","New"),std::runtime_error);
+    for(const auto* name:{"", "  ", "A\nB", "A\rB", "\xff", "1,2", "ver=200", "Pad #2", "Pad;echo"})
+        EXPECT_THROW(synth1x::renamePatchTitle(source,name),std::runtime_error)<<name;
+}
+
 TEST(PatchFormat, XmlRequiresASingleSupportedCompleteSnapshot)
 {
     const auto valid=xmlFixture("<Name>Test</Name>",dialZero);

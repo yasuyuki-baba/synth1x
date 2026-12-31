@@ -215,8 +215,8 @@ editor with dialog lifetime guards.
 
 ## Saving and edited sounds
 
-The **Save** menu offers three ways to write the active A/B sound, including
-edits. All three write [Synth1X XML patches](../patch-format.md), preserving
+The **Save** menu lets you save, export or rename the active A/B sound.
+Saving and exporting write the edits as a [Synth1X XML patch](../patch-format.md), preserving
 fractional controls, reserved values and master volume. New files use the
 full `.sy1x.xml` suffix, as in `Warm Pad.sy1x.xml`.
 
@@ -227,8 +227,8 @@ full `.sy1x.xml` suffix, as in `Warm Pad.sy1x.xml`.
   favorite, manual tags, hidden tags and Program Change assignments. Cancel
   to leave the original untouched. If the destination already exists or you
   want to keep both versions, choose **Save as...** and use a different name.
-  For original Synth1 patches, linked files, archive entries, Init and missing
-  sources, **Save** opens **Save as...**.
+  For original Synth1 patches outside archives, linked files, Init and
+  missing sources, **Save** opens **Save as...**.
 - **Save as...** writes a named patch in the library. On iPhone and iPad,
   enter an optional subfolder such as `Live/Pads` or leave the folder blank
   for the library root. Use a separate local file for edits to a linked sound
@@ -239,6 +239,24 @@ full `.sy1x.xml` suffix, as in `Warm Pad.sy1x.xml`.
   use **Refresh** to pick up the file. In the sandboxed macOS version, keep the
   full `.sy1x.xml` suffix. If the picker returns a different suffix, a second
   save panel asks you to confirm the corrected filename.
+- **Rename...** changes the stored patch name and filename together. On
+  desktop, enter the new name in the header without a folder or extension,
+  press Enter and confirm. On iPhone and iPad, enter the name and tap
+  **Rename**. The file stays in its folder and keeps its original format
+  and suffix (`.sy1x.xml`, `.sy1x` or `.sy1`). Rename never replaces another file.
+
+Rename leaves unsaved edits and the `*` marker intact. If both A/B slots
+refer to the file, both show the new name and keep their own edits. The
+file retains its favorite status, manual tags, hidden tags and Program
+Change assignments.
+
+For sounds inside ZIP, RAR or 7z archives, **Save** and **Rename...** are
+disabled. Choose **Save as...** to create an editable library patch or
+**Export...** to share a copy. Both leave the archive untouched.
+
+Use **Save as...** for Init, linked files and managed bank
+records. Also use **Save as...** for `.sy1` files that lack both a title and
+a version. Adding a title alone would change how Synth1X interprets the controls.
 
 **Save** and **Save as...** stage the complete file before publishing it.
 A successful save selects and reveals the file and establishes a new baseline.
@@ -350,8 +368,9 @@ favorites, tags and Program Change assignments. URL links live separately
 in your user settings.
 
 For [linked files](#add-from-url), unlink the URL before moving or deleting
-the file to prevent Refresh from downloading it again. For local files, use
-**Open library folder** to rename or delete files, then choose **Refresh**.
+the file to prevent Refresh from downloading it again. Use **Save → Rename...**
+to keep library metadata with a local patch. To remove a file, choose
+**Open library folder**, delete the file and then choose **Refresh**.
 File deletion leaves the current sound and saved project state intact.
 Separate instances see committed file and metadata changes on refresh.
 

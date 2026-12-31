@@ -515,6 +515,13 @@ uint64_t ProcessorBridge::droppedMidiMessages()const noexcept{return impl->drops
 uint64_t ProcessorBridge::droppedFilterControlEdits()const noexcept{return impl->receiverEdits.droppedEvents();}
 bool ProcessorBridge::loadPatch(const std::string& text,std::string& error){return impl->load(text,error);}
 bool ProcessorBridge::loadedPatchMatches(const std::string& text)const{return impl->lastLoadedPreset==text;}
+void ProcessorBridge::renameLoadedPatch(const std::string& previous, const std::string& renamed, const std::string& name)
+{
+    // A project or Save as may point at the file while still rendering a
+    // different source snapshot. Never substitute that snapshot's controls.
+    if (loadedPatchMatches(previous)) impl->lastLoadedPreset = renamed;
+    impl->patchName = name;
+}
 std::string ProcessorBridge::savePatch()const{return impl->savePatch();}
 bool ProcessorBridge::loadProgram(const std::string& text,int index,std::string& error,const std::string& displayName)
 {

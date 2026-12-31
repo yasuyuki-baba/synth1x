@@ -183,6 +183,27 @@ void confirmMobileReplace(void* view, const std::string& message, std::function<
     presentMobileDialog(view, alert);
 }
 
+void promptMobileRename(void* view, const std::string& currentName, std::function<void(const char*)> submit)
+{
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Rename preset"
+        message:@"Change the patch name and filename. Unsaved edits will stay unsaved."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"Sound name";
+        field.text = [NSString stringWithUTF8String:currentName.c_str()];
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UITextField* field = alert.textFields.firstObject;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Rename" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) {
+            submit([field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].UTF8String ?: "");
+        }]];
+    presentMobileDialog(view, alert);
+}
+
 void exportMobileDocument(void* view, std::string filename, std::string contents,
                           std::function<void(std::string)> completion)
 {

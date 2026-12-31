@@ -285,13 +285,11 @@ bool hasTwoAttributes(const tinyxml2::XMLElement& element)
     const auto* first=element.FirstAttribute();
     return first && first->Next() && !first->Next()->Next();
 }
-}
 
-ContinuousPatch parseXmlPatch(std::string_view text)
+ContinuousPatch readXmlPatch(std::string_view text,tinyxml2::XMLDocument& doc)
 {
     validateUtf8(text);
     validateEntities(text);
-    tinyxml2::XMLDocument doc(true,tinyxml2::PEDANTIC_WHITESPACE);
     if(doc.Parse(text.data(),text.size())!=tinyxml2::XML_SUCCESS)
         throw std::runtime_error("Malformed Synth1X XML patch");
     const auto* root=doc.RootElement();
@@ -324,6 +322,13 @@ ContinuousPatch parseXmlPatch(std::string_view text)
     });
     values.finish(patch);
     return patch;
+}
+}
+
+ContinuousPatch parseXmlPatch(std::string_view text)
+{
+    tinyxml2::XMLDocument doc(true,tinyxml2::PEDANTIC_WHITESPACE);
+    return readXmlPatch(text,doc);
 }
 
 std::string formatXmlPatch(const ContinuousPatch& patch)
@@ -365,5 +370,74 @@ std::string formatXmlPatch(const ContinuousPatch& patch)
     out.CloseElement();
     out.CloseElement();
     return out.CStr();
+}
+
+std::string renamePatchTitle(std::string_view original,const std::string& newName)
+{
+    validateUtf8(newName);
+    if(newName.find_first_not_of(" \t")==newName.npos || newName.find_first_of("\r\n")!=newName.npos)
+        throw std::runtime_error("Enter a non-empty, single-line patch name.");
+
+    if(isXmlPatch(original))
+    {
+        tinyxml2::XMLDocument doc(true,tinyxml2::PEDANTIC_WHITESPACE);
+        readXmlPatch(original,doc);
+        auto* metadata=doc.RootElement()->FirstChildElement("Metadata");
+        auto* name=metadata->FirstChildElement("Name");
+        if(!name)name=metadata->InsertNewChildElement("Name");
+        name->DeleteChildren(); // Replace even a CDATA name with escaped text.
+        name->SetText(newName.c_str());
+        tinyxml2::XMLPrinter out;
+        doc.Print(&out);
+        return out.CStr();
+    }
+
+    // Splice the title only. Preserve sparse legacy entries, comments, line
+    // endings and the spelling of fractional version 200 dials.
+    const bool continuous=isContinuousPatch(original);
+    if(continuous)parseContinuousPatch(original);
+    std::string result(original);
+    const auto newline=original.find("\r\n")!=original.npos ? "\r\n" : "\n";
+    std::size_t versionEnd=0, bareTitle=0, bareLength=0;
+    std::ostringstream quoted;
+    quoted<<"name="<<std::quoted(newName);
+    for(std::size_t next=0;next<original.size();)
+    {
+        const auto start=next;
+        const auto end=original.find('\n',start);
+        next=end==original.npos ? original.size() : end+1;
+        const auto line=original.substr(start,end-start);
+        const auto token=trimPatchLine(line);
+        if(token.empty())continue;
+        const auto indent=line.find_first_not_of(" \t\r");
+        const auto offset=start+indent;
+        if(!continuous)
+        {
+            const auto source=parsePatchDocument(original);
+            if(hasPatchTitle(original))result.replace(offset,token.size(),newName);
+            else if(source.version())result.insert(offset,newName+newline);
+            else // A new title changes the inferred version of headerless dial data.
+                throw std::runtime_error("This patch has no title or version. Use Save as.");
+            if(isXmlPatch(result) || !hasPatchTitle(result) || parsePatchDocument(result).name!=newName)
+                throw std::runtime_error("This name cannot be used in a Synth1 patch. Use Save as.");
+            return result;
+        }
+        if(token.starts_with("ver="))versionEnd=next;
+        else if(token.starts_with("name="))
+        {
+            result.replace(offset,line.rfind('"')-indent+1,quoted.str());
+            versionEnd=0;
+            break;
+        }
+        else if(!versionEnd)
+        {
+            bareTitle=offset;
+            bareLength=token.size();
+        }
+    }
+    if(!continuous)throw std::runtime_error("Cannot rename an empty patch.");
+    if(versionEnd)result.insert(versionEnd,quoted.str()+newline);
+    if(bareLength)result.erase(bareTitle,bareLength);
+    return result;
 }
 }

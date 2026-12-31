@@ -146,7 +146,9 @@ private:
     bool copyComparison(int source);
     enum class ComparisonAction { select, copy };
     bool changeComparison(int slot, ComparisonAction action);
-    enum class PresetAction { save, saveAs, exportCopy };
+    enum class PresetAction { save, saveAs, exportCopy, rename };
+    void promptForRename(const synth1x::host::CatalogPatch& selected);
+    void startRename(const synth1x::host::CatalogPatch& original, const std::string& name, uint64_t generation);
     void savePreset(PresetAction action);
     void showSaveMenu(iplug::igraphics::IControl*);
     std::string presetText(const std::string& name, uint64_t generation, synth1x::host::PresetBrowserState* snapshot);

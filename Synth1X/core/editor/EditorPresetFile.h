@@ -8,11 +8,6 @@ namespace synth1x::editor
 {
 inline constexpr std::size_t maxPresetNameBytes = 255 - std::string_view(presetExtension).size();
 
-inline bool presetFileCharacter(unsigned char c)
-{
-    return c >= 32 && c != 127 && std::string_view("/\\:*?\"<>|").find(c) == std::string_view::npos;
-}
-
 // Some file pickers leave .xml outside the selected text. Pasting a full
 // filename can then yield Pad.sy1x.xml.xml or Pad.sy1.xml.
 inline std::string_view presetNameStem(std::string_view name)

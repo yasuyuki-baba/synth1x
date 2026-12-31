@@ -23,4 +23,6 @@ std::string formatContinuousPatch(const ContinuousPatch& patch);
 bool isXmlPatch(std::string_view text);
 ContinuousPatch parseXmlPatch(std::string_view text);
 std::string formatXmlPatch(const ContinuousPatch& patch);
+// Keep the saved format and dials, independent of any edits in the processor.
+std::string renamePatchTitle(std::string_view original, const std::string& newName);
 }

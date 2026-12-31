@@ -197,8 +197,9 @@ The desktop library remains separate.
    Check overwrite confirmation with **Save**. Export a further edit to Files
    and reimport it. Check the edited marker before reimporting.
 3. Mark the saved sound as a favorite, edit tags and assign a free slot under
-   **MIDI → Program Change...**. Open another instance in a DAW. Refresh its
-   library and check that the same favorite, tags and slot are available.
+   **MIDI → Program Change...**. Use **Save → Rename...** to cancel once,
+   then enter a new name and tap **Rename**. Open another instance in a DAW.
+   Refresh its library and check the new name, favorite, tags and slot.
    Each instance keeps its own sound, A/B edits and filters.
 4. Check [Add from URL...](gui/patch-library.md#add-from-url), **Refresh** and
    **Unlink URL...**. Try a refresh offline and play the cached patch again.

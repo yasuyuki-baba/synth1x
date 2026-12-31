@@ -52,17 +52,6 @@ bool validAuthority(std::string_view authority)
     return parsed.ec == std::errc{} && parsed.ptr == last && port > 0 && port <= 65535;
 }
 
-bool reservedName(const std::string& name)
-{
-    // Keep the same filename on all platforms, including Windows device names.
-    auto stem = lowerAscii(name.substr(0, name.find('.')));
-    stem.erase(stem.find_last_not_of(' ') + 1);
-    return stem == "con" || stem == "aux" || stem == "prn" || stem == "nul" ||
-           stem == "conin$" || stem == "conout$" ||
-           ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.size() == 4 &&
-            stem[3] >= '0' && stem[3] <= '9');
-}
-
 bool containsSound(const PatchLibrary& bank)
 {
     ProcessorBridge scratch;
@@ -126,7 +115,7 @@ LibraryUrl parseLibraryUrl(const std::string& text)
     if (url.size() > 8192)
         throw std::runtime_error("The encoded URL is too long.");
     if (name.empty() || name.size() > 255 || name.front() == '.' || name.front() == ' ' ||
-        name.find_first_of("/\\:*?\"<>|") != std::string::npos || reservedName(name))
+        name.find_first_of("/\\:*?\"<>|") != std::string::npos || reservedLibraryName(name))
         throw std::runtime_error("The link needs a valid file name.");
     fs::path filename;
     try

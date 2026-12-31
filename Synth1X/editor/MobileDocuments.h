@@ -14,6 +14,7 @@ namespace synth1x::editor::native
 using ReadMobileDocuments = std::function<std::vector<std::string>()>;
 void pickMobileDocuments(void* view, bool folder, std::function<void(ReadMobileDocuments)> selected);
 void confirmMobileReplace(void* view, const std::string& message, std::function<void()> replace);
+void promptMobileRename(void* view, const std::string& currentName, std::function<void(const char*)> submit);
 void exportMobileDocument(void* view, std::string filename, std::string contents,
                           std::function<void(std::string error)> completion);
 

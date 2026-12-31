@@ -83,6 +83,16 @@ the original remains. Confirm it and check that the new `.sy1x.xml` file replace
 the `.sy1` file and retains its favorite, tags and Program Change assignment.
 Repeat with an existing `.sy1x.xml` sibling and check that neither file changes.
 
+Load the same local file in A and B, then make different edits in each.
+Choose **Save → Rename...**. Cancel once, try a name that already exists,
+then confirm a new name. Check the filename, stored title, original suffix,
+favorite, tags and Program Change assignment. Switch slots and verify that
+both show the new name and retain their edits and `*` markers. Reload the
+file to verify that the edits stayed unsaved. Check that linked files cannot
+be renamed. For an archive entry, verify that only **Save as...** and
+**Export...** are enabled. Export a copy and then use **Save as...** to
+create an editable local copy. Verify that the archive remains unchanged.
+
 Load a favorite and assign a free number under **MIDI → Program Change...**.
 Check that the Library row's right-click menu shows the number as occupied.
 Remove the assignment on the MIDI tab and verify that the number is free.
