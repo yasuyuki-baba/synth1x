@@ -9,6 +9,7 @@
 #include "editor/EditorFonts.h"
 #include "editor/EditorInteraction.h"
 #include "ScreenKeyboardControl.h"
+#include "SynthTabsControl.h"
 #include "host/PresetFiles.h"
 #include "EditorKeyboardFocus.h"
 #include "EditorWindowBounds.h"
@@ -115,6 +116,13 @@ void Synth1X::refreshEditorScale()
 {
     if(auto* graphics=GetUI()) {
         editorScale=graphics->GetDrawScale();
+#ifndef OS_IOS
+        if(auto* control=graphics->GetControlWithTag(synthTabsTag)) {
+            auto* tabs=control->As<SynthTabsControl>();
+            if(tabs->layoutScale()!=std::min(1.f,editorScale))
+                tabs->resize(synth1x::editor::desktopSynthTabArea(editorScale));
+        }
+#endif
         if(auto* control=graphics->GetControlWithTag(displayScaleTag))
             control->As<DisplayScaleControl>()->setScale(editorScale);
     }
@@ -178,7 +186,12 @@ void Synth1X::layoutEditor(IGraphics* graphics)
                 ui->ShowMessageBox(error.c_str(),"Could not save default zoom",kMB_OK);
         }),displayScaleTag);
 #endif
-    refreshEditorScale();
+#ifndef OS_IOS
+    auto* view=new ChoiceFieldControl(rect(synth1x::editor::editorViewBounds),"",0,"View",
+        [this](IControl* caller){showViewMenu(caller);});
+    view->SetTooltip("Choose the full Synth panel or section tabs.");
+    graphics->AttachControl(view);
+#endif
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
     graphics->AttachControl(new LibraryInputControl(IRECT(756,82,820,112),[this](IControl* caller) {
         if (activeDownload) cancelDownload();
@@ -210,6 +223,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },labels,"",style.WithShowValue(false));
     tabs->SetValue(static_cast<double>(page)/(labels.size()-1));
     graphics->AttachControl(tabs,tabsTag);
+    graphics->AttachControl(new SynthTabsControl(synthSectionTabs),synthTabsTag);
 
     for (std::size_t i=0;i<synth1x::editor::editorPanels().size();++i)
     {
@@ -233,6 +247,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
             graphics->AttachControl(control,parameterTag+item.parameter);
         }
     }
+    attachSectionPreviews(*graphics,editorSampleRate);
     // Group tempo and actual stereo tap times directly below Delay Time.
     const auto timingBounds=synth1x::editor::editorDelayTimingBounds;
     for(int line=0;line<3;++line)
@@ -244,7 +259,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         graphics->AttachControl(timing,delayTimingTag+line);
     }
     refreshDelayTiming();
-    refreshEffectLabels(*graphics);
+    refreshKnobDisplays(*graphics);
     for(std::size_t panelIndex=0;panelIndex<synth1x::editor::editorMidiPanels().size();++panelIndex)
     {
         const auto& section=synth1x::editor::editorMidiPanels()[panelIndex];
@@ -286,7 +301,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         showPaletteEditor();
     },"Palette...",paletteStyle),paletteTag);
 #endif
-    auto* quality=new FooterChoiceControl(rect(synth1x::editor::editorOversamplingBounds),"Oversampling",90,
+    auto* quality=new ChoiceFieldControl(rect(synth1x::editor::editorOversamplingBounds),"Oversampling",90,
         (std::to_string(processor.oversamplingFactor())+"x").c_str(),
         [this](IControl* caller){showOversamplingMenu(caller);});
     quality->SetTooltip("Click to choose oversampling. Higher factors reduce aliasing and use more CPU. Saved with the project.");
@@ -381,6 +396,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },"Auto tags...",style.WithColor(kFG,appearance.background).WithColor(kFR,appearance.background)
         .WithLabelText(text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted))),autoTagsTag);
     refreshPalette(*graphics,editorPalette);
+    refreshEditorScale();
     showPage(page);
     refreshBrowser();
 }
@@ -397,16 +413,10 @@ void Synth1X::showPage(int next)
     if (auto* graphics=GetUI())
     {
         if(auto* tabs=graphics->GetControlWithTag(tabsTag)){tabs->SetValue(static_cast<double>(page)/(synth1x::editor::editorViews.size()-1));tabs->SetDirty(false);}
-        for(int line=0;line<3;++line)
-            if(auto* control=graphics->GetControlWithTag(delayTimingTag+line))control->Hide(page!=0);
         for(int tag=libraryFirstTag;tag<=libraryLastTag;++tag)
             if(auto* control=graphics->GetControlWithTag(tag))control->Hide(page!=synth1x::editor::editorLibraryView);
-        for (std::size_t i=0;i<synth1x::editor::editorPanels().size();++i)
-        {
-            if (auto* control=graphics->GetControlWithTag(panelTag+static_cast<int>(i))) control->Hide(page!=0);
-            for (const auto& item:synth1x::editor::editorPanels()[i].controls)
-                if (auto* control=graphics->GetControlWithTag(parameterTag+item.parameter)) control->Hide(page!=0);
-        }
+        if(auto* tabs=graphics->GetControlWithTag(synthTabsTag))
+            tabs->As<SynthTabsControl>()->showSynth(page==0);
         for(std::size_t panelIndex=0;panelIndex<synth1x::editor::editorMidiPanels().size();++panelIndex)
             if(auto* control=graphics->GetControlWithTag(midiPanelTag+static_cast<int>(panelIndex)))control->Hide(page!=1);
         if(auto* control=graphics->GetControlWithTag(midiProgramsTag))control->Hide(page!=1);
@@ -420,19 +430,33 @@ void Synth1X::showPage(int next)
     }
 }
 
-void Synth1X::refreshEffectLabels(IGraphics& graphics)
+void Synth1X::refreshKnobDisplays(IGraphics& graphics)
 {
+    using namespace synth1x::editor;
+    // Repaint dependent values on a selector change, including A/B and host recall.
+    const auto refreshRate=[&](int rate,int tempo) {
+        if(auto* control=graphics.GetControlWithTag(parameterTag+rate))
+            control->As<PanelKnobControl>()->setValueMode(processor.normalizedValue(tempo)!=0
+                ? EditorValueMode::tempoSync : EditorValueMode::normal);
+    };
+    refreshRate(43,67);
+    refreshRate(48,69);
+
     const auto& type=processor.parameter(78);
-    const auto labels=synth1x::editor::editorEffectKnobLabels(
-        type.minimum+processor.normalizedValue(78)*(type.maximum-type.minimum));
+    const double source=type.minimum+processor.normalizedValue(78)*(type.maximum-type.minimum);
+    const auto labels=editorEffectKnobLabels(source);
+    const auto mode=editorEffectType(source)==3 ? EditorValueMode::decimator : EditorValueMode::normal;
     for (std::size_t index=0; index<labels.size(); ++index)
         if (auto* control=graphics.GetControlWithTag(parameterTag+79+static_cast<int>(index))) {
             auto* knob=control->As<PanelKnobControl>();
+            knob->setValueMode(mode);
             const bool unused=labels[index]==nullptr;
             const auto* label=unused ? "Unused" : labels[index];
             if (std::string_view(knob->GetLabelStr())!=label) {
                 knob->SetLabelStr(label);
                 knob->SetTooltip(label);
+                // Refit longer labels immediately in narrow tab layouts.
+                if(!knob->IsHidden()) knob->OnResize();
             }
             if (knob->IsDisabled()!=unused)
                 knob->SetDisabled(unused);
@@ -462,11 +486,43 @@ void Synth1X::refreshOversampling()
     if(auto* graphics=GetUI())
         if(auto* control=graphics->GetControlWithTag(oversamplingTag))
         {
-            control->As<FooterChoiceControl>()->setText((std::to_string(processor.oversamplingFactor())+"x").c_str());
+            control->As<ChoiceFieldControl>()->setText((std::to_string(processor.oversamplingFactor())+"x").c_str());
             control->SetDirty(false);
         }
     displayedOversampling=processor.oversamplingFactor();
 }
+#ifndef OS_IOS
+void Synth1X::showViewMenu(IControl* caller)
+{
+    viewMenu=std::make_unique<IPopupMenu>();
+    viewMenu->AddItem("Full Panel")->SetChecked(!synthSectionTabs);
+    viewMenu->AddItem("Section Tabs")->SetChecked(synthSectionTabs);
+    viewMenu->SetFunction([this](IPopupMenu* menu) {
+        const int index=menu->GetChosenItemIdx();
+        auto* ui=GetUI();
+        if(index<0 || !ui) return;
+        const bool tabbed=index==1;
+        if(tabbed==synthSectionTabs) return;
+        synthSectionTabs=tabbed;
+        ui->GetControlWithTag(synthTabsTag)->As<SynthTabsControl>()->setTabbed(tabbed);
+
+        std::string error;
+        try
+        {
+            using synth1x::host::PresetFiles;
+            if(PresetFiles::saveSynthSectionTabs(PresetFiles::settingsDirectory(),synthSectionTabs,error))
+                return;
+        }
+        catch(const std::exception& exception)
+        {
+            error=exception.what();
+        }
+        ui->ShowMessageBox(error.c_str(),"Could not save the Synth view",kMB_OK);
+    });
+    caller->GetUI()->CreatePopupMenu(*caller,*viewMenu,caller->GetRECT());
+}
+#endif
+
 void Synth1X::showOversamplingMenu(IControl* caller)
 {
     qualityMenu=std::make_unique<IPopupMenu>("Oversampling");
@@ -513,7 +569,7 @@ void Synth1X::OnIdle()
     pollLibraryJob();
     pollMidiProgram();
     if (auto* graphics=GetUI())
-        refreshEffectLabels(*graphics);
+        refreshKnobDisplays(*graphics);
     const bool modified = browser.modified(processor);
     if (modified != lastModified)
     {
@@ -599,8 +655,6 @@ void Synth1X::updateKeyboardInput()
     if(!graphics || !keyboardVisible)return;
     if(!editorKeyboardHasFocus(graphics->GetWindow()))releaseKeyboardNotes();
     else if(graphics->GetControlInTextEntry())releaseComputerNotes();
-#ifdef OS_IOS
     if(auto* control=graphics->GetControlWithTag(keyboardTag))
         control->As<ScreenKeyboardControl>()->releaseUncapturedTouches();
-#endif
 }

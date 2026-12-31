@@ -8,6 +8,7 @@ set(synth1x_editor_sources
     editor/EditorPaletteWindow.cpp
     editor/Synth1XPaletteEditor.cpp
     editor/EditorControls.cpp
+    editor/SectionPreviews.cpp
     editor/Synth1XLibraryEditor.cpp)
 
 if(APPLE)

@@ -4,9 +4,12 @@
 #include "editor/EditorLibraryFilters.h"
 #include "IControls.h"
 #include "editor/EditorLayout.h"
+#include "editor/EditorTypography.h"
+#include "editor/EditorValueDisplay.h"
 #include "editor/EditorPalette.h"
 #include "editor/EditorPresetDisplay.h"
 #include "host/PatchCatalog.h"
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -17,6 +20,8 @@ namespace synth1x::editor::native
 {
 using namespace iplug;
 using namespace iplug::igraphics;
+
+void attachSectionPreviews(IGraphics& graphics,const std::atomic<int>& outputRate);
 
 // Compose the SDK momentary-button lifecycle with application callbacks.
 class ActionButtonControl : public IVButtonControl
@@ -100,20 +105,37 @@ class SectionControl final : public IControl
 public:
     explicit SectionControl(const EditorPanel& section);
     void Draw(IGraphics& graphics) override;
+    void setHeading(int height,bool detail,float scale);
 private:
     const EditorPanel& section;
+    float headingHeight=32.f,headingFont=EditorTypography::heading;
+    bool focused=false;
 };
 
 class PanelKnobControl final : public IVKnobControl
 {
 public:
+    bool IsHit(float x,float y) const override
+    {
+        return tabbed ? mRECT.Contains(x,y) : IVKnobControl::IsHit(x,y);
+    }
     PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style);
+    void setValueMode(EditorValueMode mode)
+    {
+        if(mode==valueMode) return;
+        valueMode=mode;
+        SetDirty(false);
+    }
     void OnMouseDblClick(float x,float y,const IMouseMod& mod) override;
     void OnResize() override;
     void DrawValue(IGraphics& graphics,bool mouseOver) override;
     void DrawHandle(IGraphics& graphics,const IRECT& bounds) override;
     void DrawPointer(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
     void DrawIndicatorTrack(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
+private:
+    bool tabbed=false;
+    EditorValueMode valueMode=EditorValueMode::normal;
+    void resizeSynthKnob(IGraphics& graphics,float scale,bool detail);
 };
 
 // Selectors retain original source words and their host automation ranges.
@@ -223,10 +245,10 @@ private:
     std::string placeholder;
 };
 
-class FooterChoiceControl final : public IControl
+class ChoiceFieldControl final : public IControl
 {
 public:
-    FooterChoiceControl(const IRECT& bounds,const char* label,float labelWidth,
+    ChoiceFieldControl(const IRECT& bounds,const char* label,float labelWidth,
                         const char* text,IActionFunction action);
     void Draw(IGraphics& graphics) override;
     void OnMouseDown(float x,float y,const IMouseMod& mod) override;

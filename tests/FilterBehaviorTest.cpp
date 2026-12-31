@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 #include "dsp/Filter.h"
 #include "dsp/FilterAudioRenderer.h"
+#include "editor/FilterPreview.h"
+#include "render/FilterParameterMapping.h"
+#include "render/VoiceLifecycleConfiguration.h"
 #include <cstring>
 #include "SynthEngine.h"
 #include <vector>
@@ -12,20 +15,75 @@ namespace
 {
     // Small-signal steady-state response, independent of the provisional native
     // cutoff curve. Ratios test filter shape rather than guessed Synth1 gain.
-    double response (int mode, double rate, double frequency)
+    double response (int mode, double rate, double frequency, float index=400.f, float resonance=0.f)
     {
         synth1x::dsp::Filter filter;
         filter.prepare ({static_cast<float>(rate), 64, 1});
-        filter.configure (mode, 0.0f);
+        filter.configure (mode, resonance);
         double energy = 0.0;
         const int frames = static_cast<int> (rate / 2);
         for (int frame = 0; frame < frames; ++frame)
         {
             const float input = static_cast<float> (0.001 * std::sin (synth1x::audio::MathConstants<double>::twoPi * frequency * frame / rate));
-            const float output = filter.process (input, 400.0f);
+            const float output = filter.process (input, index);
             if (frame >= frames / 2) energy += output * output;
         }
         return std::sqrt (energy / (frames - frames / 2)) / (0.001 / std::sqrt (2.0));
+    }
+}
+
+TEST(FilterPreview, CutoffAndEnvelopePeakFollowTheReceiver)
+{
+    using namespace synth1x;
+    for(float cutoff:{0.f,1.25f,63.5f,64.f,126.f,127.f})
+        for(float depth:{0.f,12.5f,62.5f,63.f,63.5f,64.f,127.f})
+        {
+            RenderControls controls{};
+            render::applyFilterParameter(controls,19,cutoff/127.f,true);
+            render::applyFilterParameter(controls,21,depth/127.f,true);
+            auto settings=render::filterEnvelope(controls);
+            settings.tracking=0;
+            settings.velocity=false;
+            const auto env=dsp::VoiceEnvelopeConfigurator::filterValues({settings,48,0,0,48000});
+            const editor::FilterSweep sweep(cutoff,depth);
+            const float peak=settings.cutoffIndex+(env.negative ? -env.peak : env.peak);
+            EXPECT_NEAR(sweep.base,settings.cutoffIndex,.001f);
+            EXPECT_NEAR(sweep.peak,std::clamp(peak,0.f,1023.f),.001f);
+        }
+}
+
+TEST(FilterPreview, CurvesMatchSmallSignalsThroughAllFiveKernels)
+{
+    for(int mode=0;mode<=4;++mode)
+        for(float index:{512.f,730.5f,963.f})
+            for(float resonance:{0.f,.65f})
+            {
+                const synth1x::editor::FilterPreview preview(mode,index,resonance*127.f);
+                for(double hz:{100.,500.,2000.,6000.,12000.,18000.})
+                {
+                    SCOPED_TRACE(::testing::Message()<<mode<<" index="<<index<<" r="<<resonance<<" Hz="<<hz);
+                    const double measured=20.*std::log10(response(mode,48000.,hz,index,resonance));
+                    const double predicted=preview.decibels(hz);
+                    ASSERT_TRUE(std::isfinite(measured) && std::isfinite(predicted));
+                    // Allow for roundoff deep in the stop band, below the graph's -54 dB floor.
+                    EXPECT_NEAR(std::max(-60.,predicted),std::max(-60.,measured),.1);
+                }
+            }
+}
+
+TEST(FilterPreview, ExtremeCutoffsAndResonanceRemainFinite)
+{
+    using namespace synth1x::editor;
+    for(float index:{0.f,1023.f})
+    {
+        for(int mode=0;mode<=4;++mode)
+        {
+            const FilterPreview preview(mode,index,127);
+            for(double hz:{15.,FilterSweep::hertz(index),20000.})
+                EXPECT_TRUE(std::isfinite(preview.decibels(hz)));
+        }
+        EXPECT_DOUBLE_EQ(FilterPreview(5,index,64).decibels(500),FilterPreview(4,index,64).decibels(500));
+        EXPECT_DOUBLE_EQ(FilterPreview(6,index,64).decibels(500),FilterPreview(0,index,64).decibels(500));
     }
 }
 

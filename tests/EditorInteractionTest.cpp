@@ -1,5 +1,7 @@
 #include "editor/EditorResize.h"
 #include "editor/MobileEditorLayout.h"
+#include "editor/SynthTabLayout.h"
+#include "editor/EnvelopePreview.h"
 #include "editor/EditorPresetFile.h"
 #include "editor/EditorDisplayScale.h"
 #include "editor/EditorLibraryScroll.h"
@@ -170,12 +172,12 @@ TEST(EditorInteraction, HostAutomationAndStateRecallReachChoiceAndNumericPresent
 
 TEST(EditorInteraction, EffectKnobLabelsFollowTheSelectedType)
 {
-    using Labels = std::array<const char*,2>;
-    const Labels drive {"Drive","Tone"};
-    const Labels phaser {"Depth","Rate"};
+    using Labels = std::array<const char*,3>;
+    const Labels drive {"Drive","Tone","Output"};
+    const Labels phaser {"Depth","Rate","Feedback"};
     const std::array<Labels,10> expected {
-        drive,drive,drive,Labels{"Rate","Bit Depth"},Labels{"Frequency",nullptr},
-        Labels{"Comp","Attack"},phaser,phaser,phaser,phaser
+        drive,drive,drive,Labels{"Hold","Bit Depth","Mix"},Labels{"Frequency",nullptr,"Mix"},
+        Labels{"Comp","Attack","Output"},phaser,phaser,phaser,phaser
     };
     synth1x::host::ProcessorBridge processor;
     EXPECT_EQ(editorChoiceDisplay(false,0,editorChoices(78)),"Analog Distortion 1");
@@ -189,12 +191,13 @@ TEST(EditorInteraction, EffectKnobLabelsFollowTheSelectedType)
     for (const auto& choice : editorChoices(78)) {
         submitSource(processor,78,choice.value);
         const auto labels=editorEffectKnobLabels(sourceValue(processor,78));
-        EXPECT_STREQ(labels[0],expected.at(choice.value)[0]) << choice.label;
-        EXPECT_STREQ(labels[1],expected.at(choice.value)[1]) << choice.label;
+        for(std::size_t i=0;i<labels.size();++i)
+            EXPECT_STREQ(labels[i],expected.at(choice.value)[i]) << choice.label << " knob " << i+1;
     }
     const auto custom=editorEffectKnobLabels(3.5);
     EXPECT_STREQ(custom[0],"Control 1");
     EXPECT_STREQ(custom[1],"Control 2");
+    EXPECT_STREQ(custom[2],"Output");
 }
 
 TEST(EditorInteraction, EditingStepsDistinguishSelectorsCountsAndContinuousDials)
@@ -381,6 +384,222 @@ TEST(EditorPresetFile, NewPresetsAndSubfoldersUsePortableNames)
     EXPECT_EQ(presetSaveFilename("透明"), "透明.sy1x.xml");
 }
 
+TEST(SynthTabLayout, FullPanelRestoresEveryOriginalControlAfterUsingSectionTabs)
+{
+    const auto expectSame=[](EditorBounds a,EditorBounds b) {
+        EXPECT_EQ(a.x,b.x);EXPECT_EQ(a.y,b.y);
+        EXPECT_EQ(a.width,b.width);EXPECT_EQ(a.height,b.height);
+    };
+    for(float scale:{.5f,.75f,1.f,1.25f,4.f})
+    {
+        SCOPED_TRACE(scale);
+        const auto area=desktopSynthTabArea(scale);
+        const SynthTabLayout full(area,SynthTab::fx,false);
+        ASSERT_EQ(full.panels.size(),editorPanels().size());
+        for(std::size_t i=0;i<full.panels.size();++i)
+        {
+            const auto& source=editorPanels()[i];
+            expectSame(full.panels[i],source.bounds);
+            for(std::size_t cell=0;cell<source.controls.size();++cell)
+                expectSame(full.control(i,cell),editorControlBounds(source,cell));
+        }
+        expectSame(full.delayTiming(),editorDelayTimingBounds);
+        EXPECT_GE(area.tabs().height*scale,44.f-.5f);
+        for(const auto page:{SynthTab::all,SynthTab::osc,SynthTab::filter,SynthTab::voice,SynthTab::mod,SynthTab::fx})
+        {
+            const SynthTabLayout synth(area,page);
+            for(const auto& panel:synth.panels)
+                if(panel.width)
+                {
+                    EXPECT_GE(panel.y,area.tabs().y+area.tabs().height);
+                    EXPECT_LE(panel.y+panel.height,790);
+                    EXPECT_LE(panel.x+panel.width,1260);
+                }
+        }
+    }
+}
+
+TEST(SynthTabLayout, PreviewsUseSpareRoomAndLeaveControlRowsIntact)
+{
+    for(const auto area:{desktopSynthTabArea(1.f),mobileEditorLayout(1032,1376,false).synthArea(),
+                         mobileEditorLayout(1376,1032,true).synthArea()})
+    {
+        const SynthTabLayout full(area,SynthTab::filter,false);
+        for(int i=0;i<int(editorPanels().size());++i) EXPECT_EQ(full.preview(i).height,0);
+        for(auto tab:{SynthTab::all,SynthTab::osc,SynthTab::filter,SynthTab::voice,SynthTab::mod,SynthTab::fx})
+        {
+            SCOPED_TRACE(synthTabLabels[int(tab)]);
+            const SynthTabLayout layout(area,tab);
+            for(int i=0;i<int(editorPanels().size());++i)
+            {
+                const auto graph=layout.preview(i);
+                const auto panel=layout.panels[i];
+                const bool visible=tab!=SynthTab::all && panel.width;
+                ASSERT_EQ(graph.height>0,visible) << editorPanels()[i].title;
+                if(!visible) continue;
+                EXPECT_GE(graph.x,panel.x);
+                EXPECT_LE(graph.x+graph.width,panel.x+panel.width);
+                EXPECT_GE(graph.y,panel.y+layout.heading(i));
+                for(int j=0;j<int(editorPanels()[i].controls.size());++j)
+                {
+                    const auto cell=layout.control(i,j);
+                    EXPECT_GE(cell.y,graph.y+graph.height);
+                    EXPECT_GE(cell.height*area.scale,85);
+                }
+            }
+        }
+    }
+    for(const auto area:{desktopSynthTabArea(.5f),mobileEditorLayout(402,874,false).synthArea(),
+                         mobileEditorLayout(874,402,false).synthArea()})
+        for(auto tab:{SynthTab::osc,SynthTab::filter,SynthTab::voice,SynthTab::mod,SynthTab::fx})
+        {
+            const SynthTabLayout layout(area,tab);
+            for(int i=0;i<int(editorPanels().size());++i) EXPECT_EQ(layout.preview(i).height,0);
+        }
+}
+
+TEST(SynthTabLayout, OscillatorPreviewFitsAboveTheControlsInBothOrientations)
+{
+    for(const auto area:{desktopSynthTabArea(1.f),mobileEditorLayout(1024,768,false).synthArea()})
+    {
+        const SynthTabLayout layout(area,SynthTab::osc);
+        const auto plot=layout.preview(0);
+        EXPECT_GE(plot.height*area.scale,96.f);
+        EXPECT_LE(plot.height*area.scale,166.f);
+        EXPECT_GE(layout.control(0,0).y,plot.y+plot.height);
+    }
+
+    for(const auto& [width,height]:{std::pair{768,1024},std::pair{834,1194},std::pair{600,1050},
+                                   std::pair{402,874}})
+    {
+        SCOPED_TRACE(::testing::Message()<<width<<"x"<<height);
+        const auto area=mobileEditorLayout(width,height,false).synthArea();
+        const SynthTabLayout layout(area,SynthTab::osc);
+        const auto plot=layout.preview(0);
+        const bool phone=width==402;
+        if(phone) EXPECT_EQ(plot.height,0);
+        else
+        {
+            // Leave space for the Sub row without stretching the two panes
+            // to the full available height on narrow portrait tablets.
+            EXPECT_GE(plot.height*area.scale,200.f);
+            EXPECT_LE(plot.height*5,plot.width*2);
+        }
+
+        // On tablets the envelope and shared settings each fit on one row.
+        std::vector<int> rows;
+        EditorBounds previous{};
+        for(int i=0;i<int(editorPanels()[0].controls.size());++i)
+        {
+            const auto cell=layout.control(0,i);
+            EXPECT_GE(cell.y,plot.y+plot.height);
+            if(!phone) EXPECT_GE(cell.height*area.scale,87.f);
+            if(i==0 || cell.y!=previous.y)
+            {
+                EXPECT_GE(cell.y,previous.y+previous.height);
+                rows.push_back(0);
+            }
+            else EXPECT_GE(cell.x,previous.x+previous.width);
+            ++rows.back();
+            previous=cell;
+        }
+        if(phone) EXPECT_EQ(rows,(std::vector<int>{2,4,3,3,2,3,2,3}));
+        else EXPECT_EQ(rows,(std::vector<int>{2,4,3,3,5,5}));
+    }
+}
+
+TEST(SynthTabLayout, TabletFxViewFitsAllFourPlotsInBothOrientations)
+{
+    for(const auto area:{mobileEditorLayout(768,1024,true).synthArea(),
+                         mobileEditorLayout(1024,768,false).synthArea()})
+    {
+        const SynthTabLayout layout(area,SynthTab::fx);
+        EXPECT_EQ(layout.panels[8].y,layout.panels[9].y);
+        for(int panel=8;panel<12;++panel)
+        {
+            const auto plot=layout.preview(panel);
+            EXPECT_GE(plot.height*area.scale,64.f);
+            const auto cell=layout.control(panel,0);
+            EXPECT_GE(cell.y,plot.y+plot.height);
+            EXPECT_GE(std::min(cell.width,cell.height)*area.scale,85.f);
+        }
+    }
+}
+
+TEST(SynthTabLayout, ShorterFxViewKeepsTheDelayAndEqualizerPlots)
+{
+    const auto area=desktopSynthTabArea(.90f);
+    const SynthTabLayout layout(area,SynthTab::fx);
+    for(int panel=8;panel<12;++panel)
+    {
+        const auto plot=layout.preview(panel);
+        EXPECT_EQ(plot.height>0,panel>=10);
+        EXPECT_GE(layout.control(panel,0).height*area.scale,85.f);
+        EXPECT_GE(layout.control(panel,0).y,plot.y+plot.height);
+    }
+}
+
+TEST(EnvelopePreview, CompressedStagesMeetAndUseTheCorrectSustainLaw)
+{
+    for(float raw:{0.f,63.5f,127.f})
+    {
+        const EnvelopePreview filter(false,raw,raw,raw,raw);
+        const EnvelopePreview amp(true,raw,raw,raw,raw);
+        EXPECT_FLOAT_EQ(filter.hold,raw/127);
+        EXPECT_LT(amp.peak,amp.settled);
+        EXPECT_LT(amp.settled,amp.keyOff);
+        EXPECT_LT(amp.keyOff,amp.end);
+        EXPECT_LE(amp.end,1);
+        EXPECT_FLOAT_EQ(amp.level(amp.peak/2),.5f);
+        EXPECT_FLOAT_EQ(amp.level(amp.peak),1);
+        EXPECT_FLOAT_EQ(amp.level(amp.settled),amp.hold);
+        EXPECT_FLOAT_EQ(amp.level(amp.keyOff),amp.hold);
+        EXPECT_LE(amp.level((amp.end+amp.keyOff)/2),amp.hold);
+        EXPECT_FLOAT_EQ(amp.level(amp.end),0);
+    }
+    EXPECT_FLOAT_EQ(EnvelopePreview(true,0,0,63.5f,0).hold,
+                    (synth1x::ampSustainLevel(63)+synth1x::ampSustainLevel(64))/2);
+}
+
+TEST(MobileEditorLayout, SynthStartsWithAUsablePage)
+{
+    using Page=SynthTab;
+    EXPECT_EQ(initialMobileSynthTab(402,874),Page::osc);
+    EXPECT_EQ(initialMobileSynthTab(874,402),Page::osc);
+    EXPECT_EQ(initialMobileSynthTab(700,350),Page::osc);
+    EXPECT_EQ(initialMobileSynthTab(1032,1376),Page::all);
+    EXPECT_EQ(initialMobileSynthTab(1376,1032),Page::all);
+}
+
+TEST(SynthTabLayout, AcceptsClicksTapsAndHorizontalSwipesAtDifferentZoomLevels)
+{
+    using Page=SynthTab;
+    const EditorBounds tabs{20,124,600,80};
+    constexpr std::array pages{Page::all,Page::osc,Page::filter,Page::voice,Page::mod,Page::fx};
+    ASSERT_EQ(synthTabLabels.size(),pages.size());
+    for(int i=0;i<int(pages.size());++i)
+    {
+        const float x=70.f+100.f*i;
+        EXPECT_EQ(synthTabGesture(Page::all,tabs,.5f,x,164,x+4,166),pages[i]);
+    }
+    // Compare physical distances at two zoom levels, including starts below the strip.
+    for(float scale:{.5f,1.f,2.f,4.f})
+    {
+        const auto swipe=[&](Page page,float dx,float dy) {
+            return synthTabGesture(page,tabs,scale,410,255,410+dx/scale,255+dy/scale);
+        };
+        EXPECT_EQ(synthTabGesture(Page::mod,tabs,scale,70,164,70-50/scale,164),Page::fx);
+        EXPECT_EQ(swipe(Page::filter,-50,6),Page::voice);
+        EXPECT_EQ(swipe(Page::filter,50,-6),Page::osc);
+        EXPECT_EQ(swipe(Page::all,70,0),Page::all);
+        EXPECT_EQ(swipe(Page::fx,-70,0),Page::fx);
+        EXPECT_EQ(swipe(Page::filter,-50,-50),Page::filter);
+        EXPECT_EQ(swipe(Page::filter,0,-90),Page::filter);
+        EXPECT_EQ(swipe(Page::filter,20,0),Page::filter);
+        EXPECT_EQ(swipe(Page::filter,2,0),Page::filter);
+    }
+}
+
 TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)
 {
     const auto overlaps=[](EditorBounds a,EditorBounds b) {
@@ -388,7 +607,8 @@ TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTarge
     };
     for(const bool keyboard : {false,true})
     for(const auto& [width,height] : {std::pair{402,874},std::pair{874,402},std::pair{1032,1376},
-                                    std::pair{1376,1032},std::pair{320,240},std::pair{360,640}})
+                                    std::pair{1376,1032},std::pair{320,240},std::pair{360,640},
+                                    std::pair{700,350}})
     {
         SCOPED_TRACE(::testing::Message()<<width<<"x"<<height<<" keyboard="<<keyboard);
         const auto layout=mobileEditorLayout(width,height,keyboard);
@@ -438,6 +658,51 @@ TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTarge
         const auto offset=editorLibraryScrollLimit(100,library.rows);
         EXPECT_EQ(editorLibraryRow(library.list.height-1,library.list.height,offset,100,step),99u);
         EXPECT_FALSE(editorLibraryRow(library.list.height,library.list.height,offset,100,step));
+
+        using Page=SynthTab;
+        constexpr std::array groups{Page::osc,Page::filter,Page::filter,Page::mod,Page::mod,
+                                    Page::voice,Page::voice,Page::voice,Page::fx,Page::fx,Page::fx,Page::fx};
+        ASSERT_EQ(groups.size(),editorPanels().size());
+        const auto tabs=layout.synthArea().tabs();
+        for(const auto page:{Page::all,Page::osc,Page::filter,Page::voice,Page::mod,Page::fx})
+        {
+            SCOPED_TRACE(synthTabLabels[int(page)]);
+            const SynthTabLayout synth(layout.synthArea(),page);
+            EXPECT_EQ(synth.delayTiming().width>0,page==Page::all || page==Page::fx);
+            std::vector<EditorBounds> sections{tabs};
+            for(int i=0;i<int(groups.size());++i)
+            {
+                const auto& source=editorPanels()[i];
+                SCOPED_TRACE(source.title);
+                const auto panel=synth.panels[i];
+                EXPECT_EQ(panel.width>0,page==Page::all || page==groups[i]);
+                if(!panel.width)continue;
+                sections.push_back(panel);
+                if(page==Page::all)
+                {
+                    EXPECT_EQ(panel.x,layout.panels[i].x);
+                    EXPECT_EQ(panel.width,layout.panels[i].width);
+                }
+                std::vector<EditorBounds> targets;
+                for(int cell=0;cell<int(source.controls.size());++cell)
+                {
+                    const auto hit=synth.control(i,cell);
+                    if(page!=Page::all && std::min(width,height)>=360)
+                        EXPECT_GE(std::min(hit.width,hit.height)*layout.scale,44.f);
+                    targets.push_back(hit);
+                }
+                if(std::string_view(source.title)=="DELAY")targets.push_back(synth.delayTiming());
+                if(const auto plot=synth.preview(i);plot.height) targets.push_back(plot);
+                checkTargets(targets);
+                for(const auto target:targets)
+                {
+                    EXPECT_GE(target.x,panel.x);EXPECT_GE(target.y,panel.y+synth.heading(i));
+                    EXPECT_LE(target.x+target.width,panel.x+panel.width);
+                    EXPECT_LE(target.y+target.height,panel.y+panel.height);
+                }
+            }
+            checkTargets(sections);
+        }
 
         ASSERT_EQ(layout.panels.size(),editorPanels().size());
         for(std::size_t i=0;i<layout.panels.size();++i)

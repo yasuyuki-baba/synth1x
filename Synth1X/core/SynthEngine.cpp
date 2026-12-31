@@ -1,6 +1,5 @@
 #include "offline/RenderDiagnostics.h"
 #include "render/ReceiverParameterMapping.h"
-#include "dsp/StackTableData.h"
 #include "dsp/OscillatorTuning.h"
 #include "SynthEngine.h"
 #include "patch/Synth1ControlPromotion.h"
@@ -117,7 +116,7 @@ namespace synth1x
         outputPipeline.prepareProcessors(sampleRate,!sharedModulation.isInitial());
         sharedModulation.prepareBlock(samplesPerBlock);
 
-        initWaveTables (sampleRate);
+        waveTableBank->loadNative(sampleRate);
         
         ::synth1x::audio::ProcessSpec spec { sampleRate, (uint32_t) samplesPerBlock, 2 };
         // Native idle reprepare retains physical oscillator phase requests.
@@ -139,40 +138,6 @@ namespace synth1x
             }
         }
         if(audioFactor>1)setOversamplingFactor(audioFactor);
-    }
-
-    void SynthEngine::initWaveTables (float sampleRateForTables)
-    {
-        namespace tables = dsp::StackTableData;
-        static_assert(WaveTableBank::fineBits == tables::extraPhaseBits);
-
-        const float nyquist = sampleRateForTables * 0.5f;
-        waveTableBank->setAliasBorderHz(nyquist);
-
-        ShapeTables banded;
-        for (const auto border : dsp::oscillatorBorders)
-            banded.infos.push_back({banded.infos.size() * tables::nativeLength,tables::nativeLength,border});
-
-        banded.sharedSampleCount = tables::nativeBandSamples;
-        banded.fineSamples = tables::saw;
-        banded.sharedSamples = tables::nativeSaw;
-        waveTableBank->setShapeTables(0,banded);
-        waveTableBank->setShapeTables(5,banded);
-
-        banded.fineSamples = tables::square;
-        banded.sharedSamples = tables::nativeSquare;
-        waveTableBank->setShapeTables(1,banded);
-
-        banded.fineSamples = tables::triangle;
-        banded.sharedSamples = tables::nativeTriangle;
-        waveTableBank->setShapeTables(2,std::move(banded));
-
-        ShapeTables sine;
-        sine.infos.push_back({0,tables::nativeLength,nyquist});
-        sine.fineSamples = tables::sine;
-        sine.sharedSamples = tables::nativeSine;
-        sine.sharedSampleCount = tables::nativeLength;
-        waveTableBank->setShapeTables(3,std::move(sine));
     }
 
     void SynthEngine::releaseResources()

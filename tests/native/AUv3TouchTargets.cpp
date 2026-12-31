@@ -44,6 +44,14 @@ int main(int argc, char** argv)
     tap(layout, "load", library.list.x + columns.nameLeft + 32, library.list.y + library.list.height / (2. * library.rows));
     std::putchar(',');
     menu(header.save, "save", "export", 2);
+    // Sample the active fill above the label, inside the same cell we tap.
+    const auto tabs = layout.synthArea().tabs();
+    for (std::size_t i = 0; i < synthTabLabels.size(); ++i)
+    {
+        std::putchar(',');
+        tap(layout, synthTabLabels[i], tabs.x + tabs.width * (i + 0.5) / synthTabLabels.size(),
+            tabs.y + tabs.height * 0.2);
+    }
     // Showing the keyboard can change the scale and the footer position.
     const auto open = mobileEditorLayout(int(width), int(height), true);
     std::putchar(',');

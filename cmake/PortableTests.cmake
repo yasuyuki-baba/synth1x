@@ -25,6 +25,9 @@ add_executable(Synth1XPatchTests
     tests/FmPhaseCorrectionTest.cpp
     tests/EditorKeyboardTest.cpp
     tests/EditorInteractionTest.cpp
+    tests/EffectsPreviewTest.cpp
+    tests/VoicePreviewTest.cpp
+    tests/WavePreviewTest.cpp
     tests/DspBasicsTest.cpp
     tests/BoundedPrecisionTest.cpp
     tests/ContinuousLevelTest.cpp

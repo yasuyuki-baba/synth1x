@@ -40,18 +40,18 @@ pixels.withUnsafeMutableBytes { bytes in
     context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
 }
 
-// Sample the white key at the same normalized screen position AXe touched.
+// Keyboard presses and selected Synth tabs both use the accent color.
 let action = CommandLine.arguments[2]
-if action == "key-down" || action == "key-up" {
+if action == "key-down" || action == "key-up" || action == "synth-tab" {
     guard CommandLine.arguments.count == 5, let x = Double(CommandLine.arguments[3]),
           let y = Double(CommandLine.arguments[4]), (0..<1).contains(x), (0..<1).contains(y)
-    else { fail("Expected a point inside the keyboard") }
+    else { fail("Expected a point inside the editor") }
     let i = 4 * (Int(y * Double(size)) * size + Int(x * Double(size)))
     let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
     print("Synth1X \(action) RGB = \(r),\(g),\(b)")
     let pressed = r > 195 && r - g > 55 && r - b > 55
     let released = min(r, g, b) > 185 && abs(r - g) < 35
-    guard action == "key-down" ? pressed : released else { fail("Unexpected keyboard state") }
+    guard action == "key-up" ? released : pressed else { fail("Unexpected \(action) state") }
     exit(0)
 }
 guard let page = pages.firstIndex(of: action) else { fail("Unknown tab") }
@@ -85,9 +85,11 @@ for row in 0..<size {
     }
     if header + panel >= size / 4 { occupiedRows.append(row) }
     // A reversed landscape capture puts the header at the bottom.
-    if row < size / 3 && header >= size / 4 {
-        headerRows += 1
-        if accent.count >= 10 {
+    if row < size / 3 {
+        if header >= size / 4 { headerRows += 1 }
+        // On narrow screens the selected main tab covers much of the header.
+        // Its fill counts toward that row, but a Synth subtab alone cannot pass.
+        if accent.count >= 10 && header + accent.count >= size / 4 {
             tabLeft = min(tabLeft, accent.first!)
             tabRight = max(tabRight, accent.last!)
             headerRight = max(headerRight, right)

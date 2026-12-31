@@ -7,8 +7,7 @@
 #include <algorithm>
 
 // Band-limited waveform storage and fixed-point readout shared by the engine
-// and component probes. SynthEngine builds the native saw, pulse, triangle and
-// sine tables; oscillators select the appropriate frequency band at render time.
+// and the editor. Each bank indexes the same immutable waveform samples.
 
 namespace synth1x
 {
@@ -49,6 +48,7 @@ namespace synth1x
     {
     public:
         WaveTableBank() = default;
+        void loadNative(float sampleRate);
 
         // native points to the band selected from this shape.
         const float* fineTableFor(int shapeIndex, const float* native) const noexcept

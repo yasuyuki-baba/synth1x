@@ -62,6 +62,7 @@ namespace synth1x::dsp {
             osc2.resetPhase(phase01);
         }
         uint32_t getOsc1Phase() const noexcept { return osc1.getPhaseFixed27(); }
+        uint32_t getSyncPhase() const noexcept { return fmPhase.referencePhase(getOsc1Phase()); }
         std::array<uint32_t,4> readPhaseWords() const noexcept {
             return {{osc1.getPhaseFixed27(),osc2.getPhaseFixed27(),
                      osc1.getPhaseIncFixed27(),osc2.getPhaseIncFixed27()}};

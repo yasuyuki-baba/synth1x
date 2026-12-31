@@ -204,12 +204,51 @@ TEST(EditorLayout, UnitReadoutsFollowTimingTuningAndEqMappings)
     EXPECT_EQ(editorValueDisplay(61,127),"16.00 kHz");
     EXPECT_EQ(editorValueDisplay(62,64),"0.0 dB");
     EXPECT_EQ(editorValueDisplay(63,127),"10.00 Q");
-    // Tempo-dependent controls and modulated cutoff must not imply fixed units.
-    for (int index:{19,35,43,48,79,80})
+    // Cutoff, delay and generic effect dials retain their original scale.
+    for (int index:{19,35,79,80})
     { EXPECT_FALSE(editorHasUnit(index)); EXPECT_EQ(editorValueDisplay(index,64),"64"); }
     EXPECT_EQ(editorValueDisplay(19,64.25),"64.25");
     EXPECT_EQ(editorValueDisplay(19,64.0000000001),"64");
     EXPECT_EQ(editorValueDisplay(9,-12.0000000001),"-12");
+}
+
+TEST(EditorLayout, BothLfoRatesSwitchBetweenHzAndMusicalPeriods)
+{
+    constexpr auto synced=EditorValueMode::tempoSync;
+    constexpr const char* periods[] {
+        "16/1","12/1","9/1","8/1","6/1","9/2","4/1","3/1","9/4","2/1",
+        "1/1 D","1/1","7/8","1/2 D","1/2","7/16","1/4 D","1/2 T","1/4","7/32",
+        "1/8 D","1/4 T","1/8","1/16 D","1/8 T","1/16","1/16 T","1/32","1/32 T","1/64 T"};
+    for(int index:{43,48})
+    {
+        EXPECT_TRUE(editorHasUnit(index));
+        EXPECT_EQ(editorValueDisplay(index,0),"0.083 Hz");
+        EXPECT_EQ(editorValueDisplay(index,64),"3.32 Hz");
+        EXPECT_EQ(editorValueDisplay(index,127),"125.00 Hz");
+        for(int dial=0;dial<=127;++dial)
+            EXPECT_EQ(editorValueDisplay(index,dial,synced),periods[dial*30/128]);
+        EXPECT_EQ(editorValueDisplay(index,63.49,synced),"1/2");
+        EXPECT_EQ(editorValueDisplay(index,63.5,synced),"7/16");
+        EXPECT_EQ(editorValueDisplay(index,68.5,synced),"1/4 D");
+    }
+    EXPECT_EQ(LfoRateDisplay(64,true).cycles,LfoRateDisplay(68,true).cycles);
+    EXPECT_LT(LfoRateDisplay(68,true).cycles,LfoRateDisplay(69,true).cycles);
+}
+
+TEST(EditorLayout, DecimatorShowsFractionalHoldAndWholeBitsOnlyInDecimatorMode)
+{
+    constexpr auto mode=EditorValueMode::decimator;
+    EXPECT_TRUE(editorHasUnit(79,mode));
+    EXPECT_TRUE(editorHasUnit(80,mode));
+    EXPECT_EQ(editorValueDisplay(79,0,mode),"1 smp");
+    EXPECT_EQ(editorValueDisplay(79,7.75,mode),"8.75 smp");
+    EXPECT_EQ(editorValueDisplay(79,64.f/127.f*127.,mode),"65 smp");
+    EXPECT_EQ(editorValueDisplay(79,127,mode),"128 smp");
+    EXPECT_EQ(editorValueDisplay(80,0,mode),"16 bits");
+    EXPECT_EQ(editorValueDisplay(80,7.75,mode),"16 bits");
+    EXPECT_EQ(editorValueDisplay(80,8,mode),"15 bits");
+    EXPECT_EQ(editorValueDisplay(80,64.f/127.f*127.,mode),"8 bits");
+    EXPECT_EQ(editorValueDisplay(80,127,mode),"1 bit");
 }
 
 TEST(EditorBankMenu, GroupsParentsAndKeepsOnlyRealBanksSelectable)
@@ -351,8 +390,8 @@ TEST(EditorLayout, MidiRowsGroupSourceSensitivityAndDestinationWithoutOverlaps)
 
 TEST(EditorLayout, ComparisonActionsStayCompactBesideTheCurrentSoundDisplay)
 {
-    const std::array<EditorBounds,7> bounds{editorMasterVolumeBounds,editorPanBounds,editorPresetDisplayBounds,editorComparisonBounds,
-        editorCopyAToBBounds,editorCopyBToABounds,editorLibrarySummaryBounds};
+    const std::array bounds{editorMasterVolumeBounds,editorPanBounds,editorPresetDisplayBounds,editorComparisonBounds,
+        editorCopyAToBBounds,editorCopyBToABounds,editorLibrarySummaryBounds,editorDisplayScaleBounds,editorViewBounds};
     for(std::size_t i=0;i<bounds.size();++i) {
         EXPECT_GE(bounds[i].x,0);EXPECT_GE(bounds[i].y,0);
         EXPECT_LE(bounds[i].x+bounds[i].width,1280);EXPECT_LE(bounds[i].y+bounds[i].height,112);

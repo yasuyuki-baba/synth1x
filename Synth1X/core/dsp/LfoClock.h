@@ -12,13 +12,27 @@ namespace synth1x::dsp
     class LfoClock
     {
     public:
+        // Read-only dial mappings shared with the editor. One quarter note
+        // spans 24 ticks. Only the sync selector rounds the fractional dial.
+        static float freeRateHz(float dial) noexcept
+        {
+            return compatibleControlCurve(dial,[](int value) {
+                return lfoRateWords[static_cast<size_t>(value)];
+            });
+        }
+
+        static int tempoTicks(int rate) noexcept
+        {
+            constexpr int divisions[] {1536,1152,864,768,576,432,384,288,216,192,
+                144,96,84,72,48,42,36,32,24,21,18,16,12,9,8,6,4,3,2,1};
+            return divisions[(rate*30)>>7];
+        }
+
         void setRate(float dial) noexcept
         {
             rateDial=std::clamp(dial,0.0f,127.0f);
             rate=static_cast<int>(std::lround(rateDial));
-            targetHz=compatibleControlCurve(rateDial,[](int value) {
-                return lfoRateWords[static_cast<size_t>(value)];
-            });
+            targetHz=freeRateHz(rateDial);
             slew(1);
             step=targetHz>10.0f ? 32 : 64;
         }
@@ -27,12 +41,10 @@ namespace synth1x::dsp
         // a temporary sync setter also changes history after sync is disabled.
         void setSynchronizedRate(float dial, float bpm) noexcept
         {
-            constexpr int divisions[] {1536,1152,864,768,576,432,384,288,216,192,
-                144,96,84,72,48,42,36,32,24,21,18,16,12,9,8,6,4,3,2,1};
             rateDial=std::clamp(dial,0.0f,127.0f);
             // Tempo divisions are discrete choices, separate from free-rate Hz.
             rate=static_cast<int>(std::lround(rateDial));
-            const int division=divisions[(rate*30)>>7];
+            const int division=tempoTicks(rate);
             // Tempo knots define discrete periods: the compatible 3 Hz word
             // is just above 3, so its period is 14699, not 14700 frames.
             // Interpolate fractional BPM in Float32 after resolving those words.

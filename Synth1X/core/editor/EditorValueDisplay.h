@@ -9,12 +9,24 @@
 
 namespace synth1x::editor
 {
+enum class EditorValueMode { normal, tempoSync, decimator };
+
+struct LfoRateDisplay
+{
+    std::string value;
+    float cycles;
+
+    LfoRateDisplay(float dial,bool synced);
+};
+
 // Presentation only: host automation, text-entry prompts and source words retain
 // their original units. Times are nominal envelope endpoints, not elapsed time.
-inline bool editorHasUnit(int parameter)
+inline bool editorHasUnit(int parameter,EditorValueMode mode=EditorValueMode::normal)
 {
     switch(parameter)
     {
+        case 79: case 80: return mode==EditorValueMode::decimator;
+        case 43: case 48:
         case 2: case 3: case 72: case 15: case 16: case 18:
         case 25: case 26: case 28: case 50: case 51: case 61: case 62: case 63: case 90: return true;
         default: return false;
@@ -27,12 +39,13 @@ inline std::string editorDecimal(double value,int precision,const char* suffix="
     out << std::fixed << std::setprecision(precision) << value << suffix;
     return out.str();
 }
-inline std::string editorValueDisplay(int parameter,double source)
+inline std::string editorValueDisplay(int parameter,double source,EditorValueMode mode=EditorValueMode::normal)
 {
     const int raw=std::clamp(static_cast<int>(std::lround(source)),0,127);
     const float dial=static_cast<float>(std::clamp(source,0.,127.));
     switch(parameter)
     {
+        case 43: case 48: return LfoRateDisplay(dial,mode==EditorValueMode::tempoSync).value;
         case 2: return editorDecimal(coarseTuneSemitones(raw),0," st");
         case 3: case 72: {const auto cents=fineTuneCents(dial);return editorDecimal(cents,cents==std::round(cents) ? 0 : 2," ct");}
         case 15: case 25: case 16: case 18: case 26: case 28:
@@ -66,6 +79,14 @@ inline std::string editorValueDisplay(int parameter,double source)
         }
         case 62: return editorDecimal((dial-64)*(1.f/127.f)*50.f,1," dB");
         case 63: return editorDecimal(std::pow(10.,dial*(1.f/127.f)),2," Q");
+        case 79: case 80:
+            if(mode==EditorValueMode::decimator)
+            {
+                if(parameter==79) return editorDecimal(dial+1.f,dial==std::floor(dial) ? 0 : 2," smp");
+                const int bits=16-int(dial/8.f);
+                return std::to_string(bits)+(bits==1 ? " bit" : " bits");
+            }
+            [[fallthrough]];
         default:
         {
             // Normalized host round trips can leave tiny integer residuals.

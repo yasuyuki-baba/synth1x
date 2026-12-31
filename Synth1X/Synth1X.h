@@ -77,18 +77,24 @@ private:
     void syncQualityLatency();
     void refreshOversampling();
     void refreshDelayTiming();
-    void refreshEffectLabels(iplug::igraphics::IGraphics& graphics);
+    void refreshKnobDisplays(iplug::igraphics::IGraphics& graphics);
     void showOversamplingMenu(iplug::igraphics::IControl* caller);
     void requestEditorScale(float scale);
     void reconcileEditorWindowSize();
     void refreshEditorScale();
     float editorScale=1.f;
     float pendingInitialEditorScale=0.f;
-    bool editorScaleInitialized=false;
+    bool editorPreferencesLoaded=false;
     bool reconcileEditorScale=false;
     int displayedOversampling=0;
+    std::atomic<int> editorSampleRate{48000};
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
-#ifdef OS_IOS
+#ifndef OS_IOS
+    bool synthSectionTabs=false;
+    std::unique_ptr<iplug::igraphics::IPopupMenu> viewMenu;
+    void showViewMenu(iplug::igraphics::IControl* caller);
+#else
+    static constexpr bool synthSectionTabs=true;
     void promptForMobileSave(const std::string& folder);
     void resizeMobileEditor(iplug::igraphics::IGraphics& graphics,int width,int height);
 #endif

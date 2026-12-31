@@ -1,6 +1,6 @@
 # Editor behavior and visual contract
 
-Ordinary sound design belongs on one Synth surface with Synth1-inspired functional
+The default desktop Synth panel shows all sound controls in Synth1-inspired
 groups. In the wide layout, oscillators occupy the left column above adjacent
 Voice and Unison panels. Filter and Amplifier share the center column. The two
 LFOs stack above ARP in the right column.
@@ -80,9 +80,14 @@ oscillators, with Mode/Auto glide above Polyphony/Glide. Adjacent Unison keeps
 Enabled, Voices, Detune, Spread, Pitch and Phase in one centered row. Both LFOs
 retain a selector row and full-size lower knobs in the right column. Amplifier separates
 ADSR from level/velocity. EQ arranges Frequency/Level and Q/Tone in two compact rows. The bottom row distributes width by control density, keeping ordinary knob
-spacing close across Effect, Chorus, Delay and EQ. The two Effect knob labels
-follow the selected type. Ring Modulator's second knob is dimmed and disabled, with
-an Unused label.
+spacing close across Effect, Chorus, Delay and EQ.
+
+The three Effect knob labels follow the selected type. The right knob controls
+**Output** for distortion and compression, **Mix** for Decimator and Ring
+Modulator, and **Feedback** for all phasers. Host automation and MIDI assignments
+keep the name **Effect Output** for this parameter. Ring Modulator's second knob
+is dimmed and disabled, with an **Unused** label.
+
 Time retains its tempo and
 stereo-delay readout directly below it. Muted rose headings and thin internal dividers
 provide hierarchy without reducing label sizes or moving controls off the main
@@ -102,13 +107,106 @@ software keyboard changes the logical height. Platform pixel scaling is accounte
 for separately. Bounds below the minimum scaled canvas
 size cannot contain the full canvas at the supported minimum scale.
 
+On desktop, use **View → Section Tabs** below the logo to give each group
+more space. The first tab, **All**, shows every section together. Choose
+**View → Full Panel** to recover the full height of the original panel.
+Synth1X saves the display mode in `settings.xml` for new instances and
+standalone launches. A fresh installation starts in **Full Panel**.
+
 [AUv3](../apple-auv3.md) takes its size from the host, with a minimum scale of
-0.2. On iPhone and iPad the Synth view selects the arrangement that gives the
-controls the largest scale within the available bounds. In portrait the effects
-wrap into two rows. On narrower screens the oscillator, Voice and Unison
-sections span the full width above Filter and the LFOs. The keyboard shares
-the available height. Resizing moves the controls and their touch targets
-together while keeping dials round.
+0.2. On iPhone and iPad the section tabs are always present. **Synth** opens on
+**All** when both dimensions of the editor are at least 600 points. Smaller
+views start on **OSC**. In portrait the effects wrap into two rows on **All**.
+
+| Tab | Sections | Preview when space permits |
+| --- | --- | --- |
+| OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub shapes, active oscillator links and the resulting mix before filtering |
+| Filter/Amp | Filter and amplifier | Filter frequency response and two ADSR envelopes with a shared key release marker and compressed timing |
+| Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
+| Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
+| FX | Effect, chorus, delay and EQ | Effect input and output or phaser sweep, chorus tap movement, stereo repeats and the EQ response at the host sample rate |
+
+These diagrams illustrate settings. They update as parameters change, with no
+live audio analysis. Noise and random patterns use repeatable examples. The
+delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
+Use the separate tap readout for actual playback times.
+
+On **OSC**, the left display groups OSC1 and OSC2 with a smaller Sub
+waveform below them. In short windows Sub moves alongside the pair.
+The larger display on the right shows **MIX (C4)** in both orientations.
+
+Each source graph shows two cycles. A dimmed shape has no path to the mix
+at the current settings. Raise **Sub Level** with Mix near the center to see
+the Sub shape light up and a plus sign appear. The space between OSC1 and
+OSC2 shows how they interact.
+
+- **FM** points from OSC2 to OSC1. OSC2 changes how fast OSC1 moves
+  through its waveform, even with Mix all the way toward OSC1.
+- **Sync** points from OSC1 to OSC2. Try tuning OSC2 up a fifth and
+  switching Sync on. Dotted lines on the mix graph mark OSC2 resets.
+  Closely spaced resets share a marker.
+- **Ring** replaces the FM arrow. It multiplies the two signals and takes
+  priority over FM phase modulation. The Mix indicator below the graph
+  moves between OSC1 and the product **1×2**. With Ring off, it moves
+  between OSC1 and OSC2. Sub follows the OSC1 side in both modes.
+
+**MIX (C4)** shows the first 10.7 ms of middle C (MIDI 60) at 48 kHz and
+1x oversampling. The faint **UNLINKED** line shows the same note with
+FM, Sync and Ring off. Both traces use the same Mix, tuning, start phase,
+noise seed, detune, Sub settings and vertical scale. The reference hides
+when the traces match. This single-voice example excludes modulation
+envelopes, LFOs, unison, filters and effects.
+
+On **Mod**, each LFO shows its free-running rate in Hz. Turn on **Tempo**
+to see the period as a fraction of a whole note. **D** means dotted and
+**T** means triplet. The waveform stays at the same spacing while Rate moves
+within one of the 30 tempo divisions. **Key sync** only affects phase reset.
+
+On **Filter/Amp**, the filled curve shows the response at the base cutoff
+(**CUT**). The second curve shows the response at the peak of the filter
+envelope (**ENV**). Set **Env depth** below 63 to sweep down or above 63 to
+sweep up. At 63 the curves coincide. The dotted lines mark the nominal cutoff
+frequencies. The brighter horizontal line marks 0 dB.
+
+The curves show the small-signal response at 48 kHz before drive and limiting.
+They exclude key tracking, velocity, unison and LFO modulation. Narrow panels
+keep the ADSR diagram when there is room for only one graph.
+
+On **FX**, the Effect and Chorus previews use a nominal 48 kHz sample rate.
+Disabled sections show their settings in muted colors.
+
+- **Effect** compares a sine wave (**IN**) with the processed result (**OUT**)
+  at 1x oversampling. Both traces share a vertical scale. The readouts show
+  peak levels for this example. The three distortion modes include the tone
+  filters. The compressor example starts at the onset of the signal.
+- **Decimator** shows the average hold interval in samples (**smp**) and
+  the effective bit depth of the wet signal. Hold can be fractional. Bit
+  Depth steps from 16 bits down to 1 bit. Numeric entry and automation use
+  the original 0–127 dials for these controls and both LFO rates.
+- **Phaser** shows the frequency response at the low and high ends of the
+  sweep from 20 Hz to 20 kHz. The rate appears above the curves.
+- **Chorus** shows the delay of each tap before stereo mixing. At 1x the two
+  channels move together. At 2x they are a quarter cycle apart. At 4x the
+  fainter traces show the two additional taps. The graph magnifies shallow
+  sweeps and compresses the rate scale. Read the delay range and rate above
+  the graph. The feedback bar extends left for negative feedback and right
+  for positive feedback.
+- **EQ** combines the peak and Tone responses at the output sample rate
+  shown above the graph. The curve stops at 20 kHz or half the sample rate,
+  whichever is lower. Until audio setup, the editor assumes 48 kHz.
+
+Previews appear only when the selected section has enough room for its
+controls. **FX** uses two columns on wide tablets even in portrait. Shorter
+windows keep the Delay and EQ previews when only two graphs fit. **All**
+and **Full Panel** retain their original layouts. A swipe can start on a
+preview. Edit values with the controls below it.
+
+Click or tap a tab, or drag or swipe horizontally on the strip, a section
+heading or empty panel space. Navigation stops at the first or last tab. Drags that start on
+a control or key stay with it. Switching sections leaves held keys alone.
+The selection stays in the open editor when changing sounds, resizing,
+rotating the device or visiting MIDI and Library. The patch and host session
+store neither the display mode nor the selected section.
 
 All three iOS tabs fill the same area between the header and footer, so the
 tabs and keyboard stay in place when switching views. MIDI places Bend range

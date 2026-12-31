@@ -50,20 +50,24 @@ Synth1X::Synth1X(const InstanceInfo& info)
 #endif
 #if IPLUG_EDITOR
     mMakeGraphicsFunc = [this]() {
-#if !defined(SYNTH1X_AUV3_BUILD)
-        if (!editorScaleInitialized)
+#ifndef OS_IOS
+        if (!editorPreferencesLoaded)
         {
-            editorScaleInitialized = true;
+            editorPreferencesLoaded = true;
             try
             {
                 using synth1x::host::PresetFiles;
-                const float preferred = PresetFiles::loadDefaultEditorScale(PresetFiles::settingsDirectory());
+                const auto directory = PresetFiles::settingsDirectory();
+                synthSectionTabs = PresetFiles::loadSynthSectionTabs(directory);
+#ifndef SYNTH1X_AUV3_BUILD
+                const float preferred = PresetFiles::loadDefaultEditorScale(directory);
 #if defined(VST3_API) || defined(CLAP_API)
                 // Ask the host for the initial size after the editor attaches.
                 if (preferred != 1.f)
                     pendingInitialEditorScale = preferred;
 #else
                 editorScale = preferred;
+#endif
 #endif
             }
             catch (const std::exception&)
@@ -74,9 +78,8 @@ Synth1X::Synth1X(const InstanceInfo& info)
 #endif
         auto* graphics = MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
                                       editorScale);
-#ifdef OS_IOS
+        // iPlug2 registers touch input only on supported devices.
         graphics->EnableMultiTouch(true);
-#endif
         return graphics;
     };
     mLayoutFunc = [this](igraphics::IGraphics* graphics) { layoutEditor(graphics); };
@@ -106,6 +109,7 @@ void Synth1X::OnReset()
     if (GetSampleRate() > 0 && GetBlockSize() > 0)
     {
         processor.prepare(GetSampleRate(), GetBlockSize());
+        editorSampleRate.store(static_cast<int>(GetSampleRate()),std::memory_order_relaxed);
         SetTailSize(static_cast<int>(std::min<double>(std::numeric_limits<int>::max(),
             std::ceil(GetSampleRate()*synth1x::host::ProcessorBridge::tailLengthSeconds))));
         syncQualityLatency();

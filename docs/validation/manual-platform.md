@@ -50,6 +50,54 @@ MIDI/audio device, verify device selection and sample-rate changes, and close an
 reopen the application. Do not infer device latency or hard real-time guarantees
 from portable tests or successful offline rendering.
 
+## Synth section previews
+
+Use **View → Section Tabs** on desktop or the Synth tabs on iOS. In a large
+window, select each group, adjust the corresponding controls and switch A/B.
+Check the [previews](../gui/README.md) follow the displayed sound. Swipe across
+a graph while holding a keyboard note, then release the note. Check that a
+dial drag still edits its parameter. Shrink and restore the window, rotate the
+device and switch to MIDI and Library. Check that no graph obscures controls
+or appears on **All** or **Full Panel**.
+
+On **OSC**, choose Sine and Saw, raise OSC2 Pitch to +7 st and set Mix
+near the center. Raise FM and enable Sync. Check the left-pointing FM arrow,
+the right-pointing Sync arrow and the reset marks on **MIX (C4)**. The
+**UNLINKED** trace should match the original shape. Enable Ring and check
+that it replaces the FM arrow and changes the Mix endpoint to **1×2**.
+Changing FM should now leave this Saw example unchanged. Raise Sub Level,
+then sweep Mix to the right. Sub should dim and its plus sign should disappear.
+Keep Ring on and check that both main oscillators stay highlighted.
+Restore the previous sound with A/B and check all four graphs. Rotate from
+1024 by 768 to 768 by 1024 points. Both orientations should group OSC1,
+OSC2 and the smaller Sub waveform in the left display and keep the mix
+in a wider display on the right. At 640 by 640 points, check that Sub
+fits beside OSC2 without overlapping the links or the mix.
+
+On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
+five filter types. Move Env depth through 63 and check that the ENV marker
+crosses CUT from left to right. Changing Attack should reshape only the
+filter envelope.
+
+On **Mod**, toggle Tempo independently on both LFOs. Check that Rate and
+the graph change from Hz to a musical division together. Move Rate slowly
+within one division, then across its boundary. Check that Key sync leaves
+the units unchanged.
+
+On **FX**, enable Effect and Chorus. Switch Effect through all ten types.
+Check that the right knob reads Output for distortion and compression, Mix
+for Decimator and Ring Modulator, and Feedback for phasers. Switch between
+**All** and **FX** and recall another sound with A/B. Check that the label
+follows the selected effect and fits the available width.
+For Decimator, sweep Hold from 1 to 128 samples and Bit Depth from 16 to
+1 bit. Switch back to distortion and check that the units disappear.
+Check that the phasers show sweep endpoints and that the other types show
+input and output. Raise Chorus Depth and switch Voices between 1x, 2x and
+4x. Check the tap count, then move Feedback across 64 and watch the bar
+reverse. Disable each section and check that its preview dims.
+With EQ Level and Tone at 64, switch the host from 44.1 to 96 kHz. Check
+that the rate above the EQ graph updates and the high end rolls off less.
+
 ## Library and keyboard interaction
 
 For a library with more banks than fit on screen, open the bank selector and check
@@ -173,6 +221,16 @@ Level as Default**, then change the current zoom and open a new instance.
 Confirm it requests the saved zoom. For standalone, restart the app and verify
 the same preference. Restore the original default after the check. Sound
 automation, patch exports and project sound state keep display preferences separate.
+
+On desktop choose **View → Section Tabs**. Check **All** and the five focused
+tabs at 50%, 100% and 125%. Drag horizontally on a heading or between controls,
+then drag a knob across a tab boundary. The knob should keep the gesture.
+Hold a PC keyboard note while switching sections and release it afterwards.
+On a Windows touchscreen, hold a piano key with one finger and switch tabs
+with another. Open a menu during a held note and check for stuck keys.
+Verify the selected section survives visits to MIDI and Library. A fresh
+instance should remember the display mode and start on **All**. Switch back
+to **Full Panel** and confirm the original control positions and values.
 
 The bridge caches mapped source snapshots by a published parameter revision and
 random-history validity. Same-value setters, loads and recall publish revisions;

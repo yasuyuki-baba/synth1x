@@ -424,6 +424,26 @@ TEST(EditorZoomPreferences, PersistsExactScaleAndFallsBackForInvalidValues)
     }
 }
 
+TEST(UserSettings, SynthSectionTabsAreOptInAndIndependentOfZoomAndLibrary)
+{
+    testfiles::Directory settings;
+    EXPECT_FALSE(PresetFiles::loadSynthSectionTabs(settings.path));
+    EXPECT_FALSE(fs::exists(settings.path / "settings.xml"));
+    write(settings.path / "settings.xml", R"(<Settings version="1" synthSectionTabs="invalid"/>)");
+    EXPECT_FALSE(PresetFiles::loadSynthSectionTabs(settings.path));
+
+    std::string error;
+    const auto library = settings.path / "Sounds";
+    ASSERT_TRUE(PresetFiles::saveSynthSectionTabs(settings.path, true, error)) << error;
+    ASSERT_TRUE(PresetFiles::configureDirectory(library, error, settings.path)) << error;
+    ASSERT_TRUE(PresetFiles::saveDefaultEditorScale(settings.path, 1.25f, error)) << error;
+    EXPECT_TRUE(PresetFiles::loadSynthSectionTabs(settings.path));
+    ASSERT_TRUE(PresetFiles::saveSynthSectionTabs(settings.path, false, error)) << error;
+    EXPECT_FALSE(PresetFiles::loadSynthSectionTabs(settings.path));
+    EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.25f);
+    EXPECT_EQ(PresetFiles::configuredDirectory(settings.path), fs::weakly_canonical(library));
+}
+
 TEST(UserSettings, ReadsLegacyLibraryLocationAndMigratesItWhenSavingZoom)
 {
     testfiles::Directory settings;
@@ -463,6 +483,8 @@ TEST(UserSettings, PreservesOtherXmlValuesAndRetainsUnreadableFiles)
         write(file, bad);
         EXPECT_EQ(PresetFiles::loadDefaultEditorScale(settings.path), 1.f);
         EXPECT_FALSE(PresetFiles::saveDefaultEditorScale(settings.path, 1.25f, error));
+        EXPECT_FALSE(PresetFiles::loadSynthSectionTabs(settings.path));
+        EXPECT_FALSE(PresetFiles::saveSynthSectionTabs(settings.path, true, error));
         std::ifstream preserved(file);
         EXPECT_EQ(std::string(std::istreambuf_iterator<char>(preserved), {}), bad);
     }
