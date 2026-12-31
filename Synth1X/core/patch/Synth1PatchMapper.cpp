@@ -2,6 +2,7 @@
 #include "../dsp/StereoBalance.h"
 #include "../dsp/CompatibleControlCurve.h"
 #include "Synth1PatchMapper.h"
+#include "PatchFormat.h"
 #include "../render/RenderPolicy.h"
 #include "../render/FilterParameterMapping.h"
 #include "../dsp/MidiRoutingHistory.h"
@@ -75,6 +76,51 @@ namespace synth1x
             out.keySync = patch.keySync.value_or (false);
             return out;
         }
+    }
+
+    void Synth1PatchMapper::resolveLegacyExport(ContinuousPatch& patch, int version, bool continuous, unsigned missing)
+    {
+        // Saving may precede the first callback. Map the snapshot independently
+        // so export never reads or changes the live mapper's receiver history.
+        Synth1PatchMapper mapper(version>=1 && version<=113 ? version : 105);
+        mapper.setContinuousControls(continuous);
+        mapper.setMissingEnvelopeFields(missing);
+        auto& dials=patch.values;
+        std::array<float,128> raw{};
+        for(int i=0;i<126;++i)raw[i]=dials[i]/127.0f;
+        RenderControls mapped;
+        mapper.mapParameterValues(raw,mapped);
+
+        // Fractional host controls already use their live dials. The older
+        // integer state path also applies the family remaps to those controls.
+        if(!continuous)
+        {
+            for(const auto& entry:mapper.importWorkspace.normalizedEntries)
+                if(!isDisabledMidiDestination(entry.index,entry.rawValue))
+                    dials[entry.index]=static_cast<float>(std::clamp(entry.rawValue,sourceMinimum(entry.index),sourceMaximum(entry.index)));
+            if(mapper.sourceVersion>=104 && mapper.sourceVersion<=113)
+                for(int index:synth1::patch::nativeEnvelopeIndices)
+                    if(missing&synth1::patch::nativeEnvelopePresenceBit(index))
+                        dials[index]=static_cast<float>(std::min(127,synth1::patch::nativeMissingEnvelopeDial(mapper.sourceVersion,index)));
+            dials[75]=std::round(mapped.unisonDetune*127.0f);
+            dials[83]=std::round(mapped.delay.spread*127.0f);
+            dials[98]=std::round(mapped.delay.tone*127.0f);
+        }
+        // Legacy Ring accepts only 1. Direct controls enable any nonzero word.
+        dials[7]=mapped.ringMod;
+        dials[12]=mapped.modEnv.attackDial;
+        dials[13]=mapped.modEnv.decayDial;
+        dials[64]=static_cast<float>(mapped.chorus.type);
+        dials[74]=mapped.portamentoAuto ? 1.f : 0.f;
+        dials[76]=mapped.osc1StackDial;
+        dials[91]=mapped.oscillatorPhaseDial;
+        dials[92]=mapped.unisonPhaseDial;
+        if(mapped.unisonVoices>1 || std::round(dials[73])==1)
+        {
+            dials[73]=1;
+            dials[93]=static_cast<float>(mapped.unisonVoices);
+        }
+        dials[94]=static_cast<float>(mapped.polyphony);
     }
 
     void Synth1PatchMapper::mapParameterValues (const std::array<float,128>& raw,

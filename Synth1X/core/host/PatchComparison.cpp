@@ -1,9 +1,19 @@
 #include "PatchComparison.h"
+#include "PatchCatalog.h"
 #include "ProcessorState.h"
 #include <utility>
 
 namespace synth1x::host
 {
+namespace
+{
+auto parameterInfo(const ProcessorBridge& processor)
+{
+    std::array<ParameterInfo, ProcessorBridge::parameterCount> info;
+    for (int i = 0; i < processor.parameterCount; ++i) info[i] = processor.parameter(i);
+    return info;
+}
+}
 PatchComparisonSound PatchComparison::capture(const ProcessorBridge& processor,const PresetBrowserState& browser)
 {
     PatchComparisonSound result;
@@ -19,8 +29,7 @@ void PatchComparison::reset(const ProcessorBridge& processor,const PresetBrowser
 }
 bool PatchComparison::applyOther(ProcessorBridge& processor,PresetBrowserState& browser) const
 {
-    std::array<ParameterInfo,ProcessorBridge::parameterCount> info;
-    for(int i=0;i<processor.parameterCount;++i)info[i]=processor.parameter(i);
+    const auto info = parameterInfo(processor);
     auto state=decodeProcessorState(alternate.state.data(),static_cast<int>(alternate.state.size()),info);
     if(!state)return false;
     // Quality is global. Publish a state with the current factor so rendering
@@ -47,6 +56,24 @@ bool PatchComparison::copyFrom(int slot,ProcessorBridge& processor,PresetBrowser
     if(slot==active)alternate=capture(processor,browser);
     else if(!applyOther(processor,browser))return false;
     return true;
+}
+void PatchComparison::remapLibraryId(const std::string& from,const std::string& to)
+{
+    if(alternate.identity.selectedId==from)alternate.identity.selectedId=to;
+}
+void PatchComparison::renameLibraryPatch(ProcessorBridge& processor, const CatalogPatch& before, const CatalogPatch& after)
+{
+    processor.renameLoadedPatch(before.patch.text, after.patch.text, after.patch.name);
+    if (alternate.identity.selectedId != before.id) return;
+
+    alternate.identity.selectedId = after.id;
+    alternate.identity.patchName = after.patch.name;
+    const auto info = parameterInfo(processor);
+    auto state = decodeProcessorState(alternate.state.data(), static_cast<int>(alternate.state.size()), info);
+    if (!state) return;
+    if (state->presetText == before.patch.text) state->presetText = after.patch.text;
+    state->patchName = after.patch.name;
+    alternate.state = encodeProcessorState(*state, info);
 }
 void PatchComparison::recall(int slot,PatchComparisonSound other)
 {

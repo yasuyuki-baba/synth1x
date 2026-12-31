@@ -67,6 +67,8 @@ TEST(EditorLibraryStatus, ImportAndSaveActivityEndsWhenTheJobFinishes)
     EXPECT_EQ(editorLibraryStatus(input).matches,"Adding sounds...");
     input.operation=LibraryOperation::saveSound;
     EXPECT_EQ(editorLibraryStatus(input).matches,"Saving sound...");
+    input.operation=LibraryOperation::renameSound;
+    EXPECT_EQ(editorLibraryStatus(input).matches,"Renaming sound...");
     input.operation=LibraryOperation::exportSound;
     EXPECT_EQ(editorLibraryStatus(input).matches,"Exporting sound...");
     input.busy=false;input.registeredOnly=true;
@@ -325,20 +327,58 @@ TEST(EditorResize, ParentOwnedBoundsKeepTheEffectsAndFooterVisible)
 
 TEST(EditorPresetFile, NamesStayInsideTheLibraryAndExportsUseOneFilename)
 {
-    EXPECT_EQ(libraryPresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1");
-    EXPECT_EQ(libraryPresetPath("Lead.SY1", ""), "Lead.sy1");
-    EXPECT_EQ(libraryPresetPath("A.B", "User/"), "User/A.B.sy1");
+    EXPECT_EQ(libraryPresetPath("透明", "Live/Pads"), "Live/Pads/透明.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.SY1", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.Sy1X", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.Sy1X.Xml", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Lead.xml", ""), "Lead.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("A.B", "User/"), "User/A.B.sy1x.xml");
     EXPECT_EQ(suggestedPresetName("Lead/Bass:1"), "Lead_Bass_1");
     EXPECT_EQ(suggestedPresetName(""), "Untitled");
     EXPECT_EQ(suggestedPresetName("  .sy1"), "Untitled");
     EXPECT_EQ(suggestedPresetName("透明.SY1"), "透明");
     EXPECT_EQ(suggestedPresetName("Pad.Sy1"), "Pad");
+    EXPECT_EQ(suggestedPresetName("Pad.sY1X"), "Pad");
     EXPECT_EQ(suggestedPresetName("../Bank"), "_._Bank");
-    for (auto name : {"", " ", ".sy1", "..", "../Pad", "X/Y", "X\\Y", "Lead\n2", "C:Drive"})
+    for (auto name : {"", " ", ".sy1", ".sy1x", ".sy1x.xml", ".xml", "..", "../Pad", "X/Y", "X\\Y", "Lead\n2", "C:Drive"})
         EXPECT_TRUE(libraryPresetPath(name, "").empty()) << name;
     for (auto folder : {"..", "/outside", "Live//Pads", "X/../Y", ".hidden", "X\\Y", "C:/Sound"})
         EXPECT_TRUE(libraryPresetPath("Lead", folder).empty()) << folder;
-    EXPECT_TRUE(libraryPresetPath(std::string(252, 'a'), "").empty());
+    EXPECT_EQ(libraryPresetPath(std::string(246, 'a'), "").size(), 255u);
+    EXPECT_TRUE(libraryPresetPath(std::string(247, 'a'), "").empty());
+    EXPECT_EQ(suggestedPresetName(std::string(247, 'a')), "Untitled");
+}
+
+TEST(EditorPresetFile, PickerNamesKeepOneCompoundSuffix)
+{
+    for (auto name : {"Warm Pad", "Warm Pad.sy1", "Warm Pad.sy1x", "Warm Pad.xml", "Warm Pad.sy1.xml",
+                      "Warm Pad.sy1x.xml", "Warm Pad.sy1x.xml.xml"})
+        EXPECT_EQ(presetSaveFilename(name), "Warm Pad.sy1x.xml") << name;
+    EXPECT_EQ(presetSaveFilename("Pad.v2.Sy1X.XML"), "Pad.v2.Sy1X.XML");
+    EXPECT_EQ(suggestedPresetName("Pad.v2.Sy1X.XML"), "Pad.v2");
+    EXPECT_EQ(presetSaveFilename("Pad.v2"), "Pad.v2.sy1x.xml");
+    EXPECT_TRUE(presetSaveFilename(".sy1x.xml").empty());
+    EXPECT_TRUE(presetSaveFilename(std::string(247, 'a')).empty());
+}
+
+TEST(EditorPresetFile, NewPresetsAndSubfoldersUsePortableNames)
+{
+    for (const auto* name : {"CON", "aux.Sy1X.Xml", "NuL", "pRn", "CONIN$", "conout$", "COM1",
+                            "Lpt9.bank", "com\xc2\xb9", "LPT\xc2\xb2", "com\xc2\xb3", "aux .pad", ".Hidden", " Pad",
+                            "Pad.", "Pad ", "Pad?.sy1x.xml", "Pad|Lead", "Sub/../Lead"})
+    {
+        SCOPED_TRACE(name);
+        EXPECT_TRUE(presetSaveFilename(name).empty());
+        EXPECT_TRUE(libraryPresetPath(name, "").empty());
+        EXPECT_TRUE(libraryPresetPath("Lead", std::string("Live/") + name).empty());
+        const auto suggestion = suggestedPresetName(name);
+        EXPECT_FALSE(presetSaveFilename(suggestion).empty());
+        EXPECT_FALSE(libraryPresetPath(suggestion, "").empty());
+    }
+    EXPECT_EQ(suggestedPresetName("CON.sy1"), "_CON");
+    EXPECT_EQ(presetSaveFilename("Aux Pad"), "Aux Pad.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Com10", "LPT Bank"), "LPT Bank/Com10.sy1x.xml");
+    EXPECT_EQ(presetSaveFilename("透明"), "透明.sy1x.xml");
 }
 
 TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)

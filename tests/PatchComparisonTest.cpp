@@ -1,14 +1,35 @@
 #include "host/PatchComparison.h"
+#include "host/PatchCatalog.h"
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <array>
 using namespace synth1x::host;
 namespace
 {
+CatalogPatch entry(const std::string& name, int cutoff)
+{
+    CatalogPatch result;
+    result.id = "bank/" + name;
+    result.patch.name = name;
+    result.patch.text = name + "\nver=113\n19," + std::to_string(cutoff) + "\n";
+    return result;
+}
 void load(ProcessorBridge& p,PresetBrowserState& b,const std::string& name,int cutoff)
 {
+    const auto patch = entry(name, cutoff);
     std::string error;
-    ASSERT_TRUE(p.loadProgram(name+"\nver=113\n19,"+std::to_string(cutoff)+"\n",7,error,name))<<error;
-    b.selectedId="bank/"+name;b.patchName=name;b.capture(p);
+    ASSERT_TRUE(p.loadProgram(patch.patch.text, 7, error, name)) << error;
+    b.selectedId = patch.id;
+    b.patchName = name;
+    b.capture(p);
+}
+void applyRename(PatchComparison& comparison, ProcessorBridge& processor, PresetBrowserState& view,
+                 const CatalogPatch& before, const CatalogPatch& after)
+{
+    comparison.renameLibraryPatch(processor, before, after);
+    // The editor updates the active browser separately from the A/B slots.
+    view.selectedId = after.id;
+    view.patchName = after.patch.name;
 }
 uint32_t word(const std::vector<uint8_t>& bytes,std::size_t offset)
 {
@@ -147,4 +168,113 @@ TEST(PatchComparison, EscapedPatchTextCanExceedTheSourceLimitInEitherSlot)
     malformed[malformed.size()-2]=0;
     EXPECT_FALSE(recalled.tryRestoreState(malformed.data(),malformed.size()));
     EXPECT_FALSE(PresetBrowserState::deserialize(view.serialize()+'\0'+"ignored",browser));
+}
+
+TEST(PatchComparison, XmlConversionRemapsOnlyTheLibraryReference)
+{
+    ProcessorBridge processor;
+    PresetBrowserState view;
+    load(processor, view, "Pad", 88);
+    PatchComparison comparison;
+    comparison.reset(processor, view);
+    auto before = comparison.other();
+    comparison.remapLibraryId("unrelated", "other");
+    EXPECT_EQ(comparison.other().identity.selectedId, view.selectedId);
+    comparison.remapLibraryId(view.selectedId, "new.sy1x");
+    EXPECT_EQ(comparison.other().identity.selectedId, "new.sy1x");
+    EXPECT_EQ(comparison.other().state, before.state);
+    EXPECT_EQ(comparison.other().identity.baseline, before.identity.baseline);
+}
+
+TEST(PatchComparison, RenamePreservesSeparateEditsAndBaselinesAcrossSessionRecall)
+{
+    const auto before = entry("Pad", 88), after = entry("Air & Pad", 88);
+    ProcessorBridge processor;
+    PresetBrowserState view;
+    load(processor, view, "Pad", 88);
+    PatchComparison comparison;
+    comparison.reset(processor, view);
+    const auto baselineA = view.baseline;
+    processor.setNormalizedValue(19, .15);
+    const auto editA = processor.normalizedValue(19);
+    ASSERT_TRUE(comparison.select(1, processor, view));
+    processor.setNormalizedValue(19, .55);
+    view.capture(processor);
+    const auto baselineB = view.baseline;
+    processor.setNormalizedValue(19, .81);
+    const auto editB = processor.normalizedValue(19);
+
+    applyRename(comparison, processor, view, before, after);
+    EXPECT_EQ(processor.currentPatchName(), after.patch.name);
+    EXPECT_TRUE(processor.loadedPatchMatches(after.patch.text));
+    EXPECT_EQ(processor.normalizedValue(19), editB);
+    EXPECT_EQ(comparison.other().identity.selectedId, after.id);
+    EXPECT_EQ(comparison.other().identity.patchName, after.patch.name);
+
+    const auto saved = savePresetSession(processor, view, &comparison);
+    ProcessorBridge recalled;
+    PresetBrowserState browser;
+    PatchComparison restored;
+    ASSERT_EQ(restorePresetSession(saved.data(), saved.size(), recalled, browser, &restored), saved.size());
+    EXPECT_EQ(restored.activeSlot(), 1);
+    for (int slot : {1, 0})
+    {
+        ASSERT_TRUE(restored.select(slot, recalled, browser));
+        EXPECT_EQ(browser.selectedId, after.id);
+        EXPECT_EQ(browser.patchName, after.patch.name);
+        EXPECT_EQ(recalled.currentPatchName(), after.patch.name);
+        EXPECT_EQ(recalled.currentProgram(), 7);
+        EXPECT_TRUE(recalled.loadedPatchMatches(after.patch.text));
+        EXPECT_EQ(browser.baseline, slot == 0 ? baselineA : baselineB);
+        EXPECT_EQ(recalled.normalizedValue(19), slot == 0 ? editA : editB);
+        EXPECT_TRUE(browser.modified(recalled));
+    }
+}
+
+TEST(PatchComparison, RenameRetainsAnOlderProjectSourceForBothSlots)
+{
+    ProcessorBridge processor;
+    PresetBrowserState view;
+    load(processor, view, "Pad", 61);
+    PatchComparison comparison;
+    comparison.reset(processor, view);
+    applyRename(comparison, processor, view, entry("Pad", 88), entry("Air", 88));
+    for (int slot : {0, 1})
+    {
+        ASSERT_TRUE(comparison.select(slot, processor, view));
+        EXPECT_EQ(processor.currentPatchName(), "Air");
+        EXPECT_TRUE(processor.loadedPatchMatches(entry("Pad", 61).patch.text));
+        EXPECT_FALSE(view.modified(processor));
+    }
+}
+
+TEST(PatchComparison, RenameLeavesAnotherLibraryEntryAndHeldAudioUntouched)
+{
+    ProcessorBridge processor, reference;
+    PresetBrowserState view;
+    for (auto* bridge : {&processor, &reference})
+    {
+        load(*bridge, view, "Pad", 88);
+        bridge->prepare(48000, 256);
+        ASSERT_TRUE(bridge->enqueueMidi(0, 0x90, 60, 100));
+    }
+    const auto before = entry("Pad", 88);
+    // Identical source text under a different library ID must stay independent.
+    view.selectedId = "another/Pad";
+    PatchComparison comparison;
+    comparison.reset(processor, view);
+    const auto other = comparison.other();
+    view.selectedId = before.id;
+    std::array<float, 256> left{}, right{}, refLeft{}, refRight{};
+    for (int block = 0; block < 8; ++block)
+    {
+        if (block == 4) applyRename(comparison, processor, view, before, entry("Air", 88));
+        ASSERT_TRUE(processor.process(left.data(), right.data(), 256, 120));
+        ASSERT_TRUE(reference.process(refLeft.data(), refRight.data(), 256, 120));
+        ASSERT_EQ(left, refLeft) << block;
+        ASSERT_EQ(right, refRight) << block;
+    }
+    EXPECT_TRUE(std::any_of(left.begin(), left.end(), [](float sample) { return sample != 0.f; }));
+    EXPECT_EQ(comparison.other().identity.serialize(), other.identity.serialize());
+    EXPECT_EQ(comparison.other().state, other.state);
 }

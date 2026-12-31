@@ -307,16 +307,22 @@ struct ProcessorBridge::Impl
         }
         try
         {
-            if(isContinuousPatch(text))
+            const bool xml=isXmlPatch(text);
+            if(xml || isContinuousPatch(text))
             {
-                const auto patch=parseContinuousPatch(text);
+                const auto patch=xml ? parseXmlPatch(text) : parseContinuousPatch(text);
+                // Older hosts reparse presetText on recall. Keep the existing
+                // version 200 representation inside processor and A/B states.
+                auto source=xml ? formatContinuousPatch(patch) : text;
+                if(source.size()>PatchLibrary::maximumPatchBytes)
+                    throw std::runtime_error("The decoded patch exceeds the size limit.");
                 replacingParameters.store(true);
                 // Store exact parsed floats; a normalize/denormalize round trip
                 // can otherwise lose a low bit at signed source ranges.
                 for(int i=0;i<parameterCount;++i)values[i].store(patch.values[i]);
                 directControls=true;continuousControls=true;
                 mappingModeRefreshRequested.store(true);
-                lastLoadedPreset=text;patchName=patch.name;
+                lastLoadedPreset=std::move(source);patchName=patch.name;
                 missingEnvelopeFields.store(0);storeSourcePresence({});storeNativeContext({}, {},113);
                 nativeSourceLoading.store(false);lastNativeParameterPair.store(~uint64_t{0});lastReceiverParameterPair.store(~uint64_t{0});receiverGeneration.fetch_add(1);
                 queueNativeLfoLoad();phaseResetRequested.store(true);parameterRevision.fetch_add(1,std::memory_order_release);replacingParameters.store(false);
@@ -356,14 +362,17 @@ struct ProcessorBridge::Impl
         // Import conversion has already happened for native files. Export the
         // resolved dials, then overlay live edits, rather than converting again
         // when the Synth1X file is read.
-        const int version=static_cast<int>(std::lround(values[126].load()));
-        if(!directControls && nativeSourceLoading.load() && version==nativeSourceVersion.load())
+        const int version=static_cast<int>(std::lround(patch.values[126]));
+        const bool direct=directControls.load(),continuous=continuousControls.load();
+        if(!direct && nativeSourceLoading.load() && version==nativeSourceVersion.load())
         {
             const auto initial=initialControls();const auto edits=runtimeEdits();
             for(int i=0;i<99;++i)if(!(edits[i/64]&(uint64_t{1}<<(i%64))))
                 patch.values[i]=isDisabledMidiDestination(i,initial[i]) ? -1.f : static_cast<float>(std::clamp(initial[i],sourceMinimum(i),sourceMaximum(i)));
         }
-        if(!continuousControls)for(int i=0;i<128;++i)patch.values[i]=std::round(patch.values[i]);
+        else if(!direct)
+            Synth1PatchMapper::resolveLegacyExport(patch,version,continuous,missingEnvelopeFields.load());
+        if(!continuous)for(int i=0;i<128;++i)patch.values[i]=std::round(patch.values[i]);
         return formatContinuousPatch(patch);
     }
     std::vector<uint8_t> save()const
@@ -508,6 +517,14 @@ bool ProcessorBridge::process(double* l,double* r,int n,double bpm){return impl-
 uint64_t ProcessorBridge::droppedMidiMessages()const noexcept{return impl->drops;}
 uint64_t ProcessorBridge::droppedFilterControlEdits()const noexcept{return impl->receiverEdits.droppedEvents();}
 bool ProcessorBridge::loadPatch(const std::string& text,std::string& error){return impl->load(text,error);}
+bool ProcessorBridge::loadedPatchMatches(const std::string& text)const{return impl->lastLoadedPreset==text;}
+void ProcessorBridge::renameLoadedPatch(const std::string& previous, const std::string& renamed, const std::string& name)
+{
+    // A project or Save as may point at the file while still rendering a
+    // different source snapshot. Never substitute that snapshot's controls.
+    if (loadedPatchMatches(previous)) impl->lastLoadedPreset = renamed;
+    impl->patchName = name;
+}
 std::string ProcessorBridge::savePatch()const{return impl->savePatch();}
 bool ProcessorBridge::loadProgram(const std::string& text,int index,std::string& error,const std::string& displayName)
 {

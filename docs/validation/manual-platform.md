@@ -60,7 +60,10 @@ and macOS; portable presentation tests do not exercise native menu interaction.
 
 In a temporary desktop library, use **Add... → Add files...** for one patch,
 drop multiple files on the list and use **Add folder...** for a nested bank.
-Check that **Show all sounds** clears the registration filter.
+Include `Warm Pad.sy1x.xml`, a `.sy1x` patch and an unrelated `settings.xml`
+in the folder. Confirm that only the patches appear and **Show all sounds**
+clears the registration filter. Check that **Save** on the `.sy1x` patch
+prompts before writing to the original filename.
 
 Use **Save → Save as...** with an existing preset. Decline
 replacement and verify the original bytes are unchanged. Repeat and close
@@ -72,7 +75,23 @@ Check that the selection, sound name, `*` marker and library count stay
 unchanged. Import the exported copy and verify that it contains the edit.
 On macOS AUv3, export to a folder outside the sandbox and check both a new
 file and a confirmed replacement. On Linux, try a name without the extension
-and check that declining replacement keeps the existing `.sy1` intact.
+and check that declining replacement keeps the existing `.sy1x.xml` intact.
+
+Open an original Synth1 patch and check that **Save** opens **Save as...**.
+For a local Synth1X `ver=200` file, cancel the conversion once and check that
+the original remains. Confirm it and check that the new `.sy1x.xml` file replaces
+the `.sy1` file and retains its favorite, tags and Program Change assignment.
+Repeat with an existing `.sy1x.xml` sibling and check that neither file changes.
+
+Load the same local file in A and B, then make different edits in each.
+Choose **Save → Rename...**. Cancel once, try a name that already exists,
+then confirm a new name. Check the filename, stored title, original suffix,
+favorite, tags and Program Change assignment. Switch slots and verify that
+both show the new name and retain their edits and `*` markers. Reload the
+file to verify that the edits stayed unsaved. Check that linked files cannot
+be renamed. For an archive entry, verify that only **Save as...** and
+**Export...** are enabled. Export a copy and then use **Save as...** to
+create an editable local copy. Verify that the archive remains unchanged.
 
 Load a favorite and assign a free number under **MIDI → Program Change...**.
 Check that the Library row's right-click menu shows the number as occupied.

@@ -55,6 +55,8 @@ ISOLATED_HEADERS = {
     'editor/EditorTextFit.h': EDITOR_FORBIDDEN,
     'editor/EditorPages.h': EDITOR_FORBIDDEN,
     'editor/EditorPresetDisplay.h': EDITOR_FORBIDDEN,
+    'editor/EditorPresetFile.h': EDITOR_FORBIDDEN,
+    'serialization/PatchFileName.h': STATE_FORBIDDEN,
     'editor/EditorValueDisplay.h': EDITOR_FORBIDDEN,
     'editor/ParameterPresentation.h': EDITOR_FORBIDDEN,
     'host/ParameterInfo.h': STATE_FORBIDDEN,

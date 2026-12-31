@@ -1,7 +1,8 @@
+#include "patch/PatchFormat.h"
+#include "host/ProcessorBridge.h"
 #include <gtest/gtest.h>
 #include "support/GeneratedPatches.h"
 #include "host/PatchLibrary.h"
-#include "host/ProcessorBridge.h"
 #include "editor/EditorPages.h"
 #include <miniz.h>
 #include <array>
@@ -93,4 +94,85 @@ TEST(PatchLibrary, ColorsAreAvailableForLooseAndArchivedSourcesWithoutChangingBy
         EXPECT_EQ(library.patches()[0].color,0xff00ffu);
         EXPECT_EQ(library.patches()[0].text,text);
     }
+}
+
+TEST(PatchLibrary, XmlAndTextRestoreTheSameProgramStateAndStereoOutput)
+{
+    using synth1x::host::ProcessorBridge;
+    ProcessorBridge source, text, xml, recalled;
+    std::string error;
+    ASSERT_TRUE(source.loadPatch(ownedPatch, error)) << error;
+    auto patch = synth1x::parseContinuousPatch(source.savePatch());
+    patch.name = "日本語 <A&B>";
+    patch.metadata = {"color=blue", "source=one", "source=two"};
+    patch.values[9] = -7.25f;
+    patch.values[19] = 74.655f;
+    patch.values[128] = 0.721343f;
+    const auto plain = synth1x::formatContinuousPatch(patch);
+    const auto document = synth1x::formatXmlPatch(patch);
+    ASSERT_TRUE(text.loadProgram(plain, 7, error)) << error;
+    ASSERT_TRUE(xml.loadProgram(document, 7, error)) << error;
+    EXPECT_EQ(xml.currentPatchName(), patch.name);
+    EXPECT_EQ(xml.savePatch(), plain);
+    const auto state = xml.saveState();
+    EXPECT_EQ(state, text.saveState());
+    ASSERT_TRUE(recalled.tryRestoreState(state.data(), static_cast<int>(state.size())));
+    EXPECT_EQ(recalled.savePatch(), plain);
+    EXPECT_EQ(recalled.currentProgram(), 7);
+    EXPECT_TRUE(recalled.loadedPatchMatches(plain));
+    recalled.setNormalizedValue(19, 0.25);
+    EXPECT_TRUE(recalled.loadedPatchMatches(plain));
+    EXPECT_FALSE(recalled.loadedPatchMatches(recalled.savePatch()));
+    for (const auto& invalid : {std::string("<Synth1XPatch/>"), std::string("<xml>"), document.substr(0, 200)})
+    {
+        EXPECT_FALSE(xml.loadProgram(invalid, 22, error));
+        EXPECT_FALSE(error.empty());
+        EXPECT_EQ(xml.saveState(), state);
+    }
+    for (auto* processor : {&xml, &text})
+    {
+        processor->prepare(48000, 64);
+        ASSERT_TRUE(processor->enqueueMidi(7, 0x90, 60, 110));
+    }
+    bool audible = false;
+    std::array<float, 64> l{}, r{}, otherL{}, otherR{};
+    for (int block = 0; block < 200; ++block)
+    {
+        ASSERT_TRUE(xml.process(l.data(), r.data(), 64, 120));
+        ASSERT_TRUE(text.process(otherL.data(), otherR.data(), 64, 120));
+        ASSERT_EQ(std::memcmp(l.data(), otherL.data(), sizeof(l)), 0);
+        ASSERT_EQ(std::memcmp(r.data(), otherR.data(), sizeof(r)), 0);
+        for (float value : l) audible |= value != 0;
+    }
+    EXPECT_TRUE(audible);
+}
+
+TEST(PatchLibrary, MixedArchiveKeepsItsOrderingColorsAndValidSiblings)
+{
+    synth1x::host::ProcessorBridge source;
+    auto patch = synth1x::parseContinuousPatch(source.savePatch());
+    patch.name = "Bright & soft";
+    patch.metadata = {"color=cyan"};
+    const auto xml = synth1x::formatXmlPatch(patch);
+    TemporaryFile file(".zip");
+    ASSERT_TRUE(writeZip(file.path, {{"Bank/10.sy1", ownedPatch}, {"Bank/2.Sy1X.Xml", xml},
+                                    {"Bank/3.sy1x.xml", "Not XML"}, {"__MACOSX/4.sy1x.xml", xml},
+                                    {"Bank/._2.sy1x.xml", xml}, {"Other.xml", xml}}));
+    PatchLibrary bank;
+    std::string error;
+    ASSERT_TRUE(bank.openFile(file.path.string(), error)) << error;
+    ASSERT_EQ(bank.patches().size(), 3u);
+    EXPECT_EQ(bank.patches()[0].entry, "Bank/2.Sy1X.Xml");
+    EXPECT_EQ(bank.patches()[0].name, "Bank/2.Sy1X.Xml  -  Bright & soft");
+    EXPECT_EQ(bank.patches()[0].color, 0x00ffffu);
+    EXPECT_EQ(bank.patches()[0].text, xml);
+    EXPECT_FALSE(bank.patches()[1].error.empty());
+    EXPECT_EQ(bank.patches()[2].text, ownedPatch);
+    EXPECT_FALSE(bank.openSource("NotXML.sy1x.xml", ownedPatch, error));
+    EXPECT_FALSE(bank.openSource("Other.xml", xml, error));
+    EXPECT_FALSE(bank.openSource("Pad.sy1x.xml.bak", xml, error));
+    EXPECT_FALSE(bank.openSource("NotXML.sy1x", ownedPatch, error));
+    EXPECT_FALSE(bank.openSource("NotText.sy1", xml, error));
+    EXPECT_FALSE(bank.openSource("Bad.sy1x", "<Synth1XPatch/>", error));
+    ASSERT_EQ(bank.patches().size(), 3u);
 }

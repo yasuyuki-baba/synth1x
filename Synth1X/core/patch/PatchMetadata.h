@@ -23,7 +23,9 @@ inline std::vector<std::string> readPatchMetadata(std::string_view text)
         first=false;
         if(title)continue;
         const auto equals=line.find('=');
-        if(equals==std::string::npos)continue;
+        // A dial comment such as "19,64 # cutoff=64" is not a header.
+        // Keep comment markers in the value of an actual header verbatim.
+        if(equals==std::string::npos || line.find_first_of("#;")<equals)continue;
         const auto key=line.substr(0,equals);
         if(key!="ver" && key!="name")result.push_back(line);
     }

@@ -18,6 +18,11 @@ struct CatalogPatch {
     std::string archiveEntry, error, location;
     std::vector<PatchTagSuggestion> automaticTags;
     std::vector<std::string> hiddenTags;
+    // XML is converted to compact text in the catalog. Keep the on-disk
+    // identity to detect stale saves, renames and metadata edits.
+    LibraryDigest xmlDigest{};
+    bool matchesFile(const std::string& bytes) const;
+    std::filesystem::path renamedFile(const std::string& name) const;
     std::vector<std::string> visibleAutomaticTags() const;
     std::string automaticTagExplanation(std::string_view tag) const;
     std::vector<std::string> allTags() const;
@@ -51,6 +56,10 @@ public:
                        const DownloadedLibraryFile* download = nullptr);
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
+    // Explicit Save only. The caller keeps the original selection across the confirmation dialog.
+    bool saveLocalPatch(const CatalogPatch& original, const std::string& xml, std::string& id, std::string& error);
+    bool canRename(const CatalogPatch& patch) const;
+    bool renamePatch(const CatalogPatch& original, const std::string& name, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);
     std::string readProgramAssignment(int number, std::string& error) const;
     bool readProgramAssignments(std::array<std::string, programCount>&, std::string& error) const;
@@ -69,6 +78,8 @@ public:
     std::vector<CatalogBank> banks() const;
     std::vector<std::size_t> search(const CatalogFilter& filter) const;
 private:
+    bool replaceLocalPatch(const CatalogPatch& original, const std::filesystem::path& destination,
+                           const std::string* savedXml, std::string& id, std::string& error);
     std::filesystem::path directory, settings;
     std::vector<LibraryUrlSource> urls;
     std::unordered_set<std::filesystem::path> linkedFiles;

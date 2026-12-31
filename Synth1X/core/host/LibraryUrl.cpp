@@ -1,5 +1,6 @@
 #include "LibraryUrl.h"
 #include "LibraryFiles.h"
+#include "LibraryValidation.h"
 #include "PatchLibrary.h"
 #include "ProcessorBridge.h"
 #include "patch/PatchFormat.h"
@@ -52,28 +53,17 @@ bool validAuthority(std::string_view authority)
     return parsed.ec == std::errc{} && parsed.ptr == last && port > 0 && port <= 65535;
 }
 
-bool reservedName(const std::string& name)
-{
-    // Keep the same filename on all platforms, including Windows device names.
-    auto stem = lowerAscii(name.substr(0, name.find('.')));
-    stem.erase(stem.find_last_not_of(' ') + 1);
-    return stem == "con" || stem == "aux" || stem == "prn" || stem == "nul" ||
-           stem == "conin$" || stem == "conout$" ||
-           ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.size() == 4 &&
-            stem[3] >= '0' && stem[3] <= '9');
-}
-
 bool containsSound(const PatchLibrary& bank)
 {
     ProcessorBridge scratch;
     std::string error;
     for (const auto& patch : bank.patches())
     {
-        if (!scratch.loadPatch(patch.text, error))
+        if (!patch.error.empty() || !resolveLibraryPatch(scratch, patch.text, error))
             continue;
         // Legacy patches can consist of a title alone. A download needs more
         // evidence so a login page or a one-line server error cannot replace a bank.
-        if (isContinuousPatch(patch.text))
+        if (isXmlPatch(patch.text) || isContinuousPatch(patch.text))
             return true;
         const auto document = parsePatchDocument(patch.text);
         if (document.version() || !document.entries.empty())
@@ -124,8 +114,7 @@ LibraryUrl parseLibraryUrl(const std::string& text)
     }
     if (url.size() > 8192)
         throw std::runtime_error("The encoded URL is too long.");
-    if (name.empty() || name.size() > 255 || name.front() == '.' || name.front() == ' ' ||
-        name.find_first_of("/\\:*?\"<>|") != std::string::npos || reservedName(name))
+    if (!validLibraryName(name))
         throw std::runtime_error("The link needs a valid file name.");
     fs::path filename;
     try
@@ -140,7 +129,7 @@ LibraryUrl parseLibraryUrl(const std::string& text)
     }
     const auto kind = libraryFileKind(filename);
     if (kind == LibraryFileKind::unsupported)
-        throw std::runtime_error("Use a direct link to a .sy1, .zip, .rar or .7z file.");
+        throw std::runtime_error("Use a direct link to a .sy1, .sy1x.xml, .sy1x, .zip, .rar or .7z file.");
     return {std::move(url), filename, kind == LibraryFileKind::patch ? PatchLibrary::maximumPatchBytes
                                                                     : PatchLibrary::maximumBankBytes};
 }

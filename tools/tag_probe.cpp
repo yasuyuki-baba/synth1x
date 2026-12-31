@@ -55,8 +55,8 @@ std::vector<synth1x::host::UserPreset> readSources(const std::filesystem::path& 
     std::vector<synth1x::host::UserPreset> result;
     const auto relative=utf8(source.filename());
     for(const auto& patch:bank.patches()) {
-        const auto id=std::to_string(relative.size())+":"+relative+patch.entry;
-        result.push_back({id,patch.name,relative,patch.entry,patch.text,{},source});
+        const auto id=synth1x::host::PresetFiles::identity(relative,patch.entry);
+        result.push_back({id,patch.name,relative,patch.entry,patch.text,patch.error,source});
     }
     return result;
 }

@@ -26,14 +26,16 @@ public:
                         const IVStyle& style);
 };
 
-// On desktop the SDK sends URL text entry completion to the Add button.
-class LibraryAddControl final : public ActionButtonControl
+// The SDK sends text entry completion to the button that opened the field.
+class LibraryInputControl final : public ActionButtonControl
 {
 public:
-    LibraryAddControl(const IRECT& bounds, IActionFunction action, const IVStyle& style,
-                      std::function<void(const char*)> submit)
-        : ActionButtonControl(bounds, std::move(action), "Add...", style), submit(std::move(submit)) {}
-    void OnTextEntryCompletion(const char* text, int) override { submit(text); }
+    using ActionButtonControl::ActionButtonControl;
+    void beginInput(const IRECT& bounds, const char* initial, int limit, std::function<void(const char*)> onSubmit);
+    void OnTextEntryCompletion(const char* text, int) override
+    {
+        if (auto callback = std::exchange(submit, {})) callback(text);
+    }
 private:
     std::function<void(const char*)> submit;
 };

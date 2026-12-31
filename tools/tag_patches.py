@@ -124,7 +124,7 @@ def compare(before, after):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    inspect = commands.add_parser("scan", help="Inspect a .sy1, ZIP/RAR/7z bank or recursive directory")
+    inspect = commands.add_parser("scan", help="Inspect a .sy1, .sy1x.xml, .sy1x, ZIP/RAR/7z bank or recursive directory")
     inspect.add_argument("source", type=Path)
     inspect.add_argument("--probe", type=Path, default=ROOT / "build" / "core" /
                          ("Synth1XTagProbe.exe" if sys.platform == "win32" else "Synth1XTagProbe"))

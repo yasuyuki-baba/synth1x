@@ -27,6 +27,15 @@ ActionButtonControl::ActionButtonControl(const IRECT& bounds, IActionFunction ac
 {
 }
 
+void LibraryInputControl::beginInput(const IRECT& bounds, const char* initial, int limit,
+                                     std::function<void(const char*)> onSubmit)
+{
+    submit = std::move(onSubmit);
+    SetTextEntryLength(limit);
+    GetUI()->CreateTextEntry(*this, IText(Typography::input, COLOR_BLACK, "Synth1XUI", EAlign::Near),
+                             bounds, initial);
+}
+
 void FilterButtonControl::setLabel(const std::string& value)
 {
     fullLabel=value;

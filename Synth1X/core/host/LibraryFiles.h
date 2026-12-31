@@ -1,4 +1,5 @@
 #pragma once
+#include "serialization/PatchFileName.h"
 #include <array>
 #include <string_view>
 #include <cctype>
@@ -53,6 +54,7 @@ using LibraryDigest = std::array<char, 32>;
 LibraryDigest libraryDigest(std::string_view bytes);
 std::string libraryPathUtf8(const std::filesystem::path& path);
 std::string readLibraryFile(const std::filesystem::path& path, std::uintmax_t maximumBytes);
+std::filesystem::path createLibraryStagingDirectory(const std::filesystem::path& destination);
 bool writeLibraryFile(const std::filesystem::path& destination, const std::string& bytes,
                       bool replace, std::string& error);
 
@@ -65,14 +67,27 @@ enum class LibraryFileKind
     sevenZip
 };
 
+inline std::string libraryExtension(const std::filesystem::path& path)
+{
+    const auto name = libraryPathUtf8(path.filename());
+    const auto extension = libraryFileExtension(name);
+    return extension.size() < name.size() ? extension : std::string{};
+}
+
+inline std::filesystem::path libraryStem(const std::filesystem::path& path)
+{
+    return libraryExtension(path) == presetExtension ? path.stem().stem() : path.stem();
+}
+
+inline bool isXmlPatchFile(const std::filesystem::path& path)
+{
+    return isXmlPatchExtension(libraryExtension(path));
+}
+
 inline LibraryFileKind libraryFileKind(const std::filesystem::path& path)
 {
-    const auto bytes = path.extension().u8string();
-    std::string extension(bytes.begin(), bytes.end());
-    for(auto& c : extension)
-        if(static_cast<unsigned char>(c) < 128)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if(extension == ".sy1") return LibraryFileKind::patch;
+    const auto extension = libraryExtension(path);
+    if(extension == ".sy1" || isXmlPatchExtension(extension)) return LibraryFileKind::patch;
     if(extension == ".zip") return LibraryFileKind::zip;
     if(extension == ".rar") return LibraryFileKind::rar;
     if(extension == ".7z") return LibraryFileKind::sevenZip;

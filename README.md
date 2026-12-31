@@ -38,7 +38,7 @@ The median stereo waveform error was **0.0041%**, and **96%** of patches
 had less than 0.1% error. See the [audio comparison](#synth1-audio-comparison)
 for the full range of results and what accounts for the largest differences.
 
-- Loads Synth1 patches (`.sy1`).
+- Loads Synth1 patches (`.sy1`) and saves edits as [Synth1X patches](docs/patch-format.md) (`.sy1x.xml`).
 - Import patches and ZIP, RAR, or 7z banks from disk or a
   [direct HTTPS link](docs/gui/patch-library.md#add-from-url). Linked sounds
   work offline. Choose **Refresh** to check for updates.

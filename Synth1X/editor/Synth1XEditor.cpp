@@ -180,11 +180,11 @@ void Synth1X::layoutEditor(IGraphics* graphics)
 #endif
     refreshEditorScale();
     graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorLibrarySummaryBounds),"",text.WithSize(Typography::label).WithAlign(EAlign::Near)),bankTag);
-    graphics->AttachControl(new LibraryAddControl(IRECT(756,82,820,112),[this](IControl* caller) {
+    graphics->AttachControl(new LibraryInputControl(IRECT(756,82,820,112),[this](IControl* caller) {
         if (activeDownload) cancelDownload();
         else showImportMenu(caller);
-    },style,[this](const char* url) { addFromUrl(url); }),addTag);
-    graphics->AttachControl(new ActionButtonControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style),saveTag);
+    },"Add...",style),addTag);
+    graphics->AttachControl(new LibraryInputControl(IRECT(826,82,878,112),[this](IControl* caller){showSaveMenu(caller);},"Save",style),saveTag);
     graphics->AttachControl(new PresetDisplayControl(rect(synth1x::editor::editorPresetDisplayBounds),[this](IControl* caller) {
         showPresetMenu(caller);
     },"",style.WithColor(kBG,appearance.display).WithColor(kFG,appearance.display)

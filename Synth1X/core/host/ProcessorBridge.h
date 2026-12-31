@@ -55,6 +55,10 @@ public:
     uint64_t droppedFilterControlEdits() const noexcept;
 
     bool loadPatch(const std::string& text, std::string& error);
+    // Compare the original source, independent of live parameter edits.
+    bool loadedPatchMatches(const std::string& text) const;
+    // Update source identity without reloading dials or restarting any voices.
+    void renameLoadedPatch(const std::string& previous, const std::string& renamed, const std::string& name);
     // Non-RT complete Synth1X ver=200 patch in dial units, including master gain.
     std::string savePatch() const;
     // UI-side bank selection records an ordinal with the source transaction.

@@ -1,3 +1,5 @@
+#include "patch/PatchFormat.h"
+#include "host/ProcessorBridge.h"
 #include "host/LibraryUrl.h"
 #include "host/LibraryUrlCache.h"
 #include "../Synth1X/editor/LibraryDownload.h"
@@ -53,9 +55,11 @@ TEST(LibraryUrl, RejectsNonDirectLinksCredentialsBadEscapesAndUnsafeNames)
         "https://example.org?next=/bank.zip", "https://example.org:65536/bank.zip",
         "https://user:pass@example.org/bank.zip", "https://example.org/download?file=bank.zip",
         "https://example.org/bank.zip/", "https://example.org/bank.txt#bank.zip",
+        "https://example.org/Lead.xml?name=Lead.sy1x.xml", "https://example.org/Lead.sy1x.bak.xml",
         "https://example.org/..%2fbank.zip", "https://example.org/a%5Cbank.zip",
         "https://example.org/.hidden.zip", "https://example.org/C%3Afile.sy1",
         "https://example.org/CON.zip", "https://example.org/lPt1.bank.zip",
+        "https://example.org/COM%C2%B9.sy1x.xml",
         "https://example.org/one two.zip", "https://example.org/%xx.zip", "https://example.org/%ff.zip",
         "https://example.org/test.sy1?a=%0d%0a", "https://example.org/bad%00file.zip"})
         EXPECT_THROW(parseLibraryUrl(url), std::runtime_error) << url;
@@ -92,6 +96,7 @@ TEST(LibraryUrl, RejectsBrokenDownloadsBeforeOfferingRegistration)
     EXPECT_THROW(DownloadedLibraryFile(single, ""), std::runtime_error);
     EXPECT_THROW(DownloadedLibraryFile(single, "<html>Sign in</html>"), std::runtime_error);
     EXPECT_THROW(DownloadedLibraryFile(single, "Broken\nver=999\n19,93\n"), std::runtime_error);
+    EXPECT_THROW(DownloadedLibraryFile(single, "Bad\nver=113\n=Code\n19,12\n"), std::runtime_error);
     EXPECT_THROW(DownloadedLibraryFile(single, std::string(single.limit + 1, 'x')), std::runtime_error);
 
     testfiles::Directory input;
@@ -476,4 +481,83 @@ TEST_F(LibraryUrlRefresh, RecountsBanksChangedByAnotherInstanceBetweenTwoDownloa
     EXPECT_NE(result.firstError.find("limit"), std::string::npos);
     EXPECT_EQ(readLibraryFile(destination, source.limit), updatedPatch);
     EXPECT_EQ(readLibraryFile(zip, bank.limit), original);
+}
+
+TEST(LibraryUrl, XmlCacheKeepsDownloadedBytesAndRejectsInvalidRefresh)
+{
+    testfiles::Directory library, settings;
+    ProcessorBridge processor;
+    std::string error;
+    ASSERT_TRUE(processor.loadPatch(patch, error));
+    const auto plain = processor.savePatch();
+    const auto xml = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(plain));
+    const auto source = parseLibraryUrl("https://example.org/Lead.SY1X%2Exml?test=1");
+    EXPECT_EQ(source.filename, "Lead.SY1X.xml");
+    EXPECT_EQ(source.limit, PatchLibrary::maximumPatchBytes);
+    EXPECT_NO_THROW(validateLibraryDownload(parseLibraryUrl("https://example.org/Lead.sy1x"), xml));
+    auto oversized = synth1x::parseContinuousPatch(plain);
+    oversized.name.assign(PatchLibrary::maximumNameBytes + 1, 'a');
+    EXPECT_THROW(validateLibraryDownload(source, synth1x::formatXmlPatch(oversized)), std::runtime_error);
+    EXPECT_THROW(validateLibraryDownload(source, plain), std::runtime_error);
+    EXPECT_THROW(validateLibraryDownload(source, "<html>Login</html>"), std::runtime_error);
+    DownloadedLibraryFile download(source, xml);
+    PatchCatalog catalog(library.path, settings.path);
+    PresetImportResult imported;
+    ASSERT_TRUE(catalog.registerBatch({}, {}, imported, &download));
+    ASSERT_EQ(catalog.patches().size(), 1u);
+    const auto& loaded = catalog.patches().front();
+    EXPECT_TRUE(catalog.linked(loaded.file));
+    EXPECT_EQ(loaded.patch.text, plain);
+    EXPECT_EQ(readLibraryFile(loaded.file, source.limit), xml);
+    std::atomic<bool> stop{false};
+    LibraryUrlCache cache(library.path, settings.path);
+    const auto bad = cache.refresh([](const auto&, const auto&) {
+        return LibraryUrlResponse{"<Synth1XPatch/>", {}};
+    }, stop);
+    EXPECT_EQ(bad.failed, 1u);
+    EXPECT_EQ(readLibraryFile(loaded.file, source.limit), xml);
+    processor.setNormalizedValue(19, 0.257);
+    const auto updated = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(processor.savePatch()));
+    const auto good = cache.refresh([&](const auto&, const auto&) {
+        return LibraryUrlResponse{updated, {}};
+    }, stop);
+    EXPECT_EQ(good.updated, 1u);
+    EXPECT_EQ(readLibraryFile(loaded.file, source.limit), updated);
+    ASSERT_TRUE(catalog.reload(error)) << error;
+    ASSERT_EQ(catalog.patches().size(), 1u);
+    EXPECT_EQ(catalog.patches().front().patch.text, processor.savePatch());
+}
+
+TEST(LibraryUrl, KeepBothNumbersTheStemAndRefreshesOnlyTheLinkedXmlPreset)
+{
+    testfiles::Directory library, settings;
+    const auto root = fs::canonical(library.path);
+    const auto source = parseLibraryUrl("https://example.org/Warm%20Pad.sy1x.xml");
+    const auto local = synth1x::formatXmlPatch(synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch()));
+    DownloadedLibraryFile download(source, local);
+    LibraryUrlCache cache(root, settings.path);
+    EXPECT_THROW(cache.write(root / "Warm Pad.xml", local, false, &download), std::runtime_error);
+    EXPECT_FALSE(fs::exists(root / "Warm Pad.xml"));
+
+    PatchCatalog catalog(root, settings.path);
+    std::string id, error;
+    ASSERT_TRUE(catalog.saveFile(source.filename, local, false, id, error)) << error;
+    PresetImportResult imported;
+    ASSERT_TRUE(catalog.registerBatch({}, [](const auto&) { return ConflictChoice{FileConflict::keepBoth}; },
+                                      imported, &download));
+    ASSERT_EQ(catalog.urlSources().size(), 1u);
+    const auto copy = root / "Warm Pad (2).sy1x.xml";
+    EXPECT_EQ(catalog.urlSources().front().filename, copy.filename());
+    ASSERT_EQ(catalog.patches().size(), 2u);
+    auto updated = synth1x::parseXmlPatch(local);
+    updated.name = "New pad";
+    const auto xml = synth1x::formatXmlPatch(updated);
+    std::atomic<bool> stop{false};
+    const auto result = cache.refresh([&](const auto& link, const auto&) {
+        EXPECT_EQ(link.url, source.url);
+        return LibraryUrlResponse{xml, {}};
+    }, stop);
+    ASSERT_EQ(result.updated, 1u) << result.firstError;
+    EXPECT_EQ(readLibraryFile(root / source.filename, source.limit), local);
+    EXPECT_EQ(readLibraryFile(copy, source.limit), xml);
 }

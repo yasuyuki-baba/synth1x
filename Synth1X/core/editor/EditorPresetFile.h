@@ -1,53 +1,63 @@
 #pragma once
-#include <algorithm>
+#include "serialization/PatchFileName.h"
 #include <string>
 #include <string_view>
 
 namespace synth1x::editor
 {
-inline bool presetFileCharacter(unsigned char c)
+inline constexpr std::size_t maxPresetNameBytes = 255 - std::string_view(presetExtension).size();
+
+// Some file pickers leave .xml outside the selected text. Pasting a full
+// filename can then yield Pad.sy1x.xml.xml or Pad.sy1.xml.
+inline std::string_view presetNameStem(std::string_view name)
 {
-    return c >= 32 && c != 127 && std::string_view("/\\:*?\"<>|").find(c) == std::string_view::npos;
+    auto suffix = libraryFileExtension(name);
+    if (suffix == ".xml")
+    {
+        name.remove_suffix(suffix.size());
+        suffix = libraryFileExtension(name);
+    }
+    if (suffix == ".sy1" || isXmlPatchExtension(suffix))
+        name.remove_suffix(suffix.size());
+    return name;
 }
 
-inline void stripPresetExtension(std::string& name)
+inline std::string presetSaveFilename(const std::string& name)
 {
-    if (name.ends_with(".sy1") || name.ends_with(".SY1") ||
-        name.ends_with(".Sy1") || name.ends_with(".sY1"))
-        name.resize(name.size() - 4);
+    const auto stem = presetNameStem(name);
+    if (!validLibraryName(stem, maxPresetNameBytes)) return {};
+    if (libraryFileExtension(name) == presetExtension) return name;
+    return std::string(stem) + presetExtension;
 }
 
 // Both Save as and Export suggest a single filename, even for imported titles.
 inline std::string suggestedPresetName(std::string title)
 {
-    stripPresetExtension(title);
+    title.resize(presetNameStem(title).size());
     for (auto& c : title)
         if (!presetFileCharacter(c)) c = '_';
-    if (title.size() > 251 || title.find_first_not_of(' ') == std::string::npos) return "Untitled";
-    if (title.front() == '.') title.front() = '_';
-    return title;
+    if (title.find_first_not_of(' ') == std::string::npos) return "Untitled";
+    if (title.front() == '.' || title.front() == ' ') title.front() = '_';
+    if (title.back() == '.' || title.back() == ' ') title.back() = '_';
+    if (reservedLibraryName(title)) title.insert(0, "_");
+    return validLibraryName(title, maxPresetNameBytes) ? title : "Untitled";
 }
 
 // Libraries can contain nested banks such as Live/Pads.
 inline std::string libraryPresetPath(std::string name, std::string_view folder)
 {
-    const auto valid = [](std::string_view part) {
-        return !part.empty() && part.front() != '.' && part.find_first_not_of(' ') != std::string_view::npos &&
-               part.size() <= 255 &&
-               std::all_of(part.begin(), part.end(), presetFileCharacter);
-    };
-    stripPresetExtension(name);
-    if (!valid(name) || name.size() > 251) return {};
+    name.resize(presetNameStem(name).size());
+    if (!validLibraryName(name, maxPresetNameBytes)) return {};
     std::string path;
     while (!folder.empty())
     {
         const auto separator = folder.find('/');
         const auto part = folder.substr(0, separator);
-        if (!valid(part)) return {};
+        if (!validLibraryName(part)) return {};
         path.append(part).append("/");
         if (separator == std::string_view::npos) break;
         folder.remove_prefix(separator + 1);
     }
-    return path + name + ".sy1";
+    return path + name + presetExtension;
 }
 }

@@ -79,7 +79,7 @@ Normal launches still use live audio.
 - After the tab checks, [the Files test](../tools/smoke_auv3_files.py) returns
   to portrait and taps **Add... → Add files...**. It opens the local Synth1X
   folder in the system picker, imports `Demo.sy1` and loads its first
-  Library row. **Save → Export...** writes `Smoke tone.sy1` to the same
+  Library row. **Save → Export...** writes `Smoke tone.sy1x.xml` to the same
   folder. The test checks the converted patch name, version and controls,
   imports the copy again and compares the files in the App Group byte for
   byte. The `-files-` screenshots show the pickers and the loaded sound.
@@ -197,8 +197,9 @@ The desktop library remains separate.
    Check overwrite confirmation with **Save**. Export a further edit to Files
    and reimport it. Check the edited marker before reimporting.
 3. Mark the saved sound as a favorite, edit tags and assign a free slot under
-   **MIDI → Program Change...**. Open another instance in a DAW. Refresh its
-   library and check that the same favorite, tags and slot are available.
+   **MIDI → Program Change...**. Use **Save → Rename...** to cancel once,
+   then enter a new name and tap **Rename**. Open another instance in a DAW.
+   Refresh its library and check the new name, favorite, tags and slot.
    Each instance keeps its own sound, A/B edits and filters.
 4. Check [Add from URL...](gui/patch-library.md#add-from-url), **Refresh** and
    **Unlink URL...**. Try a refresh offline and play the cached patch again.

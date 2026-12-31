@@ -10,12 +10,13 @@ namespace synth1x::host
 struct LibraryPatch
 {
     std::string name;
+    // Source snapshots keep the exact file bytes for import and offline reports.
     std::string text;
     std::string entry;
     // Retain aggregate initialization: source text must be consumed only after
     // the title expression has read it (function argument order is unspecified).
     std::optional<unsigned> color = patchColor(readPatchMetadata(text));
-
+    std::string error;
 };
 
 // UI-side, immutable-after-open snapshot. No SDK types or paths are needed by
@@ -23,6 +24,7 @@ struct LibraryPatch
 class PatchLibrary
 {
 public:
+    static constexpr std::size_t maximumNameBytes = 16384;
     static constexpr std::size_t maximumPatchBytes = 4 * 1024 * 1024;
     static constexpr std::size_t maximumBankBytes = 64 * 1024 * 1024;
     static constexpr std::size_t maximumPatches = 65536;
