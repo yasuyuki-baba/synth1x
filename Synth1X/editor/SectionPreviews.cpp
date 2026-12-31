@@ -71,7 +71,10 @@ struct Plot
                 {{ink.WithOpacity(.23f),0.f},{ink.WithOpacity(.055f),1.f}}));
         }
         curve();
-        g.PathStroke(ink,2*unit);
+        // Sharp notches and sample-and-hold edges must stay inside the plot.
+        IStrokeOptions stroke;
+        stroke.mJoinOption=ELineJoin::Round;
+        g.PathStroke(ink,2*unit,stroke);
     }
 };
 
@@ -280,6 +283,88 @@ void arpeggiator(const Plot& p,std::array<float,4> values)
     }
 }
 
+void frequencyLabels(const Plot& p)
+{
+    p.label(0,"20",p.colors.muted);
+    p.label(1.f/3,"200",p.colors.muted);
+    p.label(2.f/3,"2k",p.colors.muted);
+    p.label(1,"20k",p.colors.muted);
+}
+
+void effect(const Plot& p,std::array<float,5> values)
+{
+    const auto [enabled,type,first,second,third]=values;
+    const auto ink=enabled ? p.colors.accent : p.colors.muted;
+    const auto reference=enabled ? p.colors.displayText : p.colors.muted;
+    if(type>=6)
+    {
+        const PhaserPreview phaser(int(type),first,second,third);
+        p.grid(12,3);
+        frequencyLabels(p);
+        p.label(.08f,"SWEEP LOW",ink,true);
+        p.label(.5f,editorDecimal(phaser.rateHz,2," Hz").c_str(),p.colors.muted,true);
+        p.label(.92f,"SWEEP HIGH",reference,true);
+        const auto level=[&](float u,bool upper) {
+            const auto hz=20.*std::pow(1000.,u);
+            return std::clamp(.75f+float(phaser.decibels(hz,upper))/48.f,0.f,1.f);
+        };
+        if(first>0) p.trace(reference,[&](float u){return level(u,true);},std::nullopt);
+        p.trace(ink,[&](float u){return level(u,false);},0.f);
+        return;
+    }
+
+    const EffectWaveform wave(int(type),first,second,third);
+    const float scale=.46f/std::max(.25f,wave.peak);
+    const auto output=wave.peak>0 ? "OUT "+editorDecimal(20.*std::log10(wave.peak),1," dB") : "OUT SILENT";
+    p.grid(12);
+    p.label(.1f,"IN -12.0 dB",reference,true);
+    p.label(.9f,output.c_str(),ink,true);
+    p.label(.03f,"0 ms",p.colors.muted);
+    p.label(.96f,"10.7 ms",p.colors.muted);
+    p.trace(reference.WithOpacity(.7f),[&](float u){return .5f+wave.input[int(u*wave.steps)]*scale;},std::nullopt);
+    p.trace(ink,[&](float u){return .5f+wave.output[int(u*wave.steps)]*scale;});
+}
+
+void chorus(const Plot& p,std::array<float,7> values)
+{
+    const auto [enabled,type,time,depth,rate,feedback,level]=values;
+    const ChorusPreview taps(int(type),time,depth,rate,feedback,level);
+    const auto left=enabled ? p.colors.accent : p.colors.muted;
+    const auto right=enabled ? p.colors.displayText : p.colors.muted;
+    p.grid();
+    if(taps.voices==1) p.label(.05f,"L + R",left,true);
+    else
+    {
+        p.label(.02f,"L",left,true);
+        p.label(.09f,"R",right,true);
+    }
+    const auto range=editorDecimal(taps.delayMs-taps.excursionMs,2)+" - "+
+                     editorDecimal(taps.delayMs+taps.excursionMs,2," ms");
+    p.label(.5f,range.c_str(),p.colors.muted,true);
+    p.label(.91f,editorDecimal(taps.rateHz,2," Hz").c_str(),p.colors.muted,true);
+
+    // Compress the rate and zoom in on shallow sweeps. The readouts
+    // above the graph give the range and modulation frequency.
+    const float cycles=1.f+rate/32.f;
+    const float span=.2f*taps.delayMs+.8f*taps.excursionMs;
+    for(int tap=taps.voices-1;tap>=0;--tap)
+    {
+        const auto color=tap%2 ? right : left;
+        p.trace(tap<2 ? color : color.WithOpacity(.45f),[&](float u) {
+            return .5f+.46f*(taps.tapMs(tap,u*cycles)-taps.delayMs)/span;
+        },std::nullopt);
+    }
+    const auto bar=[&](float a,float b,float zero,float value,IColor color) {
+        const float y=p.bounds.B+10*p.unit;
+        p.g.DrawLine(p.colors.text.WithOpacity(.16f),p.x(a),y,p.x(b),y,nullptr,3*p.unit);
+        p.g.DrawLine(color,p.x(zero),y,p.x(value),y,nullptr,3*p.unit);
+    };
+    p.label(.02f,"FB",p.colors.muted);
+    bar(.08f,.46f,.27f,.27f+.19f*taps.feedbackGain,left);
+    p.label(.58f,"LEVEL",p.colors.muted);
+    bar(.68f,1,.68f,.68f+.32f*taps.wet,right);
+}
+
 void delay(const Plot& p,std::array<float,6> values)
 {
     const auto [enabled,type,feedback,mix,time,spread]=values;
@@ -303,10 +388,7 @@ void equalizer(const Plot& p,std::array<float,4> values)
     const EqualizerPreview eq(frequency,level,q,tone);
     p.grid(12);
     p.trace(p.colors.displayText,[&](float u){return std::clamp(.5f+eq.decibels(u)/60.f,0.f,1.f);});
-    p.label(0,"20",p.colors.muted);
-    p.label(1.f/3,"200",p.colors.muted);
-    p.label(2.f/3,"2k",p.colors.muted);
-    p.label(1,"20k",p.colors.muted);
+    frequencyLabels(p);
 }
 }
 
@@ -322,6 +404,8 @@ void attachSectionPreviews(IGraphics& g)
     g.AttachControl(new SectionPreview<3>({38,94,39},voice),previewTag+5);
     g.AttachControl(new SectionPreview<5>({73,93,75,84,85},unison),previewTag+6);
     g.AttachControl(new SectionPreview<4>({59,31,32,34},arpeggiator),previewTag+7);
+    g.AttachControl(new SectionPreview<5>({77,78,79,80,81},effect),previewTag+8);
+    g.AttachControl(new SectionPreview<7>({66,64,52,53,54,55,56},chorus),previewTag+9);
     g.AttachControl(new SectionPreview<6>({65,82,36,37,35,83},delay),previewTag+10);
     g.AttachControl(new SectionPreview<4>({61,62,63,60},equalizer),previewTag+11);
 }

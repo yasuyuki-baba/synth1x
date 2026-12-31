@@ -6,6 +6,38 @@
 
 namespace synth1x::editor
 {
+// Three cycles of the same test tone, before and after processing at 48 kHz.
+struct EffectWaveform
+{
+    static constexpr int steps=512;
+    std::array<float,steps+1> input,output;
+    float peak{};
+
+    EffectWaveform(int type,float first,float second,float third);
+};
+
+// Frozen responses at the two ends of the phaser sweep.
+class PhaserPreview
+{
+public:
+    PhaserPreview(int type,float depth,float rate,float feedback);
+    double decibels(double hz,bool upper) const;
+    float rateHz;
+private:
+    int pairs;
+    double low,high,gain;
+};
+
+// Nominal tap positions at 48 kHz, before the four-voice stereo mix.
+struct ChorusPreview
+{
+    int voices;
+    float delayMs,excursionMs,rateHz,feedbackGain,wet;
+
+    ChorusPreview(int type,float time,float depth,float rate,float feedback,float level);
+    float tapMs(int tap,float cycles) const;
+};
+
 // Nominal peak and one-pole tone curves. The readout uses the same dial
 // scales. The preview deliberately has no dependency on host sample rate.
 class EqualizerPreview

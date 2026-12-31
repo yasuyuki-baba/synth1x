@@ -119,7 +119,7 @@ views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 | Filter/Amp | Filter and amplifier | Filter frequency response and two ADSR envelopes with a shared key release marker and compressed timing |
 | Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
 | Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
-| FX | Effect, chorus, delay and EQ | Stereo repeats and the nominal EQ curve from 20 Hz to 20 kHz |
+| FX | Effect, chorus, delay and EQ | Effect input and output or phaser sweep, chorus tap movement, stereo repeats and the nominal EQ curve |
 
 These diagrams illustrate settings. They update as parameters change, with no
 live audio analysis. Noise and random patterns use repeatable examples. The
@@ -136,9 +136,27 @@ The curves show the small-signal response at 48 kHz before drive and limiting.
 They exclude key tracking, velocity, unison and LFO modulation. Narrow panels
 keep the ADSR diagram when there is room for only one graph.
 
+On **FX**, the Effect and Chorus previews use a nominal 48 kHz sample rate.
+Disabled sections show their settings in muted colors.
+
+- **Effect** compares a sine wave (**IN**) with the processed result (**OUT**)
+  at 1x oversampling. Both traces share a vertical scale. The readouts show
+  peak levels for this example. The three distortion modes include the tone
+  filters. The compressor example starts at the onset of the signal.
+- **Phaser** shows the frequency response at the low and high ends of the
+  sweep from 20 Hz to 20 kHz. The rate appears above the curves.
+- **Chorus** shows the delay of each tap before stereo mixing. At 1x the two
+  channels move together. At 2x they are a quarter cycle apart. At 4x the
+  fainter traces show the two additional taps. The graph magnifies shallow
+  sweeps and compresses the rate scale. Read the delay range and rate above
+  the graph. The feedback bar extends left for negative feedback and right
+  for positive feedback.
+
 Previews appear only when the selected section has enough room for its
-controls. **All** and **Full Panel** retain their original layouts. A swipe
-can start on a preview. Edit values with the controls below it.
+controls. **FX** uses two columns on wide tablets even in portrait. Shorter
+windows keep the Delay and EQ previews when only two graphs fit. **All**
+and **Full Panel** retain their original layouts. A swipe can start on a
+preview. Edit values with the controls below it.
 
 Click or tap a tab, or drag or swipe horizontally on the strip, a section
 heading or empty panel space. Navigation stops at the first or last tab. Drags that start on

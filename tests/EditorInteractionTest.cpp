@@ -433,7 +433,7 @@ TEST(SynthTabLayout, PreviewsUseSpareRoomAndLeaveControlRowsIntact)
             {
                 const auto graph=layout.preview(i);
                 const auto panel=layout.panels[i];
-                const bool visible=tab!=SynthTab::all && panel.width && i!=8 && i!=9;
+                const bool visible=tab!=SynthTab::all && panel.width;
                 ASSERT_EQ(graph.height>0,visible) << editorPanels()[i].title;
                 if(!visible) continue;
                 EXPECT_GE(graph.x,panel.x);
@@ -455,6 +455,37 @@ TEST(SynthTabLayout, PreviewsUseSpareRoomAndLeaveControlRowsIntact)
             const SynthTabLayout layout(area,tab);
             for(int i=0;i<int(editorPanels().size());++i) EXPECT_EQ(layout.preview(i).height,0);
         }
+}
+
+TEST(SynthTabLayout, TabletFxViewFitsAllFourPlotsInBothOrientations)
+{
+    for(const auto area:{mobileEditorLayout(768,1024,true).synthArea(),
+                         mobileEditorLayout(1024,768,false).synthArea()})
+    {
+        const SynthTabLayout layout(area,SynthTab::fx);
+        EXPECT_EQ(layout.panels[8].y,layout.panels[9].y);
+        for(int panel=8;panel<12;++panel)
+        {
+            const auto plot=layout.preview(panel);
+            EXPECT_GE(plot.height*area.scale,64.f);
+            const auto cell=layout.control(panel,0);
+            EXPECT_GE(cell.y,plot.y+plot.height);
+            EXPECT_GE(std::min(cell.width,cell.height)*area.scale,85.f);
+        }
+    }
+}
+
+TEST(SynthTabLayout, ShorterFxViewKeepsTheDelayAndEqualizerPlots)
+{
+    const auto area=desktopSynthTabArea(.90f);
+    const SynthTabLayout layout(area,SynthTab::fx);
+    for(int panel=8;panel<12;++panel)
+    {
+        const auto plot=layout.preview(panel);
+        EXPECT_EQ(plot.height>0,panel>=10);
+        EXPECT_GE(layout.control(panel,0).height*area.scale,85.f);
+        EXPECT_GE(layout.control(panel,0).y,plot.y+plot.height);
+    }
 }
 
 TEST(EnvelopePreview, CompressedStagesMeetAndUseTheCorrectSustainLaw)

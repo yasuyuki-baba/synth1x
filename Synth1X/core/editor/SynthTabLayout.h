@@ -64,6 +64,7 @@ struct SynthTabLayout
     Page page;
     float scale;
     int previewHeight=0;
+    bool delayAndEqOnly=false;
 
     SynthTabLayout(const SynthTabArea& layout,Page selected,bool enabled=true)
         : page(enabled ? selected : Page::all),scale(layout.scale)
@@ -76,7 +77,8 @@ struct SynthTabLayout
         const auto tabs=layout.tabs();
         const int top=tabs.y+tabs.height+8;
         const EditorBounds area{tabs.x,top,tabs.width,layout.bounds.y+layout.bounds.height-top};
-        const bool wide=area.width>area.height;
+        // Keep two FX columns on portrait tablets with room for four dials per panel.
+        const bool wide=area.width>area.height || (page==Page::fx && area.width*scale>=720);
         const auto tile=[&](int x,int y,int width,int height,int columns,int rows) {
             const int w=area.width+10, h=area.height+8;
             return EditorBounds{area.x+x*w/columns,area.y+y*h/rows,
@@ -113,6 +115,8 @@ struct SynthTabLayout
         // previews together so neighbouring sections keep aligned controls.
         if(page==Page::all || area.width*scale<540 || area.height*scale<400) return;
         int height=int(166/scale);
+        const int gap=int(14/scale);
+        int spare=height+gap;
         for(int i=0;i<int(panels.size());++i)
         {
             const auto& panel=panels[i];
@@ -120,16 +124,19 @@ struct SynthTabLayout
             if(panel.width*scale<280) return;
             const int rows=i==0 ? (panel.height>panel.width ? 8 : 4) : i==1 ? 3 : 2;
             const int free=panel.height-heading(i)-6-int(rows*88/scale);
-            const int spare=(page==Page::fx ? 2 : 1)*free-int(14/scale);
-            height=std::min({height,spare,int(panel.height*.30f)});
+            spare=std::min(spare,free);
+            height=std::min(height,int(panel.height*.30f));
         }
-        if(height*scale<(page==Page::fx ? 74 : 96)) return;
+        // At intermediate heights keep the existing Delay and EQ plots
+        // by sharing the spare space across both rows.
+        const int minimum=page==Page::fx ? 64 : 96;
+        delayAndEqOnly=page==Page::fx && (spare-gap)*scale<minimum;
+        height=std::min(height,(delayAndEqOnly ? 2 : 1)*spare-gap);
+        if(height*scale<minimum) return;
         previewHeight=height;
-        if(page==Page::fx)
+        if(delayAndEqOnly)
         {
-            // Only Delay and EQ have plots. Share their space across both
-            // rows so dials stay the same size across all four sections.
-            const int shift=(height+int(14/scale))/2;
+            const int shift=(height+gap)/2;
             panels[8].height-=shift;
             panels[9].height-=shift;
             if(!wide) panels[9].y-=shift;
@@ -151,8 +158,7 @@ struct SynthTabLayout
     EditorBounds preview(int index) const
     {
         const auto& panel=panels[index];
-        // Effect and Chorus retain their original controls on the FX page.
-        if(!previewHeight || !panel.width || index==8 || index==9) return {};
+        if(!previewHeight || !panel.width || (delayAndEqOnly && index<10)) return {};
         const int inset=int(12/scale);
         return {panel.x+inset,panel.y+heading(index)+int(6/scale),
                 panel.width-2*inset,previewHeight};

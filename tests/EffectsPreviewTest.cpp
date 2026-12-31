@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 #include "editor/EffectsPreview.h"
+#include "dsp/ChorusKernel.h"
+#include "dsp/Phaser.h"
+#include <complex>
+#include <numbers>
 
 using namespace synth1x::editor;
 
@@ -35,4 +39,123 @@ TEST(EffectsPreview, DelayRepeatsRespectStereoRoutingAndFeedback)
     EXPECT_FLOAT_EQ(ping[0].right,.125f);
     EXPECT_FLOAT_EQ(ping[0].level,.5f);
     EXPECT_FLOAT_EQ(ping.back().right,1.f);
+}
+
+TEST(EffectsPreview, EffectExamplesShareOneInputAndStartFresh)
+{
+    const EffectWaveform dry(3,64,64,0);
+    EXPECT_EQ(dry.input,dry.output);
+    EXPECT_FLOAT_EQ(dry.peak,.25f);
+    for(int mode=0;mode<=5;++mode)
+    {
+        SCOPED_TRACE(mode);
+        const EffectWaveform wave(mode,64,64,64);
+        EXPECT_EQ(wave.input,dry.input);
+        EXPECT_NE(wave.output,dry.input);
+        EXPECT_GT(wave.peak,0.f);
+        for(float dial:{0.f,42.5f,127.f})
+        {
+            const EffectWaveform other(mode,dial,dial,dial);
+            EXPECT_NE(wave.output,other.output);
+            for(float sample:other.output)
+                ASSERT_TRUE(std::isfinite(sample) && std::abs(sample)<=other.peak);
+        }
+        EXPECT_EQ(wave.output,EffectWaveform(mode,64,64,64).output);
+    }
+    // The Decimator holds each sample for Rate+1 frames at full mix.
+    const EffectWaveform held(3,7,64,127);
+    for(int i=1;i<=held.steps;++i)
+        EXPECT_FLOAT_EQ(held.output[i],held.output[i-i%8]);
+    EXPECT_NE(held.output[0],held.output[8]);
+    // The second dial is unused on the ring modulator.
+    EXPECT_EQ(EffectWaveform(4,50,0,99).output,EffectWaveform(4,50,127,99).output);
+}
+
+TEST(EffectsPreview, PhaserNotchesFollowTheStageCountAndSweep)
+{
+    constexpr int pairs[]{1,2,4,6};
+    for(int i=0;i<4;++i)
+    {
+        const PhaserPreview preview(6+i,127,127,64);
+        EXPECT_FLOAT_EQ(preview.rateHz,20.f);
+        for(bool upper:{false,true})
+        {
+            // With zero feedback each odd multiple of pi cancels the dry path.
+            const double f=4.*(upper ? 10000. : 100.)/48000.;
+            for(int n=0;n<pairs[i];++n)
+            {
+                const double angle=std::numbers::pi*(2*n+1)/(4*pairs[i]);
+                const double hz=48000./std::numbers::pi*std::atan(f*std::tan(angle));
+                EXPECT_LT(preview.decibels(hz,upper),-80.);
+            }
+        }
+    }
+}
+
+TEST(EffectsPreview, SlowPhaserSweepMatchesTheMeasuredImpulseResponse)
+{
+    // Start the sweep near the kernel's initial 200 Hz. The minimum rate
+    // keeps the response nearly stationary over the impulse tail.
+    const float depth=127.f*std::log10(5.f);
+    constexpr int pairs[]{1,2,4,6};
+    for(int i=0;i<4;++i) for(float feedback:{32.f,64.f,96.f})
+    {
+        const PhaserPreview preview(6+i,depth,0,feedback);
+        synth1x::dsp::Phaser phaser;
+        phaser.prepare(48000);
+        phaser.setDials(depth,0,feedback,pairs[i]);
+        std::array<float,4096> impulse{1.f};
+        phaser.process(impulse.data(),nullptr,int(impulse.size()));
+        for(double hz:{100.,250.,500.,1000.,3300.,6500.,14200.})
+        {
+            SCOPED_TRACE(::testing::Message()<<"pairs="<<pairs[i]<<" feedback="<<feedback<<" Hz="<<hz);
+            std::complex<double> response{};
+            for(size_t n=0;n<impulse.size();++n)
+                response+=double(impulse[n])*std::polar(1.,-2.*std::numbers::pi*hz*n/48000.);
+            EXPECT_NEAR(preview.decibels(hz,false),20.*std::log10(std::abs(response)),.1);
+        }
+    }
+}
+
+TEST(EffectsPreview, ChorusMirrorsTapPairsAndLimitsHighRateExcursions)
+{
+    const ChorusPreview four(4,127,127,0,0,127),fast(2,127,127,127,64,0),flat(1,64,0,64,127,64);
+    EXPECT_EQ(four.voices,4);
+    EXPECT_FLOAT_EQ(four.feedbackGain,-.99f);
+    EXPECT_FLOAT_EQ(four.wet,1.f);
+    EXPECT_FLOAT_EQ(four.rateHz,.01f);
+    EXPECT_FLOAT_EQ(four.delayMs,30.f);
+    EXPECT_FLOAT_EQ(four.excursionMs,30.f);
+    EXPECT_FLOAT_EQ(four.tapMs(0,.25f),60.f);
+    EXPECT_FLOAT_EQ(four.tapMs(2,.25f),0.f);
+    EXPECT_FLOAT_EQ(four.tapMs(1,0),0.f);
+    EXPECT_FLOAT_EQ(four.tapMs(3,0),60.f);
+    EXPECT_FLOAT_EQ(fast.feedbackGain,0.f);
+    EXPECT_FLOAT_EQ(fast.rateHz,400.f);
+    EXPECT_FLOAT_EQ(fast.excursionMs,19.f/48.f);
+    EXPECT_FLOAT_EQ(flat.excursionMs,0.f);
+}
+
+TEST(EffectsPreview, ChorusTapPositionsMatchARampThroughTheKernel)
+{
+    for(int voices:{1,2}) for(float rate:{0.f,64.25f,100.5f,127.f})
+    {
+        const ChorusPreview preview(voices,84.5f,105.75f,rate,64,127);
+        synth1x::dsp::ChorusKernel chorus;
+        ASSERT_TRUE(chorus.configure(48000,voices,84,106,64,64,127));
+        chorus.setTimeDial(84.5f);
+        chorus.setDepthDial(105.75f);
+        chorus.setRateDial(rate);
+        chorus.reset();
+        // A ramp turns each tap's delay in frames into a level difference.
+        std::array<float,8192> audio{};
+        for(int i=0;i<4096;++i) audio[2*i]=audio[2*i+1]=i/4096.f;
+        chorus.process(audio.data(),nullptr,4096);
+        for(int i=3072;i<4096;i+=67) for(int channel:{0,1})
+        {
+            const float actual=2*i-audio[2*i+channel]*4096.f;
+            const float cycles=(i+1)*preview.rateHz/48000.f;
+            EXPECT_NEAR(preview.tapMs(channel,cycles)*48.f,actual,1.f);
+        }
+    }
 }

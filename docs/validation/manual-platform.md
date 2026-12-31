@@ -65,6 +65,12 @@ five filter types. Move Env depth through 63 and check that the ENV marker
 crosses CUT from left to right. Changing Attack should reshape only the
 filter envelope.
 
+On **FX**, enable Effect and Chorus. Switch Effect through all ten types.
+Check that the phasers show sweep endpoints and that the other types show
+input and output. Raise Chorus Depth and switch Voices between 1x, 2x and
+4x. Check the tap count, then move Feedback across 64 and watch the bar
+reverse. Disable each section and check that its preview dims.
+
 ## Library and keyboard interaction
 
 For a library with more banks than fit on screen, open the bank selector and check
