@@ -17,6 +17,7 @@ struct OscillatorPreview
     using Trace=std::array<float,steps+1>;
     Trace samples,direct{};
     std::array<bool,steps+1> resets{};
+    std::array<bool,3> sourceActive{};
     float peak{},directPeak{},balance{};
     bool fmActive{},syncActive{},ringActive{},showDirect{};
 

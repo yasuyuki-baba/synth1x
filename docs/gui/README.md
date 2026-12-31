@@ -131,8 +131,14 @@ live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
 
-On **OSC**, the first three graphs show two cycles of each source shape.
-The connectors between OSC1 and OSC2 show how they interact.
+On **OSC**, follow the triangle from the three source shapes to **MIX (C4)**.
+The mix sits on the right in wide views. When a portrait tablet has enough
+height, it spans the full width below the sources.
+
+Each source graph shows two cycles. A dimmed shape has no path to the mix
+at the current settings. Raise **Sub Level** with Mix near the center to see
+the Sub shape light up and a plus sign appear. The space between OSC1 and
+OSC2 shows how they interact.
 
 - **FM** points from OSC2 to OSC1. OSC2 changes how fast OSC1 moves
   through its waveform, even with Mix all the way toward OSC1.

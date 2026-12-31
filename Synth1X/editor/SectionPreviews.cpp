@@ -123,31 +123,32 @@ public:
     }
 };
 
-// The gap between the source titles carries FM or Ring. Sync runs the
-// other way under the plots, so both directions can be visible together.
-void oscillatorLinks(const Plot& p,const OscillatorPreview& wave)
+// Keep both directions in a dedicated lane between the two waveforms.
+void oscillatorLinks(const Plot& lane,const OscillatorPreview& wave)
 {
-    const float u=p.unit;
-    const auto link=[&](const char* name,IColor ink,bool above,bool product) {
-        const float y=above ? p.bounds.T-10*u : p.bounds.B+10*u;
-        const float direction=above ? -1.f : 1.f;
-        const float center=p.x(.2f);
-        const float end=(p.bounds.W()*.1f-(above ? 23.f : 0.f)*u)*direction;
-        const float gap=(above && !product ? 12.f : 20.f)*u*direction;
-        p.label(.2f,name,ink,above);
-        p.g.DrawLine(ink,center-end,y,center-gap,y,nullptr,1.3f*u);
-        p.g.DrawLine(ink,center+gap,y,center+end,y,nullptr,1.3f*u);
-        p.g.FillCircle(ink,center-end,y,2*u);
-        if(product) p.g.FillCircle(ink,center+end,y,2*u);
+    const float u=lane.unit;
+    enum class Link { fm,sync,ring };
+    const auto link=[&](const char* name,IColor ink,float y,Link mode) {
+        const bool toFirst=mode!=Link::sync;
+        const float start=lane.x(toFirst ? .87f : .13f);
+        const float end=lane.x(toFirst ? .13f : .87f);
+        lane.g.DrawText(IText(12*u,ink,"Synth1XUIBold"),name,
+                        IRECT(lane.bounds.L,y-19*u,lane.bounds.R,y-3*u));
+        lane.g.DrawLine(ink,start,y,end,y,nullptr,1.5f*u);
+        lane.g.FillCircle(ink,start,y,2*u);
+        if(mode==Link::ring) lane.g.FillCircle(ink,end,y,2*u);
         else
         {
-            const float base=center+end-direction*7*u;
-            p.g.FillTriangle(ink,center+end,y,base,y-4*u,base,y+4*u);
+            const float base=end+(toFirst ? 7 : -7)*u;
+            lane.g.FillTriangle(ink,end,y,base,y-4*u,base,y+4*u);
         }
     };
-    if(wave.ringActive) link("RING",p.colors.text,true,true);
-    else if(wave.fmActive) link("FM",p.colors.displayText,true,false);
-    if(wave.syncActive) link("SYNC",p.colors.accent,false,false);
+    const bool upper=wave.fmActive || wave.ringActive;
+    const float middle=lane.bounds.MH()+5*u;
+    const float offset=upper && wave.syncActive ? std::min(24*u,lane.bounds.H()*.24f) : 0.f;
+    if(wave.ringActive) link("RING",lane.colors.text,middle-offset,Link::ring);
+    else if(wave.fmActive) link("FM",lane.colors.displayText,middle-offset,Link::fm);
+    if(wave.syncActive) link("SYNC",lane.colors.accent,middle+offset,Link::sync);
 }
 
 void oscillatorMix(const Plot& p,const OscillatorPreview& wave)
@@ -195,32 +196,74 @@ void oscillatorMix(const Plot& p,const OscillatorPreview& wave)
     p.label(.48f+(half+(wave.ringActive ? 16 : 10)*u)/p.bounds.W(),wave.ringActive ? "1\xc3\x97" "2" : "2",ink);
 }
 
-void oscillators(const Plot& p,OscillatorPreview::Values values)
+void oscillatorSources(const Plot& p,const OscillatorPreview::Values& values,const OscillatorPreview& wave)
 {
-    // Leave twice as much room for the combined, time-based trace.
-    const auto panel=[&](int start,int width) {
-        auto part=p;
-        const float inset=8*p.unit;
-        part.bounds.L=p.x(start/5.f)+inset;
-        part.bounds.R=p.x((start+width)/5.f)-inset;
-        return part;
+    const float u=p.unit;
+    const float lane=std::clamp(p.bounds.W()*.14f,52*u,86*u);
+    const float gap=lane*.45f;
+    const float width=(p.bounds.W()-lane-gap)/3;
+    const float left=p.bounds.L;
+    const auto plus=[&](float x) {
+        const float y=p.bounds.MH();
+        p.g.DrawLine(p.colors.muted,x-5*u,y,x+5*u,y,nullptr,1.6f*u);
+        p.g.DrawLine(p.colors.muted,x,y-5*u,x,y+5*u,nullptr,1.6f*u);
     };
+    auto links=p;
+    links.bounds.L=left+width;
+    links.bounds.R=links.bounds.L+lane;
+    if(wave.fmActive || wave.syncActive || wave.ringActive) oscillatorLinks(links,wave);
+    else if(wave.sourceActive[0] && wave.sourceActive[1]) plus(links.bounds.MW());
+    if(wave.sourceActive[2]) plus(p.bounds.R-width-gap/2);
+
     constexpr const char* names[]{"OSC 1","OSC 2","SUB"};
+    const float starts[]{left,links.bounds.R,p.bounds.R-width};
     for(int i=0;i<3;++i)
     {
-        const auto part=panel(i,1);
-        const auto ink=i==1 ? p.colors.displayText : p.colors.accent;
-        part.label(.5f,names[i],ink,true);
+        auto part=p;
+        part.bounds.L=starts[i];
+        part.bounds.R=starts[i]+width;
+        const auto color=i==1 ? p.colors.displayText : p.colors.accent;
+        const auto ink=wave.sourceActive[i] ? color : p.colors.muted.WithOpacity(.55f);
+        part.label(.5f,names[i],wave.sourceActive[i] ? color : p.colors.muted,true);
         part.grid(8);
         part.trace(ink,[&](float x) {
             const float phase=std::min(2*x,std::nextafter(2.f,0.f));
             return .5f+.46f*wavePreview(OscillatorPreview::parameters[i],int(values[i]),phase,values[3]);
         });
     }
+}
 
+void oscillators(const Plot& p,OscillatorPreview::Values values)
+{
     const OscillatorPreview wave(values);
-    oscillatorLinks(p,wave);
-    oscillatorMix(panel(3,2),wave);
+    const float u=p.unit;
+    auto sources=p,mix=p;
+    const auto divider=p.colors.muted.WithOpacity(.42f);
+    const auto arrow=p.colors.displayText;
+    // A tall preview gives the time axis an entire row. Otherwise the
+    // two-cycle source sketches feed a wider plot on their right.
+    if(p.bounds.H()>=150*u)
+    {
+        const float y=p.bounds.T+(p.bounds.H()-42*u)*.42f+16*u;
+        const float x=p.bounds.MW();
+        sources.bounds.B=y-16*u;
+        mix.bounds.T=y+26*u;
+        p.g.DrawLine(divider,p.bounds.L,y,x-12*u,y,nullptr,u);
+        p.g.DrawLine(divider,x+12*u,y,p.bounds.R,y,nullptr,u);
+        p.g.FillTriangle(arrow,x-6*u,y-3*u,x+6*u,y-3*u,x,y+4*u);
+    }
+    else
+    {
+        const float x=p.x(.55f),y=p.bounds.MH();
+        sources.bounds.R=x-18*u;
+        mix.bounds.L=x+18*u;
+        p.g.DrawLine(divider,x,p.bounds.T,x,y-12*u,nullptr,u);
+        p.g.DrawLine(divider,x,y+12*u,x,p.bounds.B,nullptr,u);
+        p.g.FillTriangle(arrow,x-3*u,y-6*u,x-3*u,y+6*u,x+4*u,y);
+    }
+
+    oscillatorSources(sources,values,wave);
+    oscillatorMix(mix,wave);
 }
 
 template<bool Amplifier>

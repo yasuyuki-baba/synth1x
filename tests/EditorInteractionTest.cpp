@@ -458,6 +458,50 @@ TEST(SynthTabLayout, PreviewsUseSpareRoomAndLeaveControlRowsIntact)
         }
 }
 
+TEST(SynthTabLayout, OscillatorPreviewFitsAboveTheControlsInBothOrientations)
+{
+    for(const auto area:{desktopSynthTabArea(1.f),mobileEditorLayout(1024,768,false).synthArea()})
+    {
+        const SynthTabLayout layout(area,SynthTab::osc);
+        const auto plot=layout.preview(0);
+        EXPECT_GE(plot.height*area.scale,96.f);
+        EXPECT_LE(plot.height*area.scale,166.f);
+        EXPECT_GE(layout.control(0,0).y,plot.y+plot.height);
+    }
+
+    for(const auto& [width,height]:{std::pair{768,1024},std::pair{834,1194},std::pair{600,1050},
+                                   std::pair{402,874}})
+    {
+        SCOPED_TRACE(::testing::Message()<<width<<"x"<<height);
+        const auto area=mobileEditorLayout(width,height,false).synthArea();
+        const SynthTabLayout layout(area,SynthTab::osc);
+        const auto plot=layout.preview(0);
+        const bool phone=width==402;
+        if(phone) EXPECT_EQ(plot.height,0);
+        else EXPECT_GE(plot.height*area.scale,200.f);
+
+        // On tablets the envelope and shared settings each fit on one row.
+        std::vector<int> rows;
+        EditorBounds previous{};
+        for(int i=0;i<int(editorPanels()[0].controls.size());++i)
+        {
+            const auto cell=layout.control(0,i);
+            EXPECT_GE(cell.y,plot.y+plot.height);
+            if(!phone) EXPECT_GE(cell.height*area.scale,87.f);
+            if(i==0 || cell.y!=previous.y)
+            {
+                EXPECT_GE(cell.y,previous.y+previous.height);
+                rows.push_back(0);
+            }
+            else EXPECT_GE(cell.x,previous.x+previous.width);
+            ++rows.back();
+            previous=cell;
+        }
+        if(phone) EXPECT_EQ(rows,(std::vector<int>{2,4,3,3,2,3,2,3}));
+        else EXPECT_EQ(rows,(std::vector<int>{2,4,3,3,5,5}));
+    }
+}
+
 TEST(SynthTabLayout, TabletFxViewFitsAllFourPlotsInBothOrientations)
 {
     for(const auto area:{mobileEditorLayout(768,1024,true).synthArea(),

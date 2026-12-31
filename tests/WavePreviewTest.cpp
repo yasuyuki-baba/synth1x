@@ -92,6 +92,17 @@ TEST(WavePreview, MixCrossfadesWhileRingMultipliesAndSuppressesFmPhase)
     EXPECT_NE(pulse.samples,combined({{1,2},{5,127},{7,1},{8,105}}).samples);
 }
 
+TEST(WavePreview, SourcesStayHighlightedWhenUsedForModulation)
+{
+    EXPECT_EQ(combined().sourceActive,(std::array{true,false,false}));
+    EXPECT_EQ(combined({{95,20}}).sourceActive,(std::array{true,false,true}));
+    EXPECT_EQ(combined({{5,127},{95,20}}).sourceActive,(std::array{false,true,false}));
+    EXPECT_EQ(combined({{45,40}}).sourceActive,(std::array{true,true,false}));
+    EXPECT_EQ(combined({{5,127},{6,1}}).sourceActive,(std::array{true,true,false}));
+    EXPECT_EQ(combined({{5,127},{7,1}}).sourceActive,(std::array{true,true,false}));
+    EXPECT_EQ(combined({{5,64},{95,20}}).sourceActive,(std::array{true,true,true}));
+}
+
 TEST(WavePreview, SyncResetsTheDetunedSlaveOnlyAfterTheFirstMasterCycle)
 {
     const auto free=combined({{5,127},{2,72}}),sync=combined({{5,127},{2,72},{6,1}});

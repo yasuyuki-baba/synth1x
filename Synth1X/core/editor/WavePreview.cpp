@@ -56,6 +56,10 @@ OscillatorPreview::OscillatorPreview(const Values& values)
     fmActive=depth!=0 && !input.ring;
     syncActive=input.sync;
     ringActive=input.ring;
+    // An oscillator can still drive the other one at either end of Mix.
+    sourceActive={balance<1 || syncActive || ringActive,
+                  balance>0 || fmActive,
+                  balance<1 && input.subGain>0};
 
     // Compare with the same note, including its initial phases and noise seed.
     // Keep the mix and Sub gain fixed so only the oscillator links change.

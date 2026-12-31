@@ -114,7 +114,10 @@ struct SynthTabLayout
         // Reserve room for every control row first. Show the whole set of
         // previews together so neighbouring sections keep aligned controls.
         if(page==Page::all || area.width*scale<540 || area.height*scale<400) return;
-        int height=int(166/scale);
+        // Portrait tablets can show the mix below the sources. The plot's
+        // lettering and insets stop shrinking at one logical unit per point.
+        const float plotScale=page==Page::osc ? std::min(1.f,scale) : scale;
+        int height=int((page==Page::osc && oscillatorRows()==6 ? 270 : 166)/plotScale);
         const int gap=int(14/scale);
         int spare=height+gap;
         for(int i=0;i<int(panels.size());++i)
@@ -122,7 +125,7 @@ struct SynthTabLayout
             const auto& panel=panels[i];
             if(!panel.width) continue;
             if(panel.width*scale<280) return;
-            const int rows=i==0 ? (panel.height>panel.width ? 8 : 4) : i==1 ? 3 : 2;
+            const int rows=i==0 ? oscillatorRows() : i==1 ? 3 : 2;
             const int free=panel.height-heading(i)-6-int(rows*88/scale);
             spare=std::min(spare,free);
             height=std::min(height,int(panel.height*.30f));
@@ -132,7 +135,7 @@ struct SynthTabLayout
         const int minimum=page==Page::fx ? 64 : 96;
         delayAndEqOnly=page==Page::fx && (spare-gap)*scale<minimum;
         height=std::min(height,(delayAndEqOnly ? 2 : 1)*spare-gap);
-        if(height*scale<minimum) return;
+        if(height*plotScale<minimum) return;
         previewHeight=height;
         if(delayAndEqOnly)
         {
@@ -164,6 +167,15 @@ struct SynthTabLayout
                 panel.width-2*inset,previewHeight};
     }
 
+    int oscillatorRows() const
+    {
+        const auto& panel=panels[0];
+        if(panel.height<=panel.width) return 4;
+        // Keep the modulation and shared dials in two rows where five
+        // controls fit across. Phones split each of those rows in two.
+        return panel.width*scale>=540 ? 6 : 8;
+    }
+
     EditorBounds control(int index,int cell) const
     {
         const auto& panel=editorPanels()[index];
@@ -193,7 +205,10 @@ struct SynthTabLayout
         };
         switch(index)
         {
-            case 0: return bounds.height>bounds.width ? grid({2,4,3,3,2,3,2,3},cell) : grid({6,6,5,5},cell);
+            case 0:
+                if(oscillatorRows()==4) return grid({6,6,5,5},cell);
+                if(oscillatorRows()==6) return grid({2,4,3,3,5,5},cell);
+                return grid({2,4,3,3,2,3,2,3},cell);
             case 1: return grid({4,4,3},cell);
             case 2: return grid({4,2},cell);
             case 3: case 4: return grid({3,4},cell);
