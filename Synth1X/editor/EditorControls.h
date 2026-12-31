@@ -100,13 +100,23 @@ class SectionControl final : public IControl
 public:
     explicit SectionControl(const EditorPanel& section);
     void Draw(IGraphics& graphics) override;
+#ifdef OS_IOS
+    void setMobileHeading(int height,bool detail) { headingHeight=float(height);focused=detail; }
+#endif
 private:
     const EditorPanel& section;
+#ifdef OS_IOS
+    float headingHeight=32.f;
+    bool focused=false;
+#endif
 };
 
 class PanelKnobControl final : public IVKnobControl
 {
 public:
+#ifdef OS_IOS
+    bool IsHit(float x,float y) const override { return mRECT.Contains(x,y); }
+#endif
     PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style);
     void OnMouseDblClick(float x,float y,const IMouseMod& mod) override;
     void OnResize() override;
@@ -114,6 +124,10 @@ public:
     void DrawHandle(IGraphics& graphics,const IRECT& bounds) override;
     void DrawPointer(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
     void DrawIndicatorTrack(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
+#ifdef OS_IOS
+private:
+    void resizeSynthKnob(IGraphics& graphics);
+#endif
 };
 
 // Selectors retain original source words and their host automation ranges.

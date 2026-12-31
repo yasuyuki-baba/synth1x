@@ -76,6 +76,9 @@ Normal launches still use live audio.
   `-key-down.png` and `-key-up.png`. The same AU instance renders
   `-keyboard.wav` offline using only the keyboard's own MIDI messages.
   This uses the same timing and audio checks as the host MIDI test below.
+- With the keyboard closed, AXe taps each of the six Synth tabs, then
+  swipes from **All** to **OSC** and back. The runner checks the selected
+  tab color in each `-synth-tap-*.png` and `-synth-swipe-*.png` capture.
 - After the tab checks, [the Files test](../tools/smoke_auv3_files.py) returns
   to portrait and taps **Add... → Add files...**. It opens the local Synth1X
   folder in the system picker, imports `Demo.sy1` and loads its first

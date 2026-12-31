@@ -80,9 +80,29 @@ def portrait_targets(directory):
     return json.loads(targets), frame[4:]
 
 
-def check_keyboard(udid, family, directory):
-    points, screen = portrait_targets(directory)
+def check_synth_tabs(udid, family, points, screen):
+    def check(tab, *gesture):
+        subprocess.run(["axe", *gesture, "--udid", udid], check=True, timeout=30)
+        time.sleep(0.8)
+        suffix = tab.lower().replace("/", "-")
+        png = RESULTS / f"{family}-synth-{gesture[0]}-{suffix}.png"
+        simctl("io", udid, "screenshot", png)
+        position = [str(v / dimension) for v, dimension in zip(points[tab], screen)]
+        subprocess.run([BUILD / "check-screen", png, "synth-tab", *position], check=True, timeout=15)
 
+    for tab in ("OSC", "Filter/Amp", "Voice", "Mod", "FX", "All"):
+        x, y = points[tab]
+        check(tab, "tap", "-x", str(x), "-y", str(y))
+
+    # Neither endpoint is the expected page. A tap cannot pass for a swipe.
+    left, y = points["Filter/Amp"]
+    right, _ = points["Voice"]
+    for tab, start, end in (("OSC", right, left), ("All", left, right)):
+        check(tab, "swipe", "--start-x", str(start), "--start-y", str(y),
+              "--end-x", str(end), "--end-y", str(y))
+
+
+def check_keyboard(udid, family, directory, points, screen):
     def input_at(target, *flags):
         x, y = points[target]
         subprocess.run(["axe", "touch" if flags else "tap", "-x", str(x), "-y", str(y),
@@ -138,7 +158,9 @@ def check_editor(udid, family, directory):
             raise
         check_page(udid, png, "Synth", orientation)
         if orientation == "portrait":
-            check_keyboard(udid, family, directory)
+            points, screen = portrait_targets(directory)
+            check_keyboard(udid, family, directory, points, screen)
+            check_synth_tabs(udid, family, points, screen)
         for page in ("MIDI", "Library"):
             (directory / f"{orientation}-{page.lower()}").touch()
             check_page(udid, RESULTS / f"{family}{suffix}-{page.lower()}.png", page, orientation)

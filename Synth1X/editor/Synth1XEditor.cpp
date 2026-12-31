@@ -9,6 +9,9 @@
 #include "editor/EditorFonts.h"
 #include "editor/EditorInteraction.h"
 #include "ScreenKeyboardControl.h"
+#ifdef OS_IOS
+#include "MobileSynthControl.h"
+#endif
 #include "host/PresetFiles.h"
 #include "EditorKeyboardFocus.h"
 #include "EditorWindowBounds.h"
@@ -210,6 +213,9 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     },labels,"",style.WithShowValue(false));
     tabs->SetValue(static_cast<double>(page)/(labels.size()-1));
     graphics->AttachControl(tabs,tabsTag);
+#ifdef OS_IOS
+    graphics->AttachControl(new MobileSynthControl(),mobileSynthTag);
+#endif
 
     for (std::size_t i=0;i<synth1x::editor::editorPanels().size();++i)
     {
@@ -397,16 +403,21 @@ void Synth1X::showPage(int next)
     if (auto* graphics=GetUI())
     {
         if(auto* tabs=graphics->GetControlWithTag(tabsTag)){tabs->SetValue(static_cast<double>(page)/(synth1x::editor::editorViews.size()-1));tabs->SetDirty(false);}
-        for(int line=0;line<3;++line)
-            if(auto* control=graphics->GetControlWithTag(delayTimingTag+line))control->Hide(page!=0);
         for(int tag=libraryFirstTag;tag<=libraryLastTag;++tag)
             if(auto* control=graphics->GetControlWithTag(tag))control->Hide(page!=synth1x::editor::editorLibraryView);
+#ifdef OS_IOS
+        if(auto* tabs=graphics->GetControlWithTag(mobileSynthTag))
+            tabs->As<MobileSynthControl>()->showSynth(page==0);
+#else
+        for(int line=0;line<3;++line)
+            if(auto* control=graphics->GetControlWithTag(delayTimingTag+line))control->Hide(page!=0);
         for (std::size_t i=0;i<synth1x::editor::editorPanels().size();++i)
         {
             if (auto* control=graphics->GetControlWithTag(panelTag+static_cast<int>(i))) control->Hide(page!=0);
             for (const auto& item:synth1x::editor::editorPanels()[i].controls)
                 if (auto* control=graphics->GetControlWithTag(parameterTag+item.parameter)) control->Hide(page!=0);
         }
+#endif
         for(std::size_t panelIndex=0;panelIndex<synth1x::editor::editorMidiPanels().size();++panelIndex)
             if(auto* control=graphics->GetControlWithTag(midiPanelTag+static_cast<int>(panelIndex)))control->Hide(page!=1);
         if(auto* control=graphics->GetControlWithTag(midiProgramsTag))control->Hide(page!=1);

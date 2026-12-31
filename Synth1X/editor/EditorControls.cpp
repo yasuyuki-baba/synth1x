@@ -4,6 +4,9 @@
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
+#ifdef OS_IOS
+#include "MobileSynthControl.h"
+#endif
 #include "editor/EditorInteraction.h"
 #include "editor/EditorValueDisplay.h"
 #include "editor/EditorTextFit.h"
@@ -151,10 +154,17 @@ void SectionControl::Draw(IGraphics& g) {
     const auto surface=appearance.panel;
     g.FillRoundRect(surface,mRECT,3.f);
     g.DrawRoundRect(appearance.border,mRECT,3.f,nullptr,0.5f);
-    const auto heading=IRECT(mRECT.L+12,mRECT.T+8,mRECT.R-10,mRECT.T+26);
-    g.DrawText(IText(Typography::heading,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
-    g.DrawLine(appearance.border,heading.L,mRECT.T+30,heading.R,mRECT.T+30,nullptr,0.5f);
 #ifdef OS_IOS
+    const float height=headingHeight;
+    const float font=focused ? std::min(height*.72f,16.f/g.GetDrawScale()) : std::min(height*.55f,Typography::heading);
+#else
+    constexpr float height=32.f, font=Typography::heading;
+#endif
+    const auto heading=IRECT(mRECT.L+12,mRECT.T+height*.25f,mRECT.R-10,mRECT.T+height*.8125f);
+    g.DrawText(IText(font,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
+    g.DrawLine(appearance.border,heading.L,mRECT.T+height-2,heading.R,mRECT.T+height-2,nullptr,0.5f);
+#ifdef OS_IOS
+    if(focused) return; // Overview decorations follow the original cell arrangement.
     if(std::string_view(section.title)=="MIDI") {
         const auto midi=mobileMidiLayout({int(mRECT.L),int(mRECT.T),int(mRECT.W()),int(mRECT.H())});
         for(const auto& divider:midi.dividers)g.FillRect(appearance.border,rect(divider));
@@ -187,6 +197,55 @@ void PanelKnobControl::OnMouseDblClick(float x,float y,const IMouseMod& mod) {
         IVKnobControl::OnMouseDblClick(x,y,mod);
 }
 
+#ifdef OS_IOS
+namespace {
+bool focusedSynth(const IGraphics& graphics)
+{
+    auto* tabs=graphics.GetControlWithTag(mobileSynthTag);
+    return tabs && tabs->As<MobileSynthControl>()->focused();
+}
+
+float fittedSize(IGraphics& g,const IText& text,const char* label,float width)
+{
+    IRECT measured;
+    g.MeasureText(text,label,measured);
+    return text.mSize*std::min(1.f,width/std::max(1.f,measured.W()));
+}
+}
+
+void PanelKnobControl::resizeSynthKnob(IGraphics& g)
+{
+    const float scale=g.GetDrawScale();
+    const bool detail=focusedSynth(g);
+    // Short landscape cells have room beside the dial for both text lines.
+    const bool side=detail && mRECT.H()*scale<66.f && mRECT.W()>mRECT.H()*1.5f;
+    const float font=std::min(mRECT.H()*(side ? .3f : .21f),detail ? 16.f/scale : Typography::label);
+    if(side)
+    {
+        const float diameter=std::min(mRECT.H()*.8f,mRECT.W()*.36f);
+        mWidgetBounds=mRECT.GetFromLeft(diameter+mRECT.W()*.08f).GetCentredInside(diameter,diameter);
+        const float left=mWidgetBounds.R+std::min(8.f/scale,mRECT.W()*.06f);
+        mLabelBounds=IRECT(left,mRECT.MH()-font*1.25f,mRECT.R,mRECT.MH());
+        mValueBounds=IRECT(left,mRECT.MH(),mRECT.R,mRECT.MH()+font*1.25f);
+    }
+    else
+    {
+        const float limit=detail ? (GetParamIdx()==19 ? 100.f : 76.f)/scale :
+            float(editorKnobDiameter(GetParamIdx(),int(mRECT.H())));
+        const float diameter=std::min({mRECT.W()*.78f,mRECT.H()-font*2.55f,limit});
+        mWidgetBounds=mRECT.GetCentredInside(diameter,diameter);
+        mLabelBounds=IRECT(mRECT.L,mWidgetBounds.T-font*1.25f,mRECT.R,mWidgetBounds.T);
+        mValueBounds=IRECT(mRECT.L,mWidgetBounds.B,mRECT.R,mWidgetBounds.B+font*1.22f);
+    }
+    const float label=fittedSize(g,mStyle.labelText.WithSize(font),GetLabelStr(),mLabelBounds.W()-4);
+    const auto align=side ? EAlign::Near : EAlign::Center;
+    mStyle.labelText=mStyle.labelText.WithSize(label).WithAlign(align);
+    mStyle.valueText=mStyle.valueText.WithSize(font*.94f).WithAlign(align);
+    // IVKnobControl uses half the dial diameter as the drag length.
+    SetGearing(std::max(4.f,260.f/(mWidgetBounds.W()*scale)));
+}
+#endif
+
 void PanelKnobControl::OnResize() {
     IVKnobControl::OnResize();
     if((GetParamIdx()==50 || GetParamIdx()==51) && mRECT.H()>120) {
@@ -199,6 +258,14 @@ void PanelKnobControl::OnResize() {
         mValueBounds=IRECT(mRECT.L,mRECT.B-28,mRECT.R,mRECT.B);
         return;
     }
+#ifdef OS_IOS
+    const int parameter=GetParamIdx();
+    if(parameter!=50 && parameter!=51 && parameter!=editorPanControl.parameter &&
+       parameter!=editorMasterVolumeControl.parameter && GetUI()) {
+        resizeSynthKnob(*GetUI());
+        return;
+    }
+#endif
     const float diameter=static_cast<float>(synth1x::editor::editorKnobDiameter(GetParamIdx(),static_cast<int>(mRECT.H())));
     mLabelBounds=IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+16);
     mWidgetBounds=IRECT(mRECT.MW()-diameter/2,mRECT.T+17,mRECT.MW()+diameter/2,mRECT.T+17+diameter);
@@ -210,7 +277,11 @@ void PanelKnobControl::DrawValue(IGraphics& g,bool mouseOver) {
     if (!mStyle.showValue) return;
     const auto value=synth1x::editor::editorValueDisplay(GetParamIdx(),GetParam()->FromNormalized(GetValue()));
     const auto blend=GetBlend();
-    g.DrawText(mStyle.valueText,value.c_str(),mValueBounds,&blend);
+    auto text=mStyle.valueText;
+#ifdef OS_IOS
+    text=text.WithSize(fittedSize(g,text,value.c_str(),mValueBounds.W()-4));
+#endif
+    g.DrawText(text,value.c_str(),mValueBounds,&blend);
 }
 
 void PanelKnobControl::DrawHandle(IGraphics& g,const IRECT& bounds) {
@@ -245,15 +316,28 @@ void SourceChoiceControl::Draw(IGraphics& g) {
     const bool heading=synth1x::editor::editorGroupHeading(GetParamIdx());
     const bool midiChoice=GetParamIdx()==40 || (GetParamIdx()>=86 && GetParamIdx()<=89);
     const bool large=midiChoice && mRECT.H()>72;
-    g.DrawText(IText(large ? 21.f : Typography::label,heading ? appearance.groupText : appearance.muted,heading ? "Synth1XUIBold" : "Synth1XUI"),label,
-               IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+(large ? 28 : 16)));
-    const auto box=IRECT(mRECT.L+4,mRECT.T+(large ? 36 : 20),mRECT.R-4,large ? mRECT.B-4 : std::min(mRECT.B-4,mRECT.T+48));
+    IText labelText(large ? 21.f : Typography::label,heading ? appearance.groupText : appearance.muted,
+                    heading ? "Synth1XUIBold" : "Synth1XUI");
+    float size=large ? 22.f : Typography::button;
+    auto caption=IRECT(mRECT.L,mRECT.T,mRECT.R,mRECT.T+(large ? 28 : 16));
+    auto box=IRECT(mRECT.L+4,mRECT.T+(large ? 36 : 20),mRECT.R-4,large ? mRECT.B-4 : std::min(mRECT.B-4,mRECT.T+48));
+#ifdef OS_IOS
+    if(!midiChoice) {
+        const float font=std::min(mRECT.H()*.27f,focusedSynth(g) ? 16.f/g.GetDrawScale() : Typography::label);
+        size=font;
+        labelText=labelText.WithSize(fittedSize(g,labelText.WithSize(font),label,mRECT.W()-4));
+        const float y=mRECT.MH()-font*1.75f;
+        caption=IRECT(mRECT.L,y,mRECT.R,y+font*1.25f);
+        box=IRECT(mRECT.L+4,y+font*1.5f,mRECT.R-4,y+font*3.5f);
+    }
+#endif
+    g.DrawText(labelText,label,caption);
     g.FillRoundRect(appearance.control,box,3.f);
     g.DrawRoundRect(appearance.controlEdge,box,3.f,nullptr,0.5f);
     const auto textColor=appearance.text;
     if (toggle)
         g.FillCircle(raw!=0 ? appearance.accent : appearance.track,box.L+8,box.MH(),2.f);
-    const auto choiceText=IText(large ? 22.f : Typography::button,textColor,"Synth1XUI");
+    const auto choiceText=IText(size,textColor,"Synth1XUI");
     const auto measure=[&](std::string_view text) {
         IRECT bounds;const std::string copy(text);g.MeasureText(choiceText,copy.c_str(),bounds);return bounds.W();
     };

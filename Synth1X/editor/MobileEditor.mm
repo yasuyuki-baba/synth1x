@@ -1,6 +1,7 @@
 #include "../Synth1X.h"
 #include "EditorControlTags.h"
 #include "EditorControls.h"
+#include "MobileSynthControl.h"
 #include "EditorStyle.h"
 #include "editor/MobileEditorLayout.h"
 #include "editor/EditorPresetFile.h"
@@ -50,23 +51,8 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     if(auto* keyboard=graphics.GetControlWithTag(keyboardTag))
         keyboard->SetRECT(IRECT(20,y+42,w-20,y+122));
 
-    for(std::size_t i=0;i<editorPanels().size();++i)
-    {
-        const auto& panel=editorPanels()[i];
-        const auto mapped=[&](EditorBounds bounds) {
-            return mapEditorBounds(bounds,panel.bounds,layout.panels[i]);
-        };
-        place(panelTag+int(i),layout.panels[i]);
-        for(std::size_t cell=0;cell<panel.controls.size();++cell)
-            place(parameterTag+panel.controls[cell].parameter,mapped(editorControlBounds(panel,cell)));
-        if(std::string_view(panel.title)=="DELAY")
-        {
-            auto line=editorDelayTimingBounds;
-            line.height/=3;
-            for(int n=0;n<3;++n,line.y+=line.height)
-                place(delayTimingTag+n,mapped(line));
-        }
-    }
+    if(auto* tabs=graphics.GetControlWithTag(mobileSynthTag))
+        tabs->As<MobileSynthControl>()->resize(layout,width,height);
 
     const EditorBounds panel{20,124,w-40,layout.footer-124};
     const auto midi=mobileMidiLayout(panel);

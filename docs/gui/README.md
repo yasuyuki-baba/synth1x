@@ -103,12 +103,24 @@ for separately. Bounds below the minimum scaled canvas
 size cannot contain the full canvas at the supported minimum scale.
 
 [AUv3](../apple-auv3.md) takes its size from the host, with a minimum scale of
-0.2. On iPhone and iPad the Synth view selects the arrangement that gives the
-controls the largest scale within the available bounds. In portrait the effects
-wrap into two rows. On narrower screens the oscillator, Voice and Unison
-sections span the full width above Filter and the LFOs. The keyboard shares
-the available height. Resizing moves the controls and their touch targets
-together while keeping dials round.
+0.2. On iPhone and iPad, **Synth** opens on **All** when both dimensions of
+the editor are at least 600 points. Smaller views start on **OSC**. **All**
+keeps the complete panel, with the effects wrapping into two rows in
+portrait. The other tabs give more space to related controls.
+
+| Tab | Sections |
+| --- | --- |
+| OSC | Oscillators, sub oscillator and modulation envelope |
+| Filter/Amp | Filter and amplifier, including their envelopes |
+| Voice | Voice, unison and arpeggiator |
+| Mod | Both LFOs |
+| FX | Effect, chorus, delay and EQ |
+
+Tap a tab or swipe horizontally on the strip, a section heading or empty
+panel space. Swiping stops at the first or last tab. Drags that start on
+a control or key stay with it. Switching sections leaves held keys alone.
+The selection stays in the open editor when changing sounds, rotating the
+device or visiting MIDI and Library. It is not stored in the patch or AU state.
 
 All three iOS tabs fill the same area between the header and footer, so the
 tabs and keyboard stay in place when switching views. MIDI places Bend range
