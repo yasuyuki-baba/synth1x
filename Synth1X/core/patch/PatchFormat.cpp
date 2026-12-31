@@ -149,7 +149,9 @@ bool isXmlPatch(std::string_view text)
     const auto start=text.find_first_not_of(" \t\r\n");
     if(start==text.npos || text[start]!='<')return false;
     text.remove_prefix(start);
-    if(text.starts_with("<?") || text.starts_with("<!") || text.starts_with("<Synth1XPatch"))return true;
+    // Reserve XML declarations and markup, but allow titles such as <!Lead!>.
+    if(text.starts_with("<?xml") || text.starts_with("<!--") || text.starts_with("<!DOCTYPE") ||
+       text.starts_with("<![CDATA[") || text.starts_with("<Synth1XPatch"))return true;
     // A legacy title may start with '<', e.g. "<Lead>". Require evidence
     // of a line-based patch before treating apparent markup as a title.
     for(auto end=text.find('\n');end!=text.npos;end=text.find('\n'))

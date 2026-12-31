@@ -362,14 +362,17 @@ struct ProcessorBridge::Impl
         // Import conversion has already happened for native files. Export the
         // resolved dials, then overlay live edits, rather than converting again
         // when the Synth1X file is read.
-        const int version=static_cast<int>(std::lround(values[126].load()));
-        if(!directControls && nativeSourceLoading.load() && version==nativeSourceVersion.load())
+        const int version=static_cast<int>(std::lround(patch.values[126]));
+        const bool direct=directControls.load(),continuous=continuousControls.load();
+        if(!direct && nativeSourceLoading.load() && version==nativeSourceVersion.load())
         {
             const auto initial=initialControls();const auto edits=runtimeEdits();
             for(int i=0;i<99;++i)if(!(edits[i/64]&(uint64_t{1}<<(i%64))))
                 patch.values[i]=isDisabledMidiDestination(i,initial[i]) ? -1.f : static_cast<float>(std::clamp(initial[i],sourceMinimum(i),sourceMaximum(i)));
         }
-        if(!continuousControls)for(int i=0;i<128;++i)patch.values[i]=std::round(patch.values[i]);
+        else if(!direct)
+            Synth1PatchMapper::resolveLegacyExport(patch,version,continuous,missingEnvelopeFields.load());
+        if(!continuous)for(int i=0;i<128;++i)patch.values[i]=std::round(patch.values[i]);
         return formatContinuousPatch(patch);
     }
     std::vector<uint8_t> save()const

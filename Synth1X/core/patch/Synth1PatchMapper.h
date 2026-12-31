@@ -4,6 +4,8 @@
 
 namespace synth1x
 {
+    struct ContinuousPatch;
+
     class Synth1PatchMapper : public PatchMapper
     {
     public:
@@ -18,6 +20,8 @@ namespace synth1x
             controllerSources={45057,45057}; controllerDestinations={-1,-1};
         }
         void mapParameterValues (const std::array<float,128>&, RenderControls&);
+        // Convert a non-native source snapshot to direct dials off the audio thread.
+        static void resolveLegacyExport(ContinuousPatch&, int version, bool continuous, unsigned missing);
         // Hosts opt in for fractional edits; direct source buffers retain the
         // versioned integer import contract by default.
         void setContinuousControls(bool enabled) noexcept { continuousControls=enabled; hasMapped=false; }

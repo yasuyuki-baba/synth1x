@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <locale>
 #include <utility>
@@ -150,6 +151,65 @@ TEST(PatchFormat, ImportedNativeFilesExportResolvedDialsWithoutDoubleConversion)
     }
 }
 
+TEST(PatchFormat, LegacySnapshotsPreserveMappedControlsAndAudioBeforeFirstRender)
+{
+    const auto check=[](const char* input, std::initializer_list<std::pair<int,float>> expectedDials)
+    {
+        SCOPED_TRACE(input);
+        ProcessorBridge source,restored;
+        std::string error;
+        ASSERT_TRUE(source.loadPatch(input,error))<<error;
+        const auto before=source.saveState();
+        const auto saved=synth1x::parseContinuousPatch(source.savePatch());
+        EXPECT_EQ(source.saveState(),before);
+        for(const auto& [index,value]:expectedDials)EXPECT_EQ(saved.values[index],value)<<index;
+        ASSERT_TRUE(restored.loadPatch(synth1x::formatXmlPatch(saved),error))<<error;
+        source.prepare(44100,64);restored.prepare(44100,64);
+        bool audible=false;
+        for(int block=0;block<128;++block)
+        {
+            const auto expected=render(source,block);
+            ASSERT_EQ(render(restored,block),expected)<<block;
+            for(float sample:expected[0])audible=audible || std::abs(sample)>1e-5f;
+        }
+        EXPECT_TRUE(audible);
+    };
+    check("Pad\nver=101\n5,127\n7,64\n",{{7,0}});
+    check("5,127\n7,64\n",{{7,0}});
+    check("Lead\nver=99\n5,127\n7,1\n10,1\n11,115\n12,7\n13,31\n14,5\n38,1\n73,1\n93,3\n",
+          {{7,1},{12,17},{13,28},{14,5},{93,5}});
+    check("5,127\n7,64\n13,31\n38,1\n73,2\n74,3\n91,17\n92,43\n93,6\n94,8\n",
+          {{7,0},{13,28},{73,1},{74,1},{91,0},{92,0},{93,4},{94,16}});
+    check("Native\nver=113\n5,127\n7,64\n",{{7,64}});
+}
+
+TEST(PatchFormat, LegacyExportRetainsLiveFractionalControlsAndMapsOldIntegerStates)
+{
+    ProcessorBridge source,restored;
+    std::string error;
+    ASSERT_TRUE(source.loadPatch("Pad\nver=101\n5,127\n7,64\n25,10\n27,64\n",error))<<error;
+    source.setNormalizedValue(25,10.25/127.0);
+    ASSERT_TRUE(source.setMidiDestination(0,-1));
+    const auto live=synth1x::parseContinuousPatch(source.savePatch());
+    EXPECT_EQ(live.values[25],10.25f);
+    EXPECT_EQ(live.values[27],64.f);
+    EXPECT_EQ(live.values[87],-1.f);
+
+    auto legacy=stateinspection::document(source);
+    legacy->RootElement()->SetAttribute("stateVersion",1);
+    legacy->RootElement()->DeleteAttribute("nativeSource");
+    const auto bytes=stateinspection::bytes(*legacy);
+    source.restoreState(bytes.data(),static_cast<int>(bytes.size()));
+    ASSERT_EQ(stateinspection::attribute(*stateinspection::document(source),"stateVersion"),"1");
+    const auto saved=synth1x::parseContinuousPatch(source.savePatch());
+    EXPECT_EQ(saved.values[25],24.f);
+    EXPECT_EQ(saved.values[27],93.f);
+    EXPECT_EQ(saved.values[87],-1.f);
+    ASSERT_TRUE(restored.loadPatch(synth1x::formatXmlPatch(saved),error))<<error;
+    source.prepare(44100,64);restored.prepare(44100,64);
+    for(int block=0;block<128;++block)ASSERT_EQ(render(restored,block),render(source,block))<<block;
+}
+
 TEST(PatchFormat, InvalidContinuousFilesPreserveProgramAndState)
 {
     ProcessorBridge p;std::string error;ASSERT_TRUE(p.loadProgram(p.savePatch(),7,error));
@@ -247,10 +307,20 @@ TEST(PatchFormat, HeadersDoNotChangeLoadedControlsOrAudio)
 
 TEST(PatchFormat, XmlDetectionKeepsLegacyTitlesAndRejectsUnknownMarkup)
 {
+    ProcessorBridge processor;
+    std::string error;
+    for(const auto* name:{"<!Lead!>", "<?Pad?>"})
+    {
+        const auto text=std::string(name)+"\nver=113\n19,50\n";
+        ASSERT_TRUE(processor.loadPatch(text,error))<<error;
+        EXPECT_EQ(processor.currentPatchName(),name);
+        EXPECT_EQ(synth1x::parseContinuousPatch(processor.savePatch()).values[19],50.f);
+    }
     for(const auto* text:{"<Lead>\nver=113\n", " <Lead>\n# title\ncolor=red\n19,64\n",
                           "<Pad>\nver=200\n", "ver=200\nname=\"<Lead>\"\n", "Warm <Pad>\n", ""})
         EXPECT_FALSE(synth1x::isXmlPatch(text))<<text;
     for(const auto* text:{" \t\r\n<Unknown/>", "\xef\xbb\xbf <Synth1XPatch/>",
+                          "<!DOCTYPE Synth1XPatch>\nver=113", "<!-- XML -->\n19,50",
                           "<?xml version=\"1.0\"?>\nver=113", "<Synth1XPatch\nver=113", "<html>Login</html>"})
     {
         EXPECT_TRUE(synth1x::isXmlPatch(text))<<text;
