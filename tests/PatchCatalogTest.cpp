@@ -756,7 +756,7 @@ TEST(PatchCatalog, SavingXmlRequiresTheOriginalFileEvenAfterOverwriteConfirmatio
         const auto updated = synth1x::formatXmlPatch(patch);
         ASSERT_TRUE(worker.saveLocalPatch(original, updated, id, error)) << error;
         EXPECT_EQ(id, original.id);
-        EXPECT_EQ(worker.patches().at(0).file, source);
+        EXPECT_TRUE(fs::equivalent(worker.patches().at(0).file, source));
         EXPECT_TRUE(worker.patches().at(0).favorite);
         EXPECT_EQ(worker.readProgramAssignment(1, error), id);
 
