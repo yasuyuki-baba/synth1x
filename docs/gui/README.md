@@ -116,7 +116,7 @@ views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 | Tab | Sections | Preview when space permits |
 | --- | --- | --- |
 | OSC | Oscillators, sub oscillator and modulation envelope | OSC1, OSC2 and Sub wave shapes before mixing. Pulse width affects OSC1 and OSC2. |
-| Filter/Amp | Filter and amplifier | ADSR envelopes with a shared key release marker and compressed timing |
+| Filter/Amp | Filter and amplifier | Filter frequency response and two ADSR envelopes with a shared key release marker and compressed timing |
 | Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
 | Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
 | FX | Effect, chorus, delay and EQ | Stereo repeats and the nominal EQ curve from 20 Hz to 20 kHz |
@@ -125,6 +125,16 @@ These diagrams illustrate settings. They update as parameters change, with no
 live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
+
+On **Filter/Amp**, the filled curve shows the response at the base cutoff
+(**CUT**). The second curve shows the response at the peak of the filter
+envelope (**ENV**). Set **Env depth** below 63 to sweep down or above 63 to
+sweep up. At 63 the curves coincide. The dotted lines mark the nominal cutoff
+frequencies. The brighter horizontal line marks 0 dB.
+
+The curves show the small-signal response at 48 kHz before drive and limiting.
+They exclude key tracking, velocity, unison and LFO modulation. Narrow panels
+keep the ADSR diagram when there is room for only one graph.
 
 Previews appear only when the selected section has enough room for its
 controls. **All** and **Full Panel** retain their original layouts. A swipe

@@ -1,10 +1,13 @@
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
+#include "editor/EditorValueDisplay.h"
 #include "editor/EffectsPreview.h"
 #include "editor/EnvelopePreview.h"
+#include "editor/FilterPreview.h"
 #include "editor/VoicePreview.h"
 #include "editor/WavePreview.h"
+#include <optional>
 
 namespace synth1x::editor::native
 {
@@ -22,7 +25,7 @@ struct Plot
     float x(float u) const { return bounds.L+u*bounds.W(); }
     float y(float v) const { return bounds.B-v*bounds.H(); }
 
-    void grid(int columns=16) const
+    void grid(int columns=16,int zero=2) const
     {
         for(int i=0;i<=columns;++i)
         {
@@ -30,7 +33,7 @@ struct Plot
             g.DrawLine(colors.text.WithOpacity(i%4==0 ? .12f : .055f),edge,bounds.T,edge,bounds.B);
         }
         for(int i=0;i<=4;++i)
-            g.DrawLine(colors.text.WithOpacity(i==2 ? .20f : .09f),bounds.L,y(i*.25f),bounds.R,y(i*.25f));
+            g.DrawLine(colors.text.WithOpacity(i==zero ? .20f : .09f),bounds.L,y(i*.25f),bounds.R,y(i*.25f));
     }
 
     void label(float u,const char* text,IColor color,bool above=false) const
@@ -46,7 +49,7 @@ struct Plot
     }
 
     template<class Sample>
-    void trace(IColor ink,Sample sample,float baseline=.5f,float end=1.f) const
+    void trace(IColor ink,Sample sample,std::optional<float> baseline=.5f,float end=1.f) const
     {
         constexpr int steps=512;
         std::array<float,steps+1> points;
@@ -58,12 +61,15 @@ struct Plot
             g.PathMoveTo(x(0),points.front());
             for(int i=1;i<=steps;++i) g.PathLineTo(x(end*i/steps),points[i]);
         };
-        curve();
-        g.PathLineTo(x(end),y(baseline));
-        g.PathLineTo(x(0),y(baseline));
-        g.PathClose();
-        g.PathFill(IPattern::CreateLinearGradient(0,bounds.T,0,bounds.B,
-            {{ink.WithOpacity(.23f),0.f},{ink.WithOpacity(.055f),1.f}}));
+        if(baseline)
+        {
+            curve();
+            g.PathLineTo(x(end),y(*baseline));
+            g.PathLineTo(x(0),y(*baseline));
+            g.PathClose();
+            g.PathFill(IPattern::CreateLinearGradient(0,bounds.T,0,bounds.B,
+                {{ink.WithOpacity(.23f),0.f},{ink.WithOpacity(.055f),1.f}}));
+        }
         curve();
         g.PathStroke(ink,2*unit);
     }
@@ -137,6 +143,54 @@ void envelope(const Plot& p,std::array<float,4> values)
     p.dot(env.settled,env.hold,ink);
     p.dot(env.keyOff,env.hold,ink);
     p.dot(env.end,0,ink);
+}
+
+void filterResponse(const Plot& p,int mode,float cutoff,float resonance,float depth)
+{
+    const FilterSweep sweep(cutoff,depth);
+    // Logarithmic frequency axis, -54 to +18 dB with a guide at 0 dB.
+    const double span=std::log(20000./15.);
+    const auto position=[&](double hz) {return float(std::log(hz/15.)/span);};
+    p.grid(12,3);
+    p.label(position(20),"20",p.colors.muted);
+    p.label(position(200),"200",p.colors.muted);
+    p.label(position(2000),"2k",p.colors.muted);
+    p.label(1,"20k",p.colors.muted);
+
+    const auto curve=[&](float index,IColor color,bool peak) {
+        const double hz=FilterSweep::hertz(index);
+        const auto text=(peak ? "ENV " : "CUT ")+(hz<1000. ? editorDecimal(hz,0," Hz")
+                                                         : editorDecimal(hz/1000.,2," kHz"));
+        p.label(peak ? .75f : .25f,text.c_str(),color,true);
+        if(peak && sweep.peak==sweep.base) return;
+
+        const FilterPreview response(mode,index,resonance);
+        const auto level=[&](double frequency) {
+            return std::clamp(.75f+float(response.decibels(frequency))/72.f,0.f,1.f);
+        };
+        const float u=position(hz);
+        p.g.DrawDottedLine(color.WithOpacity(.7f),p.x(u),p.bounds.T,p.x(u),p.bounds.B,nullptr,p.unit,3*p.unit);
+        const auto sample=[&](float x) {return level(15.*std::exp(x*span));};
+        if(peak) p.trace(color.WithOpacity(.8f),sample,std::nullopt);
+        else p.trace(color,sample,0.f);
+        p.dot(u,level(hz),color);
+    };
+    curve(sweep.peak,p.colors.displayText,true);
+    curve(sweep.base,p.colors.accent,false);
+}
+
+void filter(const Plot& p,std::array<float,8> values)
+{
+    const auto [type,cutoff,resonance,depth,a,d,s,r]=values;
+    auto adsr=p;
+    if(p.bounds.W()>=390*p.unit)
+    {
+        auto response=p;
+        response.bounds.R=p.x(.54f)-14*p.unit;
+        adsr.bounds.L=p.x(.54f)+14*p.unit;
+        filterResponse(response,int(type),cutoff,resonance,depth);
+    }
+    envelope<false>(adsr,{a,d,s,r});
 }
 
 template<int Wave>
@@ -261,7 +315,7 @@ void attachSectionPreviews(IGraphics& g)
     // Panel indices follow editorPanels(). Each renderer receives just its
     // source dials, in the order specified here.
     g.AttachControl(new SectionPreview<4>({0,1,96,8},oscillators),previewTag);
-    g.AttachControl(new SectionPreview<4>({15,16,17,18},envelope<false>),previewTag+1);
+    g.AttachControl(new SectionPreview<8>({14,19,20,21,15,16,17,18},filter),previewTag+1);
     g.AttachControl(new SectionPreview<4>({25,26,27,28},envelope<true>),previewTag+2);
     g.AttachControl(new SectionPreview<4>({57,42,43,44},lfo<42>),previewTag+3);
     g.AttachControl(new SectionPreview<4>({58,47,48,49},lfo<47>),previewTag+4);
