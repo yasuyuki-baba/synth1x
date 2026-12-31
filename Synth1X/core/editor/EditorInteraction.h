@@ -27,17 +27,18 @@ inline std::string editorChoiceDisplay(bool toggle,double source,const std::vect
     return source==0 ? "Default" : "Custom";
 }
 
-inline std::array<const char*,2> editorEffectKnobLabels(double source)
+// In parameter order (79-81). Host and MIDI names stay fixed across types.
+inline std::array<const char*,3> editorEffectKnobLabels(double source)
 {
     const auto type=std::round(source);
     if (!(type>=0 && type<=9 && std::abs(source-type)<.001))
-        return {"Control 1","Control 2"};
+        return {"Control 1","Control 2","Output"};
     switch (static_cast<int>(type)) {
-        case 0: case 1: case 2: return {"Drive","Tone"};
-        case 3: return {"Rate","Bit Depth"};
-        case 4: return {"Frequency",nullptr}; // Ring Modulator reserves the second control.
-        case 5: return {"Comp","Attack"};
-        default: return {"Depth","Rate"};
+        case 0: case 1: case 2: return {"Drive","Tone","Output"};
+        case 3: return {"Rate","Bit Depth","Mix"};
+        case 4: return {"Frequency",nullptr,"Mix"}; // Ring Modulator reserves the second control.
+        case 5: return {"Comp","Attack","Output"};
+        default: return {"Depth","Rate","Feedback"};
     }
 }
 }

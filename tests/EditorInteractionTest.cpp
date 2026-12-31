@@ -172,12 +172,12 @@ TEST(EditorInteraction, HostAutomationAndStateRecallReachChoiceAndNumericPresent
 
 TEST(EditorInteraction, EffectKnobLabelsFollowTheSelectedType)
 {
-    using Labels = std::array<const char*,2>;
-    const Labels drive {"Drive","Tone"};
-    const Labels phaser {"Depth","Rate"};
+    using Labels = std::array<const char*,3>;
+    const Labels drive {"Drive","Tone","Output"};
+    const Labels phaser {"Depth","Rate","Feedback"};
     const std::array<Labels,10> expected {
-        drive,drive,drive,Labels{"Rate","Bit Depth"},Labels{"Frequency",nullptr},
-        Labels{"Comp","Attack"},phaser,phaser,phaser,phaser
+        drive,drive,drive,Labels{"Rate","Bit Depth","Mix"},Labels{"Frequency",nullptr,"Mix"},
+        Labels{"Comp","Attack","Output"},phaser,phaser,phaser,phaser
     };
     synth1x::host::ProcessorBridge processor;
     EXPECT_EQ(editorChoiceDisplay(false,0,editorChoices(78)),"Analog Distortion 1");
@@ -191,12 +191,13 @@ TEST(EditorInteraction, EffectKnobLabelsFollowTheSelectedType)
     for (const auto& choice : editorChoices(78)) {
         submitSource(processor,78,choice.value);
         const auto labels=editorEffectKnobLabels(sourceValue(processor,78));
-        EXPECT_STREQ(labels[0],expected.at(choice.value)[0]) << choice.label;
-        EXPECT_STREQ(labels[1],expected.at(choice.value)[1]) << choice.label;
+        for(std::size_t i=0;i<labels.size();++i)
+            EXPECT_STREQ(labels[i],expected.at(choice.value)[i]) << choice.label << " knob " << i+1;
     }
     const auto custom=editorEffectKnobLabels(3.5);
     EXPECT_STREQ(custom[0],"Control 1");
     EXPECT_STREQ(custom[1],"Control 2");
+    EXPECT_STREQ(custom[2],"Output");
 }
 
 TEST(EditorInteraction, EditingStepsDistinguishSelectorsCountsAndContinuousDials)

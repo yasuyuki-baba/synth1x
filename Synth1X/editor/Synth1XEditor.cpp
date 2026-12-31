@@ -443,6 +443,8 @@ void Synth1X::refreshEffectLabels(IGraphics& graphics)
             if (std::string_view(knob->GetLabelStr())!=label) {
                 knob->SetLabelStr(label);
                 knob->SetTooltip(label);
+                // Refit longer labels immediately in narrow tab layouts.
+                if(!knob->IsHidden()) knob->OnResize();
             }
             if (knob->IsDisabled()!=unused)
                 knob->SetDisabled(unused);

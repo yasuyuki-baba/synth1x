@@ -66,6 +66,10 @@ crosses CUT from left to right. Changing Attack should reshape only the
 filter envelope.
 
 On **FX**, enable Effect and Chorus. Switch Effect through all ten types.
+Check that the right knob reads Output for distortion and compression, Mix
+for Decimator and Ring Modulator, and Feedback for phasers. Switch between
+**All** and **FX** and recall another sound with A/B. Check that the label
+follows the selected effect and fits the available width.
 Check that the phasers show sweep endpoints and that the other types show
 input and output. Raise Chorus Depth and switch Voices between 1x, 2x and
 4x. Check the tap count, then move Feedback across 64 and watch the bar
