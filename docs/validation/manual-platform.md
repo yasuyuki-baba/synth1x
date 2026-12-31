@@ -68,9 +68,11 @@ that it replaces the FM arrow and changes the Mix endpoint to **1×2**.
 Changing FM should now leave this Saw example unchanged. Raise Sub Level,
 then sweep Mix to the right. Sub should dim and its plus sign should disappear.
 Keep Ring on and check that both main oscillators stay highlighted.
-Restore the previous sound with A/B and check all four graphs. At 1024 by
-768 points the mix should sit on the right. Rotate to 768 by 1024 with the
-keyboard hidden and check that it spans the width below the three sources.
+Restore the previous sound with A/B and check all four graphs. Rotate from
+1024 by 768 to 768 by 1024 points. Both orientations should group OSC1,
+OSC2 and the smaller Sub waveform in the left display and keep the mix
+in a wider display on the right. At 640 by 640 points, check that Sub
+fits beside OSC2 without overlapping the links or the mix.
 
 On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
 five filter types. Move Env depth through 63 and check that the ENV marker

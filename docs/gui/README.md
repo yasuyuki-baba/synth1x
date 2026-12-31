@@ -131,9 +131,9 @@ live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
 
-On **OSC**, follow the triangle from the three source shapes to **MIX (C4)**.
-The mix sits on the right in wide views. When a portrait tablet has enough
-height, it spans the full width below the sources.
+On **OSC**, the left display groups OSC1 and OSC2 with a smaller Sub
+waveform below them. In short windows Sub moves alongside the pair.
+The larger display on the right shows **MIX (C4)** in both orientations.
 
 Each source graph shows two cycles. A dimmed shape has no path to the mix
 at the current settings. Raise **Sub Level** with Mix near the center to see

@@ -478,7 +478,13 @@ TEST(SynthTabLayout, OscillatorPreviewFitsAboveTheControlsInBothOrientations)
         const auto plot=layout.preview(0);
         const bool phone=width==402;
         if(phone) EXPECT_EQ(plot.height,0);
-        else EXPECT_GE(plot.height*area.scale,200.f);
+        else
+        {
+            // Leave space for the Sub row without stretching the two panes
+            // to the full available height on narrow portrait tablets.
+            EXPECT_GE(plot.height*area.scale,200.f);
+            EXPECT_LE(plot.height*5,plot.width*2);
+        }
 
         // On tablets the envelope and shared settings each fit on one row.
         std::vector<int> rows;

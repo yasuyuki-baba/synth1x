@@ -114,10 +114,13 @@ struct SynthTabLayout
         // Reserve room for every control row first. Show the whole set of
         // previews together so neighbouring sections keep aligned controls.
         if(page==Page::all || area.width*scale<540 || area.height*scale<400) return;
-        // Portrait tablets can show the mix below the sources. The plot's
-        // lettering and insets stop shrinking at one logical unit per point.
+        // Plot lettering and insets stop shrinking at one logical unit per point.
         const float plotScale=page==Page::osc ? std::min(1.f,scale) : scale;
-        int height=int((page==Page::osc && oscillatorRows()==6 ? 270 : 166)/plotScale);
+        int height=int(166/plotScale);
+        // Portrait tablets have space for a second row of sources. Limit
+        // its height on narrow displays to keep the side-by-side plots legible.
+        if(page==Page::osc && oscillatorRows()==6)
+            height=std::min(int(270/plotScale),int(area.width*.36f));
         const int gap=int(14/scale);
         int spare=height+gap;
         for(int i=0;i<int(panels.size());++i)

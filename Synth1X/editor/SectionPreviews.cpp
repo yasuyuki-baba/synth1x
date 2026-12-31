@@ -26,6 +26,14 @@ struct Plot
     float x(float u) const { return bounds.L+u*bounds.W(); }
     float y(float v) const { return bounds.B-v*bounds.H(); }
 
+    Plot framed(float horizontalInset=18.f) const
+    {
+        g.FillRoundRect(colors.display,bounds,4.f);
+        g.DrawRoundRect(colors.controlEdge,bounds,4.f,nullptr,.8f*unit);
+        const auto box=bounds.GetHPadded(-horizontalInset*unit).GetVPadded(-18*unit);
+        return {g,box,colors,unit,sampleRate};
+    }
+
     void grid(int columns=16,int zero=2) const
     {
         for(int i=0;i<=columns;++i)
@@ -79,9 +87,11 @@ struct Plot
     }
 };
 
+enum class PreviewFrame { single, custom };
+
 // iPlug updates linked values on automation, parameter edits and state
 // recall. Only the EQ also depends on the output rate published at reset.
-template<std::size_t N>
+template<std::size_t N,PreviewFrame frame=PreviewFrame::single>
 class SectionPreview final : public IControl
 {
     using DrawPlot=void(*)(const Plot&,std::array<float,N>);
@@ -116,10 +126,8 @@ public:
         }
         const auto colors=controlAppearance(*this);
         const float unit=1.f/std::min(1.f,g.GetDrawScale());
-        const auto box=mRECT.GetPadded(-1.f);
-        g.FillRoundRect(colors.display,box,4.f);
-        g.DrawRoundRect(colors.controlEdge,box,4.f,nullptr,.8f*unit);
-        drawPlot({g,box.GetPadded(-18*unit),colors,unit,lastRate},values);
+        const Plot area{g,mRECT.GetPadded(-1.f),colors,unit,lastRate};
+        drawPlot(frame==PreviewFrame::single ? area.framed() : area,values);
     }
 };
 
@@ -161,14 +169,14 @@ void oscillatorMix(const Plot& p,const OscillatorPreview& wave)
     if(wave.showDirect)
     {
         const float y=p.bounds.T-10*u;
-        p.g.DrawLine(muted,p.x(.28f)-46*u,y,p.x(.28f)-33*u,y,nullptr,1.5f*u);
-        p.g.DrawLine(ink,p.x(.77f)-43*u,y,p.x(.77f)-30*u,y,nullptr,2*u);
-        p.label(.28f,"UNLINKED",muted,true);
+        p.g.DrawLine(muted,p.x(.77f)-46*u,y,p.x(.77f)-33*u,y,nullptr,1.5f*u);
+        p.g.DrawLine(ink,p.x(.23f)-43*u,y,p.x(.23f)-30*u,y,nullptr,2*u);
+        p.label(.77f,"UNLINKED",muted,true);
         p.trace(muted.WithOpacity(.58f),[&](float x) {
             return .5f+scale*wave.direct[int(x*wave.steps)];
         },std::nullopt);
     }
-    p.label(wave.showDirect ? .77f : .5f,"MIX  (C4)",ink,true);
+    p.label(wave.showDirect ? .23f : .5f,"MIX  (C4)",ink,true);
 
     // A strong FM signal can trigger resets on consecutive frames. Keep
     // the first mark in each cluster so the trace stays readable.
@@ -199,71 +207,73 @@ void oscillatorMix(const Plot& p,const OscillatorPreview& wave)
 void oscillatorSources(const Plot& p,const OscillatorPreview::Values& values,const OscillatorPreview& wave)
 {
     const float u=p.unit;
-    const float lane=std::clamp(p.bounds.W()*.14f,52*u,86*u);
-    const float gap=lane*.45f;
-    const float width=(p.bounds.W()-lane-gap)/3;
-    const float left=p.bounds.L;
-    const auto plus=[&](float x) {
-        const float y=p.bounds.MH();
+    const bool compact=p.bounds.H()<90*u;
+    const float lane=std::clamp(p.bounds.W()*.18f,48*u,86*u);
+    const float gap=lane*.4f;
+    auto pair=p,sub=p;
+    if(compact)
+    {
+        // In a shallow window the Sub sketch fits beside the main pair.
+        const float width=(p.bounds.W()-lane-gap)/2.65f;
+        sub.bounds.L=p.bounds.R-.65f*width;
+        pair.bounds.R=sub.bounds.L-gap;
+    }
+    else
+    {
+        // Give the two linked sources the same scale, with a smaller Sub
+        // strip centered under both. Its label sits alongside the trace.
+        const float height=p.bounds.H()*.30f;
+        const float width=std::min(174*u,p.bounds.W()*.43f);
+        sub.bounds.B+=7*u;
+        sub.bounds.T=sub.bounds.B-height;
+        sub.bounds.L=p.bounds.MW()-width/2+20*u;
+        sub.bounds.R=sub.bounds.L+width;
+        pair.bounds.B=sub.bounds.T-12*u;
+    }
+    auto first=pair,second=pair,links=pair;
+    first.bounds.R=links.bounds.L=pair.bounds.MW()-lane/2;
+    second.bounds.L=links.bounds.R=pair.bounds.MW()+lane/2;
+    const auto plus=[&](float x,float y) {
         p.g.DrawLine(p.colors.muted,x-5*u,y,x+5*u,y,nullptr,1.6f*u);
         p.g.DrawLine(p.colors.muted,x,y-5*u,x,y+5*u,nullptr,1.6f*u);
     };
-    auto links=p;
-    links.bounds.L=left+width;
-    links.bounds.R=links.bounds.L+lane;
     if(wave.fmActive || wave.syncActive || wave.ringActive) oscillatorLinks(links,wave);
-    else if(wave.sourceActive[0] && wave.sourceActive[1]) plus(links.bounds.MW());
-    if(wave.sourceActive[2]) plus(p.bounds.R-width-gap/2);
+    else if(wave.sourceActive[0] && wave.sourceActive[1]) plus(links.bounds.MW(),links.bounds.MH());
+    if(wave.sourceActive[2]) plus(sub.bounds.L-(compact ? gap/2 : 46*u),sub.bounds.MH());
 
-    constexpr const char* names[]{"OSC 1","OSC 2","SUB"};
-    const float starts[]{left,links.bounds.R,p.bounds.R-width};
-    for(int i=0;i<3;++i)
-    {
-        auto part=p;
-        part.bounds.L=starts[i];
-        part.bounds.R=starts[i]+width;
-        const auto color=i==1 ? p.colors.displayText : p.colors.accent;
-        const auto ink=wave.sourceActive[i] ? color : p.colors.muted.WithOpacity(.55f);
-        part.label(.5f,names[i],wave.sourceActive[i] ? color : p.colors.muted,true);
+    const auto sketch=[&](Plot part,int i,const char* name,IColor color) {
+        // Keep the two-cycle trace endpoints on the grid edges at any zoom.
+        part.bounds=p.g.GetPixelSnapped(part.bounds);
+        const auto title=wave.sourceActive[i] ? color : p.colors.muted;
+        if(i==2 && !compact)
+        {
+            const float x=part.bounds.L-22*u,y=part.bounds.MH();
+            p.g.DrawText(IText(12*u,title,"Synth1XUIBold"),name,IRECT(x-16*u,y-9*u,x+16*u,y+9*u));
+        }
+        else part.label(.5f,name,title,true);
         part.grid(8);
+        const auto ink=wave.sourceActive[i] ? color : p.colors.muted.WithOpacity(.55f);
         part.trace(ink,[&](float x) {
             const float phase=std::min(2*x,std::nextafter(2.f,0.f));
             return .5f+.46f*wavePreview(OscillatorPreview::parameters[i],int(values[i]),phase,values[3]);
         });
-    }
+    };
+    sketch(first,0,"OSC 1",p.colors.accent);
+    sketch(second,1,"OSC 2",p.colors.displayText);
+    sketch(sub,2,"SUB",p.colors.accent);
 }
 
 void oscillators(const Plot& p,OscillatorPreview::Values values)
 {
     const OscillatorPreview wave(values);
     const float u=p.unit;
+    const float x=p.x(.45f),y=p.bounds.MH();
     auto sources=p,mix=p;
-    const auto divider=p.colors.muted.WithOpacity(.42f);
-    const auto arrow=p.colors.displayText;
-    // A tall preview gives the time axis an entire row. Otherwise the
-    // two-cycle source sketches feed a wider plot on their right.
-    if(p.bounds.H()>=150*u)
-    {
-        const float y=p.bounds.T+(p.bounds.H()-42*u)*.42f+16*u;
-        const float x=p.bounds.MW();
-        sources.bounds.B=y-16*u;
-        mix.bounds.T=y+26*u;
-        p.g.DrawLine(divider,p.bounds.L,y,x-12*u,y,nullptr,u);
-        p.g.DrawLine(divider,x+12*u,y,p.bounds.R,y,nullptr,u);
-        p.g.FillTriangle(arrow,x-6*u,y-3*u,x+6*u,y-3*u,x,y+4*u);
-    }
-    else
-    {
-        const float x=p.x(.55f),y=p.bounds.MH();
-        sources.bounds.R=x-18*u;
-        mix.bounds.L=x+18*u;
-        p.g.DrawLine(divider,x,p.bounds.T,x,y-12*u,nullptr,u);
-        p.g.DrawLine(divider,x,y+12*u,x,p.bounds.B,nullptr,u);
-        p.g.FillTriangle(arrow,x-3*u,y-6*u,x-3*u,y+6*u,x+4*u,y);
-    }
-
-    oscillatorSources(sources,values,wave);
-    oscillatorMix(mix,wave);
+    sources.bounds.R=x-10*u;
+    mix.bounds.L=x+10*u;
+    oscillatorSources(sources.framed(12),values,wave);
+    p.g.FillTriangle(p.colors.displayText,x-3*u,y-6*u,x-3*u,y+6*u,x+4*u,y);
+    oscillatorMix(mix.framed(),wave);
 }
 
 template<bool Amplifier>
@@ -547,7 +557,8 @@ void attachSectionPreviews(IGraphics& g,const std::atomic<int>& outputRate)
 {
     // Panel indices follow editorPanels(). Each renderer receives just its
     // source dials, in the order specified here.
-    g.AttachControl(new SectionPreview<OscillatorPreview::parameters.size()>(OscillatorPreview::parameters,oscillators),previewTag);
+    using OscillatorDisplay=SectionPreview<OscillatorPreview::parameters.size(),PreviewFrame::custom>;
+    g.AttachControl(new OscillatorDisplay(OscillatorPreview::parameters,oscillators),previewTag);
     g.AttachControl(new SectionPreview<8>({14,19,20,21,15,16,17,18},filter),previewTag+1);
     g.AttachControl(new SectionPreview<4>({25,26,27,28},envelope<true>),previewTag+2);
     g.AttachControl(new SectionPreview<5>({57,42,43,44,67},lfo<42>),previewTag+3);
