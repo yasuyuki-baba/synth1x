@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "editor/EffectsPreview.h"
 #include "dsp/ChorusKernel.h"
+#include "dsp/Equalizer.h"
 #include "dsp/Phaser.h"
 #include <complex>
 #include <numbers>
@@ -18,6 +19,42 @@ TEST(EffectsPreview, PeakFollowsDisplayedFrequencyGainAndBandwidth)
     EXPECT_GT(boost.decibels(centre+.1f),narrow.decibels(centre+.1f));
     EXPECT_LT(EqualizerPreview(64,64,64,0).decibels(1),-39.f);
     EXPECT_LT(EqualizerPreview(64,64,64,127).decibels(0),-50.f);
+}
+
+TEST(EffectsPreview, EqualizerCurveMatchesProcessedSinesAtTheHostRate)
+{
+    // Tone 64 bypasses at 32 kHz and rolls off at higher rates. Also
+    // cover fractional transitions and both ends of the peak frequency range.
+    struct Dials {float frequency,level,q,tone;};
+    constexpr Dials cases[]{
+        {64,64,64,64},{64,64,64,64.5f},
+        {110.5f,88.5f,78.5f,64.125f},{105.5f,20,40.5f,64.875f},
+        {40,72,64,0},{127,118,90,127},{0,110,127,44.25f},{127,0,0,120.5f}
+    };
+    for(int rate:{32000,44100,48000,96000})
+    for(const auto [frequency,level,q,tone]:cases)
+    {
+        const EqualizerPreview graph(frequency,level,q,tone,float(rate));
+        for(double hz:{20.,100.,1000.,5000.,10000.,15000.,20000.})
+        {
+            if(hz>=rate/2) continue;
+            SCOPED_TRACE(::testing::Message()<<"rate="<<rate<<" frequency="<<frequency<<" tone="<<tone<<" Hz="<<hz);
+            synth1x::dsp::Equalizer eq;
+            eq.prepare(float(rate));
+            eq.setParams({level/127.f,q/127.f,tone/127.f,frequency/127.f});
+            double inputPower=0.,outputPower=0.;
+            for(int i=0;i<rate/2;++i)
+            {
+                const float input=float(.01*std::sin(2.*std::numbers::pi*hz*i/rate));
+                const float output=eq.processSample(input);
+                if(i<rate/4) continue;
+                inputPower+=double(input)*input;
+                outputPower+=double(output)*output;
+            }
+            const double measured=10.*std::log10(outputPower/inputPower);
+            EXPECT_NEAR(graph.decibels(float(std::log10(hz/20.)/3.)),measured,.02);
+        }
+    }
 }
 
 TEST(EffectsPreview, DelayRepeatsRespectStereoRoutingAndFeedback)

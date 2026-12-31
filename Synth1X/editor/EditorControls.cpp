@@ -287,7 +287,7 @@ void PanelKnobControl::OnResize() {
 void PanelKnobControl::DrawValue(IGraphics& g,bool mouseOver) {
     if (mouseOver && !IsDisabled()) g.FillRect(COLOR_TRANSLUCENT,mValueBounds);
     if (!mStyle.showValue) return;
-    const auto value=synth1x::editor::editorValueDisplay(GetParamIdx(),GetParam()->FromNormalized(GetValue()));
+    const auto value=editorValueDisplay(GetParamIdx(),GetParam()->FromNormalized(GetValue()),valueMode);
     const auto blend=GetBlend();
     auto text=mStyle.valueText;
     if(tabbed) text=text.WithSize(fittedSize(g,text,value.c_str(),mValueBounds.W()-4));

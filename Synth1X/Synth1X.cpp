@@ -109,6 +109,7 @@ void Synth1X::OnReset()
     if (GetSampleRate() > 0 && GetBlockSize() > 0)
     {
         processor.prepare(GetSampleRate(), GetBlockSize());
+        editorSampleRate.store(static_cast<int>(GetSampleRate()),std::memory_order_relaxed);
         SetTailSize(static_cast<int>(std::min<double>(std::numeric_limits<int>::max(),
             std::ceil(GetSampleRate()*synth1x::host::ProcessorBridge::tailLengthSeconds))));
         syncQualityLatency();

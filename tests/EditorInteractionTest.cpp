@@ -176,7 +176,7 @@ TEST(EditorInteraction, EffectKnobLabelsFollowTheSelectedType)
     const Labels drive {"Drive","Tone","Output"};
     const Labels phaser {"Depth","Rate","Feedback"};
     const std::array<Labels,10> expected {
-        drive,drive,drive,Labels{"Rate","Bit Depth","Mix"},Labels{"Frequency",nullptr,"Mix"},
+        drive,drive,drive,Labels{"Hold","Bit Depth","Mix"},Labels{"Frequency",nullptr,"Mix"},
         Labels{"Comp","Attack","Output"},phaser,phaser,phaser,phaser
     };
     synth1x::host::ProcessorBridge processor;

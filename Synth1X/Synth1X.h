@@ -77,7 +77,7 @@ private:
     void syncQualityLatency();
     void refreshOversampling();
     void refreshDelayTiming();
-    void refreshEffectLabels(iplug::igraphics::IGraphics& graphics);
+    void refreshKnobDisplays(iplug::igraphics::IGraphics& graphics);
     void showOversamplingMenu(iplug::igraphics::IControl* caller);
     void requestEditorScale(float scale);
     void reconcileEditorWindowSize();
@@ -87,6 +87,7 @@ private:
     bool editorPreferencesLoaded=false;
     bool reconcileEditorScale=false;
     int displayedOversampling=0;
+    std::atomic<int> editorSampleRate{48000};
     std::unique_ptr<iplug::igraphics::IPopupMenu> qualityMenu;
 #ifndef OS_IOS
     bool synthSectionTabs=false;

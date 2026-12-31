@@ -38,36 +38,16 @@ struct ChorusPreview
     float tapMs(int tap,float cycles) const;
 };
 
-// Nominal peak and one-pole tone curves. The readout uses the same dial
-// scales. The preview deliberately has no dependency on host sample rate.
+// Digital response of the cascaded peak and tone stages at the host rate.
 class EqualizerPreview
 {
 public:
-    EqualizerPreview(float frequency,float level,float q,float tone)
-    {
-        centre=50.f*std::pow(320.f,frequency/127.f);
-        quality=std::pow(10.f,q/127.f);
-        const float power=std::pow(10.f,(level-64.f)*5.f/127.f);
-        numerator=std::max(1.f,power);
-        denominator=std::max(1.f,1.f/power);
-        // Tone switches from low-pass to high-pass between dials 64 and 65.
-        lowPass=200.f*std::pow(110.f,std::min(tone,64.f)/64.f);
-        highPass=10.f*std::pow(800.f,std::max(tone-64.f,1.f)/64.f);
-        blend=std::clamp(tone-64.f,0.f,1.f);
-    }
-
-    float decibels(float x) const
-    {
-        const float hz=20.f*std::pow(1000.f,x); // 20 Hz to 20 kHz
-        const float offset=quality*(hz/centre-centre/hz);
-        const float peak=(offset*offset+numerator)/(offset*offset+denominator);
-        const float low=hz/lowPass, high=highPass/hz;
-        const float tone=std::lerp(1.f/(1.f+low*low),1.f/(1.f+high*high),blend);
-        return 10.f*std::log10(peak*tone);
-    }
-
+    EqualizerPreview(float frequency,float level,float q,float tone,float rate=48000.f);
+    float decibels(float x) const;
 private:
-    float centre,quality,numerator,denominator,lowPass,highPass,blend;
+    double radiansPerHz;
+    std::array<double,5> peak{1.};
+    double toneB0=1.,toneB1{},toneFeedback{};
 };
 
 struct DelayRepeat

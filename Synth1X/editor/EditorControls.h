@@ -5,9 +5,11 @@
 #include "IControls.h"
 #include "editor/EditorLayout.h"
 #include "editor/EditorTypography.h"
+#include "editor/EditorValueDisplay.h"
 #include "editor/EditorPalette.h"
 #include "editor/EditorPresetDisplay.h"
 #include "host/PatchCatalog.h"
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -19,7 +21,7 @@ namespace synth1x::editor::native
 using namespace iplug;
 using namespace iplug::igraphics;
 
-void attachSectionPreviews(IGraphics& graphics);
+void attachSectionPreviews(IGraphics& graphics,const std::atomic<int>& outputRate);
 
 // Compose the SDK momentary-button lifecycle with application callbacks.
 class ActionButtonControl : public IVButtonControl
@@ -118,6 +120,12 @@ public:
         return tabbed ? mRECT.Contains(x,y) : IVKnobControl::IsHit(x,y);
     }
     PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style);
+    void setValueMode(EditorValueMode mode)
+    {
+        if(mode==valueMode) return;
+        valueMode=mode;
+        SetDirty(false);
+    }
     void OnMouseDblClick(float x,float y,const IMouseMod& mod) override;
     void OnResize() override;
     void DrawValue(IGraphics& graphics,bool mouseOver) override;
@@ -126,6 +134,7 @@ public:
     void DrawIndicatorTrack(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
 private:
     bool tabbed=false;
+    EditorValueMode valueMode=EditorValueMode::normal;
     void resizeSynthKnob(IGraphics& graphics,float scale,bool detail);
 };
 

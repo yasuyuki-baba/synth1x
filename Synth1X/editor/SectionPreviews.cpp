@@ -21,6 +21,7 @@ struct Plot
     IRECT bounds;
     NativeAppearance colors;
     float unit;
+    int sampleRate;
 
     float x(float u) const { return bounds.L+u*bounds.W(); }
     float y(float v) const { return bounds.B-v*bounds.H(); }
@@ -79,14 +80,17 @@ struct Plot
 };
 
 // iPlug updates linked values on automation, parameter edits and state
-// recall. Passive controls need no polling, timers or audio-thread data.
+// recall. Only the EQ also depends on the output rate published at reset.
 template<std::size_t N>
 class SectionPreview final : public IControl
 {
     using DrawPlot=void(*)(const Plot&,std::array<float,N>);
     DrawPlot drawPlot;
+    const std::atomic<int>* outputRate;
+    int lastRate=48000;
 public:
-    SectionPreview(std::array<int,N> parameters,DrawPlot draw) : IControl(IRECT()),drawPlot(draw)
+    SectionPreview(std::array<int,N> parameters,DrawPlot draw,const std::atomic<int>* rate=nullptr)
+        : IControl(IRECT()),drawPlot(draw),outputRate(rate)
     {
         mIgnoreMouse=true;
         SetNVals(N);
@@ -94,8 +98,15 @@ public:
         Hide(true);
     }
 
+    bool IsDirty() override
+    {
+        return IControl::IsDirty() || (outputRate && !IsHidden()
+            && outputRate->load(std::memory_order_relaxed)!=lastRate);
+    }
+
     void Draw(IGraphics& g) override
     {
+        if(outputRate) lastRate=outputRate->load(std::memory_order_relaxed);
         std::array<float,N> values{};
         for(int i=0;i<NVals();++i) values[i]=float(GetParam(i)->FromNormalized(GetValue(i)));
         const auto colors=controlAppearance(*this);
@@ -103,7 +114,7 @@ public:
         const auto box=mRECT.GetPadded(-1.f);
         g.FillRoundRect(colors.display,box,4.f);
         g.DrawRoundRect(colors.controlEdge,box,4.f,nullptr,.8f*unit);
-        drawPlot({g,box.GetPadded(-18*unit),colors,unit},values);
+        drawPlot({g,box.GetPadded(-18*unit),colors,unit,lastRate},values);
     }
 };
 
@@ -197,15 +208,17 @@ void filter(const Plot& p,std::array<float,8> values)
 }
 
 template<int Wave>
-void lfo(const Plot& p,std::array<float,4> values)
+void lfo(const Plot& p,std::array<float,5> values)
 {
-    const auto [enabled,shape,rate,amount]=values;
+    const auto [enabled,shape,rate,amount,tempo]=values;
+    const LfoRateDisplay clock(rate,tempo!=0);
     const auto ink=Wave==42 ? p.colors.accent : p.colors.displayText;
     // Show the complete shape behind the amount-scaled trace. Compress the
     // rate range for legibility, without implying a time or tempo scale.
-    const float cycles=1.f+rate/32.f+((shape==3 || shape==4) ? 4.f : 0.f);
+    const float cycles=clock.cycles+((shape==3 || shape==4) ? 4.f : 0.f);
     const auto sample=[&](float u) {return .46f*wavePreview(Wave,int(shape),u*cycles);};
     p.grid();
+    p.label(.5f,((tempo ? "SYNC  " : "RATE  ")+clock.value).c_str(),p.colors.muted,true);
     if(amount<127)
         p.trace(p.colors.muted.WithOpacity(.42f),[&](float u){return .5f+sample(u);});
     p.trace(enabled ? ink : p.colors.muted,[&](float u){return .5f+sample(u)*amount/127.f;});
@@ -319,6 +332,12 @@ void effect(const Plot& p,std::array<float,5> values)
     p.grid(12);
     p.label(.1f,"IN -12.0 dB",reference,true);
     p.label(.9f,output.c_str(),ink,true);
+    if(type==3 && p.bounds.W()>340*p.unit)
+    {
+        constexpr auto mode=EditorValueMode::decimator;
+        const auto settings=editorValueDisplay(79,first,mode)+"  /  "+editorValueDisplay(80,second,mode);
+        p.label(.5f,settings.c_str(),p.colors.muted,true);
+    }
     p.label(.03f,"0 ms",p.colors.muted);
     p.label(.96f,"10.7 ms",p.colors.muted);
     p.trace(reference.WithOpacity(.7f),[&](float u){return .5f+wave.input[int(u*wave.steps)]*scale;},std::nullopt);
@@ -385,28 +404,31 @@ void delay(const Plot& p,std::array<float,6> values)
 void equalizer(const Plot& p,std::array<float,4> values)
 {
     const auto [frequency,level,q,tone]=values;
-    const EqualizerPreview eq(frequency,level,q,tone);
+    const EqualizerPreview eq(frequency,level,q,tone,p.sampleRate);
+    // Leave the area above Nyquist empty on the shared 20 Hz to 20 kHz axis.
+    const float end=std::clamp(std::log10(p.sampleRate/40.f)/3.f,0.f,1.f);
     p.grid(12);
-    p.trace(p.colors.displayText,[&](float u){return std::clamp(.5f+eq.decibels(u)/60.f,0.f,1.f);});
+    p.label(.5f,editorDecimal(p.sampleRate/1000.,p.sampleRate%1000 ? 1 : 0," kHz").c_str(),p.colors.muted,true);
+    p.trace(p.colors.displayText,[&](float u){return std::clamp(.5f+eq.decibels(u)/60.f,0.f,1.f);},.5f,end);
     frequencyLabels(p);
 }
 }
 
-void attachSectionPreviews(IGraphics& g)
+void attachSectionPreviews(IGraphics& g,const std::atomic<int>& outputRate)
 {
     // Panel indices follow editorPanels(). Each renderer receives just its
     // source dials, in the order specified here.
     g.AttachControl(new SectionPreview<4>({0,1,96,8},oscillators),previewTag);
     g.AttachControl(new SectionPreview<8>({14,19,20,21,15,16,17,18},filter),previewTag+1);
     g.AttachControl(new SectionPreview<4>({25,26,27,28},envelope<true>),previewTag+2);
-    g.AttachControl(new SectionPreview<4>({57,42,43,44},lfo<42>),previewTag+3);
-    g.AttachControl(new SectionPreview<4>({58,47,48,49},lfo<47>),previewTag+4);
+    g.AttachControl(new SectionPreview<5>({57,42,43,44,67},lfo<42>),previewTag+3);
+    g.AttachControl(new SectionPreview<5>({58,47,48,49,69},lfo<47>),previewTag+4);
     g.AttachControl(new SectionPreview<3>({38,94,39},voice),previewTag+5);
     g.AttachControl(new SectionPreview<5>({73,93,75,84,85},unison),previewTag+6);
     g.AttachControl(new SectionPreview<4>({59,31,32,34},arpeggiator),previewTag+7);
     g.AttachControl(new SectionPreview<5>({77,78,79,80,81},effect),previewTag+8);
     g.AttachControl(new SectionPreview<7>({66,64,52,53,54,55,56},chorus),previewTag+9);
     g.AttachControl(new SectionPreview<6>({65,82,36,37,35,83},delay),previewTag+10);
-    g.AttachControl(new SectionPreview<4>({61,62,63,60},equalizer),previewTag+11);
+    g.AttachControl(new SectionPreview<4>({61,62,63,60},equalizer,&outputRate),previewTag+11);
 }
 }

@@ -124,12 +124,17 @@ views start on **OSC**. In portrait the effects wrap into two rows on **All**.
 | Filter/Amp | Filter and amplifier | Filter frequency response and two ADSR envelopes with a shared key release marker and compressed timing |
 | Voice | Voice, unison and arpeggiator | Overlapping key presses, unison pitch and stereo positions, and an arpeggio on C, E and G |
 | Mod | Both LFOs | Full wave shape and amount-scaled modulation, with a compressed rate scale |
-| FX | Effect, chorus, delay and EQ | Effect input and output or phaser sweep, chorus tap movement, stereo repeats and the nominal EQ curve |
+| FX | Effect, chorus, delay and EQ | Effect input and output or phaser sweep, chorus tap movement, stereo repeats and the EQ response at the host sample rate |
 
 These diagrams illustrate settings. They update as parameters change, with no
 live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
+
+On **Mod**, each LFO shows its free-running rate in Hz. Turn on **Tempo**
+to see the period as a fraction of a whole note. **D** means dotted and
+**T** means triplet. The waveform stays at the same spacing while Rate moves
+within one of the 30 tempo divisions. **Key sync** only affects phase reset.
 
 On **Filter/Amp**, the filled curve shows the response at the base cutoff
 (**CUT**). The second curve shows the response at the peak of the filter
@@ -148,6 +153,10 @@ Disabled sections show their settings in muted colors.
   at 1x oversampling. Both traces share a vertical scale. The readouts show
   peak levels for this example. The three distortion modes include the tone
   filters. The compressor example starts at the onset of the signal.
+- **Decimator** shows the average hold interval in samples (**smp**) and
+  the effective bit depth of the wet signal. Hold can be fractional. Bit
+  Depth steps from 16 bits down to 1 bit. Numeric entry and automation use
+  the original 0–127 dials for these controls and both LFO rates.
 - **Phaser** shows the frequency response at the low and high ends of the
   sweep from 20 Hz to 20 kHz. The rate appears above the curves.
 - **Chorus** shows the delay of each tap before stereo mixing. At 1x the two
@@ -156,6 +165,9 @@ Disabled sections show their settings in muted colors.
   sweeps and compresses the rate scale. Read the delay range and rate above
   the graph. The feedback bar extends left for negative feedback and right
   for positive feedback.
+- **EQ** combines the peak and Tone responses at the output sample rate
+  shown above the graph. The curve stops at 20 kHz or half the sample rate,
+  whichever is lower. Until audio setup, the editor assumes 48 kHz.
 
 Previews appear only when the selected section has enough room for its
 controls. **FX** uses two columns on wide tablets even in portrait. Shorter

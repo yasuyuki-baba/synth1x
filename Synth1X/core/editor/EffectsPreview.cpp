@@ -1,6 +1,8 @@
 #include "EffectsPreview.h"
 #include "../dsp/ChorusKernel.h"
 #include "../dsp/MultiEffect.h"
+#include "../dsp/OutputTone.h"
+#include "../dsp/PeakEq.h"
 #include "../dsp/Phaser.h"
 #include <complex>
 #include <numbers>
@@ -86,5 +88,40 @@ float ChorusPreview::tapMs(int tap,float cycles) const
     // At 1x L and R share a tap. At 2x they are a quarter cycle apart.
     // The additional two taps at 4x mirror the first pair.
     return delayMs+excursionMs*std::sin(float(twoPi)*(cycles-(voices==1 ? 0.f : .25f*tap)));
+}
+
+EqualizerPreview::EqualizerPreview(float frequency,float level,float q,float tone,float rate)
+{
+    // Both EQ stages use whole-Hz rates. A host can open the editor before setup.
+    rate=std::isfinite(rate) && rate>=1.f ? std::floor(rate) : sampleRate;
+    radiansPerHz=twoPi/rate;
+    if(level!=64.f)
+    {
+        dsp::PeakEq filter;
+        filter.prepare(rate);
+        filter.setDials(frequency,level,q);
+        const auto [hz,gain,quality,b0,b1,b2,a1,a2]=filter.snapshot();
+        peak={b0,b1,b2,a1,a2};
+    }
+
+    dsp::OutputTone stage;
+    stage.prepare(rate);
+    stage.setFractionalDial(tone);
+    if(stage.isBypassed()) return;
+    // Recover both numerator coefficients from the first two impulse
+    // samples. Between 64 and 65 the second tap changes sign continuously.
+    toneFeedback=stage.getFeedback();
+    toneB0=stage.process(1.f,0);
+    toneB1=stage.process(0.f,0)-toneFeedback*toneB0;
+}
+
+float EqualizerPreview::decibels(float x) const
+{
+    const double hz=20.*std::pow(1000.,x);
+    const auto z=std::polar(1.,-radiansPerHz*hz);
+    const auto [b0,b1,b2,a1,a2]=peak;
+    const auto peakGain=(b0+z*(b1+z*b2))/(1.+z*(a1+z*a2));
+    const auto toneGain=(toneB0+z*toneB1)/(1.-z*toneFeedback);
+    return float(20.*std::log10(std::max(1.e-8,std::abs(peakGain*toneGain))));
 }
 }

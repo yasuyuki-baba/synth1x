@@ -247,7 +247,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
             graphics->AttachControl(control,parameterTag+item.parameter);
         }
     }
-    attachSectionPreviews(*graphics);
+    attachSectionPreviews(*graphics,editorSampleRate);
     // Group tempo and actual stereo tap times directly below Delay Time.
     const auto timingBounds=synth1x::editor::editorDelayTimingBounds;
     for(int line=0;line<3;++line)
@@ -259,7 +259,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         graphics->AttachControl(timing,delayTimingTag+line);
     }
     refreshDelayTiming();
-    refreshEffectLabels(*graphics);
+    refreshKnobDisplays(*graphics);
     for(std::size_t panelIndex=0;panelIndex<synth1x::editor::editorMidiPanels().size();++panelIndex)
     {
         const auto& section=synth1x::editor::editorMidiPanels()[panelIndex];
@@ -430,14 +430,26 @@ void Synth1X::showPage(int next)
     }
 }
 
-void Synth1X::refreshEffectLabels(IGraphics& graphics)
+void Synth1X::refreshKnobDisplays(IGraphics& graphics)
 {
+    using namespace synth1x::editor;
+    // Repaint dependent values on a selector change, including A/B and host recall.
+    const auto refreshRate=[&](int rate,int tempo) {
+        if(auto* control=graphics.GetControlWithTag(parameterTag+rate))
+            control->As<PanelKnobControl>()->setValueMode(processor.normalizedValue(tempo)!=0
+                ? EditorValueMode::tempoSync : EditorValueMode::normal);
+    };
+    refreshRate(43,67);
+    refreshRate(48,69);
+
     const auto& type=processor.parameter(78);
-    const auto labels=synth1x::editor::editorEffectKnobLabels(
-        type.minimum+processor.normalizedValue(78)*(type.maximum-type.minimum));
+    const double source=type.minimum+processor.normalizedValue(78)*(type.maximum-type.minimum);
+    const auto labels=editorEffectKnobLabels(source);
+    const auto mode=editorEffectType(source)==3 ? EditorValueMode::decimator : EditorValueMode::normal;
     for (std::size_t index=0; index<labels.size(); ++index)
         if (auto* control=graphics.GetControlWithTag(parameterTag+79+static_cast<int>(index))) {
             auto* knob=control->As<PanelKnobControl>();
+            knob->setValueMode(mode);
             const bool unused=labels[index]==nullptr;
             const auto* label=unused ? "Unused" : labels[index];
             if (std::string_view(knob->GetLabelStr())!=label) {
@@ -557,7 +569,7 @@ void Synth1X::OnIdle()
     pollLibraryJob();
     pollMidiProgram();
     if (auto* graphics=GetUI())
-        refreshEffectLabels(*graphics);
+        refreshKnobDisplays(*graphics);
     const bool modified = browser.modified(processor);
     if (modified != lastModified)
     {

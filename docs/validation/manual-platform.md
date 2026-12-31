@@ -65,15 +65,24 @@ five filter types. Move Env depth through 63 and check that the ENV marker
 crosses CUT from left to right. Changing Attack should reshape only the
 filter envelope.
 
+On **Mod**, toggle Tempo independently on both LFOs. Check that Rate and
+the graph change from Hz to a musical division together. Move Rate slowly
+within one division, then across its boundary. Check that Key sync leaves
+the units unchanged.
+
 On **FX**, enable Effect and Chorus. Switch Effect through all ten types.
 Check that the right knob reads Output for distortion and compression, Mix
 for Decimator and Ring Modulator, and Feedback for phasers. Switch between
 **All** and **FX** and recall another sound with A/B. Check that the label
 follows the selected effect and fits the available width.
+For Decimator, sweep Hold from 1 to 128 samples and Bit Depth from 16 to
+1 bit. Switch back to distortion and check that the units disappear.
 Check that the phasers show sweep endpoints and that the other types show
 input and output. Raise Chorus Depth and switch Voices between 1x, 2x and
 4x. Check the tap count, then move Feedback across 64 and watch the bar
 reverse. Disable each section and check that its preview dims.
+With EQ Level and Tone at 64, switch the host from 44.1 to 96 kHz. Check
+that the rate above the EQ graph updates and the high end rolls off less.
 
 ## Library and keyboard interaction
 
