@@ -1161,11 +1161,12 @@ void Synth1X::savePreset(PresetAction action)
                     [this, lifetime, exportText](const WDL_String& exact, const WDL_String&) {
                         if (lifetime.expired() || !exact.GetLength()) return;
                         const std::filesystem::path file(std::u8string(exact.Get(), exact.Get() + exact.GetLength()));
-                        if (synth1x::host::libraryExtension(file) == synth1x::presetExtension)
+                        const auto name = synth1x::host::libraryPathUtf8(file.filename());
+                        if (!name.empty() && synth1x::editor::presetSaveFilename(name) == name)
                             writePreset(file, false, nullptr, exportText);
                         else
                         {
-                            browserStatus = "Keep the .sy1x.xml suffix when exporting.";
+                            browserStatus = "Enter a valid preset name with the .sy1x.xml suffix.";
                             refreshBrowser();
                         }
                     });
@@ -1208,10 +1209,15 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
     const auto root = catalog.root();
     const auto title = source ? currentPatch : std::string{};
     // The picker, confirmation and worker can each outlive the catalog entry.
-    const auto original = source && source->file != destination
-        ? std::make_shared<const synth1x::host::CatalogPatch>(*source) : nullptr;
+    const auto original = source ? std::make_shared<const synth1x::host::CatalogPatch>(*source) : nullptr;
+    const bool converting = original && original->file != destination;
     std::error_code error;
-    const bool replace = std::filesystem::exists(destination, error);
+    if (original && !std::filesystem::is_regular_file(std::filesystem::symlink_status(original->file, error)))
+    {
+        savePreset(PresetAction::saveAs);
+        return;
+    }
+    const bool replace = (original && !converting) || std::filesystem::exists(destination, error);
     if (error)
     {
         browserStatus = error.message();
@@ -1257,8 +1263,9 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
                                         job.savedBaseline = snapshot.baseline;
                                         if (original)
                                         {
-                                            job.replacedId = original->id;
-                                            job.catalog.replaceTextPatch(*original, text, job.savedId, job.error);
+                                            if (job.catalog.saveLocalPatch(*original, text, job.savedId, job.error) &&
+                                                job.savedId != original->id)
+                                                job.replacedId = original->id;
                                         }
                                         else
                                             job.catalog.saveFile(relative, text, replace, job.savedId, job.error);
@@ -1274,16 +1281,16 @@ void Synth1X::writePreset(const std::filesystem::path& destination, bool confirm
             refreshBrowser();
         }
     };
-    if (original && replace)
+    if (converting && replace)
     {
         browserStatus = "The .sy1x.xml file already exists. Use Save as.";
         refreshBrowser();
         return;
     }
-    if (original || (confirm && replace))
+    if (converting || (confirm && replace))
     {
         const std::weak_ptr<int> lifetime = dialogLifetime;
-        const auto message = original
+        const auto message = converting
             ? "Convert " + synth1x::host::libraryPathUtf8(original->file.filename()) + " to " +
               synth1x::host::libraryPathUtf8(destination.filename()) +
               "?\n\nThis saves your edits and removes the old .sy1 file. Use Save as... to keep both."

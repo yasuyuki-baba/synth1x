@@ -361,6 +361,26 @@ TEST(EditorPresetFile, PickerNamesKeepOneCompoundSuffix)
     EXPECT_TRUE(presetSaveFilename(std::string(247, 'a')).empty());
 }
 
+TEST(EditorPresetFile, NewPresetsAndSubfoldersUsePortableNames)
+{
+    for (const auto* name : {"CON", "aux.Sy1X.Xml", "NuL", "pRn", "CONIN$", "conout$", "COM1",
+                            "Lpt9.bank", "com\xc2\xb9", "LPT\xc2\xb2", "com\xc2\xb3", "aux .pad", ".Hidden", " Pad",
+                            "Pad.", "Pad ", "Pad?.sy1x.xml", "Pad|Lead", "Sub/../Lead"})
+    {
+        SCOPED_TRACE(name);
+        EXPECT_TRUE(presetSaveFilename(name).empty());
+        EXPECT_TRUE(libraryPresetPath(name, "").empty());
+        EXPECT_TRUE(libraryPresetPath("Lead", std::string("Live/") + name).empty());
+        const auto suggestion = suggestedPresetName(name);
+        EXPECT_FALSE(presetSaveFilename(suggestion).empty());
+        EXPECT_FALSE(libraryPresetPath(suggestion, "").empty());
+    }
+    EXPECT_EQ(suggestedPresetName("CON.sy1"), "_CON");
+    EXPECT_EQ(presetSaveFilename("Aux Pad"), "Aux Pad.sy1x.xml");
+    EXPECT_EQ(libraryPresetPath("Com10", "LPT Bank"), "LPT Bank/Com10.sy1x.xml");
+    EXPECT_EQ(presetSaveFilename("透明"), "透明.sy1x.xml");
+}
+
 TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTargets)
 {
     const auto overlaps=[](EditorBounds a,EditorBounds b) {

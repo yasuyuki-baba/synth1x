@@ -203,6 +203,9 @@ A filename conflict offers **Replace**, **Keep both** or **Skip**, with an
 apply-to-all option. **Keep both** numbers the copy before the full suffix,
 as in `Warm Pad (2).sy1x.xml`. Source text and sound titles do not determine
 collisions. Two different filenames may intentionally contain identical sounds.
+**Replace** keeps the existing file if the incoming patch is unreadable or
+the incoming bank contains no readable sounds. In a mixed bank, playable
+sounds remain available and invalid entries show individual errors.
 
 After registration, the browser clears other filters and shows exactly that
 registration's item IDs, including the entries of registered archives. The registration
@@ -259,6 +262,10 @@ records. Also use **Save as...** for `.sy1` files that lack both a title and
 a version. Adding a title alone would change how Synth1X interprets the controls.
 
 **Save** and **Save as...** stage the complete file before publishing it.
+If another instance has changed a local patch since the last library scan,
+**Save** and **Rename...** stop before replacing it. Use **Save as...** to
+keep your edits in a new file. Use **Refresh** to see the other instance's
+changes before editing tags, favorites or Program Change assignments.
 A successful save selects and reveals the file and establishes a new baseline.
 Failed saves preserve the sounding state and its edit baseline.
 The current sound name shows `*` when its parameter values differ from the last

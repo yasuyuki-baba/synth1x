@@ -19,7 +19,7 @@ struct CatalogPatch {
     std::vector<PatchTagSuggestion> automaticTags;
     std::vector<std::string> hiddenTags;
     // XML is converted to compact text in the catalog. Keep the on-disk
-    // identity so an external edit cannot be lost during a rename.
+    // identity to detect stale saves, renames and metadata edits.
     LibraryDigest xmlDigest{};
     bool matchesFile(const std::string& bytes) const;
     std::filesystem::path renamedFile(const std::string& name) const;
@@ -57,7 +57,7 @@ public:
     bool registerFiles(const std::string&, const ResolveConflict&, PresetImportResult&);
     bool saveFile(const std::filesystem::path&, const std::string&, bool replace, std::string& id, std::string& error);
     // Explicit Save only. The caller keeps the original selection across the confirmation dialog.
-    bool replaceTextPatch(const CatalogPatch& original, const std::string& xml, std::string& id, std::string& error);
+    bool saveLocalPatch(const CatalogPatch& original, const std::string& xml, std::string& id, std::string& error);
     bool canRename(const CatalogPatch& patch) const;
     bool renamePatch(const CatalogPatch& original, const std::string& name, std::string& id, std::string& error);
     bool setFavorite(const std::string& id, bool favorite, std::string& error);
@@ -79,7 +79,7 @@ public:
     std::vector<std::size_t> search(const CatalogFilter& filter) const;
 private:
     bool replaceLocalPatch(const CatalogPatch& original, const std::filesystem::path& destination,
-                           const std::string* convertedXml, std::string& id, std::string& error);
+                           const std::string* savedXml, std::string& id, std::string& error);
     std::filesystem::path directory, settings;
     std::vector<LibraryUrlSource> urls;
     std::unordered_set<std::filesystem::path> linkedFiles;

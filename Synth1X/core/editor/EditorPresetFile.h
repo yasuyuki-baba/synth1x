@@ -1,6 +1,5 @@
 #pragma once
 #include "serialization/PatchFileName.h"
-#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -26,7 +25,7 @@ inline std::string_view presetNameStem(std::string_view name)
 inline std::string presetSaveFilename(const std::string& name)
 {
     const auto stem = presetNameStem(name);
-    if (stem.find_first_not_of(' ') == stem.npos || stem.size() > maxPresetNameBytes) return {};
+    if (!validLibraryName(stem, maxPresetNameBytes)) return {};
     if (libraryFileExtension(name) == presetExtension) return name;
     return std::string(stem) + presetExtension;
 }
@@ -37,27 +36,24 @@ inline std::string suggestedPresetName(std::string title)
     title.resize(presetNameStem(title).size());
     for (auto& c : title)
         if (!presetFileCharacter(c)) c = '_';
-    if (title.size() > maxPresetNameBytes || title.find_first_not_of(' ') == std::string::npos) return "Untitled";
-    if (title.front() == '.') title.front() = '_';
-    return title;
+    if (title.find_first_not_of(' ') == std::string::npos) return "Untitled";
+    if (title.front() == '.' || title.front() == ' ') title.front() = '_';
+    if (title.back() == '.' || title.back() == ' ') title.back() = '_';
+    if (reservedLibraryName(title)) title.insert(0, "_");
+    return validLibraryName(title, maxPresetNameBytes) ? title : "Untitled";
 }
 
 // Libraries can contain nested banks such as Live/Pads.
 inline std::string libraryPresetPath(std::string name, std::string_view folder)
 {
-    const auto valid = [](std::string_view part) {
-        return !part.empty() && part.front() != '.' && part.find_first_not_of(' ') != std::string_view::npos &&
-               part.size() <= 255 &&
-               std::all_of(part.begin(), part.end(), presetFileCharacter);
-    };
     name.resize(presetNameStem(name).size());
-    if (!valid(name) || name.size() > maxPresetNameBytes) return {};
+    if (!validLibraryName(name, maxPresetNameBytes)) return {};
     std::string path;
     while (!folder.empty())
     {
         const auto separator = folder.find('/');
         const auto part = folder.substr(0, separator);
-        if (!valid(part)) return {};
+        if (!validLibraryName(part)) return {};
         path.append(part).append("/");
         if (separator == std::string_view::npos) break;
         folder.remove_prefix(separator + 1);

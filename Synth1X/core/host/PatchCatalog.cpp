@@ -1,5 +1,6 @@
 #include "PatchCatalog.h"
 #include "LibraryCapacity.h"
+#include "LibraryValidation.h"
 #include "LibraryFiles.h"
 #include "ProcessorBridge.h"
 #include "PatchTagInference.h"
@@ -89,13 +90,18 @@ TagOverrides overridesAt(const fs::path& root,const std::string& id) {
 }
 void requireCurrentSource(const CatalogPatch& patch)
 {
-    // Another instance may have converted the file while this one was open.
-    if (!patch.file.empty() && !fs::is_regular_file(fs::symlink_status(patch.file)))
+    if (patch.file.empty()) return; // Managed bank record.
+    if (!fs::is_regular_file(fs::symlink_status(patch.file)))
         throw std::runtime_error("This patch has moved. Refresh the library.");
+    // A rename can leave the old name available for a different preset.
+    if (libraryFileKind(patch.file) == LibraryFileKind::patch &&
+        !patch.matchesFile(read(patch.file, PatchLibrary::maximumPatchBytes)))
+        throw std::runtime_error("This patch has changed. Refresh the library.");
 }
 template<class Edit>
 void updateOverrides(const fs::path& root, CatalogPatch& patch, Edit edit) {
     // Other instances can edit either field of this sidecar between scans.
+    const SettingsWriteLock libraryLock(root, ".library.lock");
     const SettingsWriteLock lock(root / "tags");
     requireCurrentSource(patch);
     auto tags = overridesAt(root, patch.id);
@@ -150,14 +156,16 @@ struct PatchFileChange
     {
         if (before) {
             auto target = staging / std::to_string(index);
-            fs::rename(path, target);
+            // An in-place replacement must stay readable until the atomic write.
+            if (after) fs::copy_file(path, target);
+            else fs::rename(path, target);
             backup = std::move(target);
             if (read(backup, before->size()) != *before)
                 throw std::runtime_error("The library changed. Refresh and try again.");
         }
         if (after) {
             std::string error;
-            if (!writeLibraryFile(path, *after, false, error)) throw std::runtime_error(error);
+            if (!writeLibraryFile(path, *after, before.has_value(), error)) throw std::runtime_error(error);
             written = true;
         }
     }
@@ -165,6 +173,7 @@ struct PatchFileChange
     bool restore() const
     {
         try {
+            if (before && after && !written) return true; // The original never moved.
             if (written && fs::exists(fs::symlink_status(path))) {
                 if (read(path, after->size()) != *after) return false;
                 fs::remove(path);
@@ -362,8 +371,8 @@ bool PatchCatalog::reload(std::string& error) {
                 patch.automaticTags=found->second.tags;patch.error=found->second.error;++stats.reused;
             }else {
                 ++stats.rebuilt;
-                if(scratch.loadPatch(patch.patch.text,patch.error))
-                    patch.automaticTags=explainPatchTags(scratch.currentPatchName(),parseContinuousPatch(scratch.savePatch()).values);
+                if (auto resolved = resolveLibraryPatch(scratch, patch.patch.text, patch.error))
+                    patch.automaticTags = explainPatchTags(resolved->name, resolved->values);
             }
             std::ostringstream record;
             record<<std::quoted(patch.id)<<' '<<std::quoted(patch.patch.text)<<' '
@@ -459,10 +468,7 @@ bool CatalogPatch::matchesFile(const std::string& bytes) const
 
 fs::path CatalogPatch::renamedFile(const std::string& name) const
 {
-    if (file.empty() || name.empty() || name.front() == '.' || name.front() == ' ' ||
-        name.back() == ' ' || name.back() == '.' || reservedLibraryName(name) ||
-        !std::all_of(name.begin(), name.end(), presetFileCharacter))
-        return {};
+    if (file.empty() || !validLibraryName(name)) return {};
     const auto suffix = utf8(file.filename()).substr(utf8(libraryStem(file)).size());
     if (name.size() + suffix.size() > 255) return {};
     const auto filename = name + suffix;
@@ -486,18 +492,20 @@ bool PatchCatalog::renamePatch(const CatalogPatch& original, const std::string& 
     } catch (const std::exception& e) { error = e.what(); return false; }
 }
 
-bool PatchCatalog::replaceTextPatch(const CatalogPatch& original, const std::string& xml,
-                                    std::string& id, std::string& error)
+bool PatchCatalog::saveLocalPatch(const CatalogPatch& original, const std::string& xml,
+                                  std::string& id, std::string& error)
 {
     try {
-        if (libraryExtension(original.file) != ".sy1" || !isContinuousPatch(original.patch.text))
-            throw std::runtime_error("Only local Synth1X text presets can be converted. Use Save as.");
-        parseContinuousPatch(original.patch.text);
+        auto destination = original.file;
+        if (!isXmlPatchFile(destination)) {
+            if (libraryExtension(destination) != ".sy1" || !isContinuousPatch(original.patch.text))
+                throw std::runtime_error("Only local Synth1X presets can be saved in place. Use Save as.");
+            parseContinuousPatch(original.patch.text);
+            destination.replace_extension(presetExtension);
+        }
         if (xml.size() > PatchLibrary::maximumPatchBytes)
             throw std::runtime_error("The preset exceeds the file size limit.");
         parseXmlPatch(xml);
-        auto destination = original.file;
-        destination.replace_extension(presetExtension);
         return replaceLocalPatch(original, destination, &xml, id, error);
     } catch (const std::exception& e) { error = e.what(); return false; }
 }
@@ -532,10 +540,9 @@ void moveLibraryMetadata(std::vector<PatchFileChange>& changes, const fs::path& 
 }
 }
 
-// Rename edits only the on-disk title. Conversion is the only operation
-// that supplies a new sound, including edits from the active A/B slot.
+// Rename edits only the on-disk title. Save includes edits from the active A/B slot.
 bool PatchCatalog::replaceLocalPatch(const CatalogPatch& original, const fs::path& destination,
-                                     const std::string* convertedXml, std::string& id, std::string& error)
+                                     const std::string* savedXml, std::string& id, std::string& error)
 {
     try {
         requireRoot(directory);
@@ -549,7 +556,7 @@ bool PatchCatalog::replaceLocalPatch(const CatalogPatch& original, const fs::pat
         auto before = read(source, PatchLibrary::maximumPatchBytes);
         if (!original.matchesFile(before))
             throw std::runtime_error("The original preset changed. Refresh or use Save as.");
-        auto after = convertedXml ? *convertedXml : renamePatchTitle(before, utf8(libraryStem(destination)));
+        auto after = savedXml ? *savedXml : renamePatchTitle(before, utf8(libraryStem(destination)));
         if (after.size() > PatchLibrary::maximumPatchBytes)
             throw std::runtime_error("The preset exceeds the file size limit.");
 
@@ -566,7 +573,7 @@ bool PatchCatalog::replaceLocalPatch(const CatalogPatch& original, const fs::pat
         // A case-only rename on a case-insensitive volume can refer to the
         // original directory entry. Never retire a separate hard link.
         if (exists && source != destination &&
-            (convertedXml || !fs::equivalent(source, destination) || fs::hard_link_count(source) != 1))
+            (savedXml || !fs::equivalent(source, destination) || fs::hard_link_count(source) != 1))
             throw std::runtime_error("The preset file already exists. Choose another name.");
         for (const auto& record : LibraryUrlCache(root, settings).sources()) {
             const auto linked = root / record.filename;
@@ -576,9 +583,13 @@ bool PatchCatalog::replaceLocalPatch(const CatalogPatch& original, const fs::pat
         }
 
         std::vector<PatchFileChange> changes;
-        // Free the name first only for an in-place title or case change.
-        if (exists) changes.push_back({source, before, std::nullopt});
-        changes.push_back({destination, std::nullopt, after});
+        // Only a case change on a case-insensitive volume needs the old name freed first.
+        if (source == destination)
+            changes.push_back({source, before, after});
+        else {
+            if (exists) changes.push_back({source, before, std::nullopt});
+            changes.push_back({destination, std::nullopt, after});
+        }
         moveLibraryMetadata(changes, root, original.id, newId);
         if (!exists) changes.push_back({source, before, std::nullopt});
         const auto staging = createLibraryStagingDirectory(source);
@@ -637,6 +648,7 @@ bool PatchCatalog::assignProgram(int number, const std::string& id, std::string&
         const auto* patch = findPatch(id);
         if (!patch || !patch->error.empty() || !fs::is_regular_file(favorites(directory, id)))
             throw std::runtime_error("Choose a playable sound marked as a favorite.");
+        requireCurrentSource(*patch);
         if (id.size() > 32768)
             throw std::runtime_error("The sound identifier is too long to assign.");
         if (fs::exists(path))
@@ -650,6 +662,8 @@ bool PatchCatalog::clearProgram(int number, const std::string& expectedId, std::
     try {
         const auto path = programPath(directory, number);
         const SettingsWriteLock lock(directory, ".library.lock");
+        // Orphaned assignments can still be cleared after a refresh.
+        if (const auto* patch = findPatch(expectedId)) requireCurrentSource(*patch);
         if (expectedId.empty() || programId(path) != expectedId || !fs::remove(path))
             throw std::runtime_error("This Program Change assignment has changed.");
         error.clear();

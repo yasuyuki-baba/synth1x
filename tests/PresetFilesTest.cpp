@@ -145,6 +145,38 @@ TEST(PresetFiles, RecursiveScanFeedsCatalogSearchWithOriginalPathsAndErrors)
         invalid += !item.error.empty();
     EXPECT_EQ(invalid, 2);
 }
+TEST(PresetFiles, ArchiveReplaceRequiresAtLeastOneReadableSound)
+{
+    testfiles::Directory library, source;
+    const auto target = library.path / "Bank.zip", incoming = source.path / "Bank.zip";
+    ASSERT_TRUE(testfiles::zip(target, {{"A.sy1", patch}, {"B.sy1", patch}}));
+    const auto original = readLibraryFile(target, PatchLibrary::maximumBankBytes);
+    PresetFiles files(library.path);
+    const ResolveConflict replace = [](const auto&) { return ConflictChoice{FileConflict::replace}; };
+    const auto expectRejected = [&] {
+        const auto result = files.import(incoming, replace);
+        EXPECT_FALSE(result.errors.empty());
+        EXPECT_EQ(result.imported, 0u);
+        EXPECT_TRUE(result.ids.empty());
+        EXPECT_EQ(readLibraryFile(target, PatchLibrary::maximumBankBytes), original);
+        EXPECT_EQ(files.entries().size(), 2u);
+    };
+    write(incoming, "Broken");
+    expectRejected();
+    const std::string badHeader = "Bad\nver=113\n=Code\n19,12\n";
+    ASSERT_TRUE(testfiles::zip(incoming, {{"1.sy1", badHeader}, {"2.sy1x.xml", "<broken/>"}}));
+    expectRejected();
+
+    ASSERT_TRUE(testfiles::zip(incoming, {{"1.sy1", badHeader}, {"2.sy1", patch}}));
+    const auto mixed = files.import(incoming, replace);
+    EXPECT_EQ(mixed.imported, 1u);
+    EXPECT_EQ(mixed.errors.size(), 1u);
+    ASSERT_EQ(files.entries().size(), 2u);
+    EXPECT_FALSE(files.entries()[0].error.empty());
+    EXPECT_TRUE(files.entries()[1].error.empty());
+    EXPECT_EQ(files.entries()[1].text, patch);
+}
+
 TEST(PresetFiles, ZipImportStaysOneFileAndFiltersExactlyThisImport)
 {
     testfiles::Directory source, destination;

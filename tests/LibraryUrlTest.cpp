@@ -59,6 +59,7 @@ TEST(LibraryUrl, RejectsNonDirectLinksCredentialsBadEscapesAndUnsafeNames)
         "https://example.org/..%2fbank.zip", "https://example.org/a%5Cbank.zip",
         "https://example.org/.hidden.zip", "https://example.org/C%3Afile.sy1",
         "https://example.org/CON.zip", "https://example.org/lPt1.bank.zip",
+        "https://example.org/COM%C2%B9.sy1x.xml",
         "https://example.org/one two.zip", "https://example.org/%xx.zip", "https://example.org/%ff.zip",
         "https://example.org/test.sy1?a=%0d%0a", "https://example.org/bad%00file.zip"})
         EXPECT_THROW(parseLibraryUrl(url), std::runtime_error) << url;
@@ -95,6 +96,7 @@ TEST(LibraryUrl, RejectsBrokenDownloadsBeforeOfferingRegistration)
     EXPECT_THROW(DownloadedLibraryFile(single, ""), std::runtime_error);
     EXPECT_THROW(DownloadedLibraryFile(single, "<html>Sign in</html>"), std::runtime_error);
     EXPECT_THROW(DownloadedLibraryFile(single, "Broken\nver=999\n19,93\n"), std::runtime_error);
+    EXPECT_THROW(DownloadedLibraryFile(single, "Bad\nver=113\n=Code\n19,12\n"), std::runtime_error);
     EXPECT_THROW(DownloadedLibraryFile(single, std::string(single.limit + 1, 'x')), std::runtime_error);
 
     testfiles::Directory input;

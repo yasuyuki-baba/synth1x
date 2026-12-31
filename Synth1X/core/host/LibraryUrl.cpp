@@ -1,5 +1,6 @@
 #include "LibraryUrl.h"
 #include "LibraryFiles.h"
+#include "LibraryValidation.h"
 #include "PatchLibrary.h"
 #include "ProcessorBridge.h"
 #include "patch/PatchFormat.h"
@@ -58,8 +59,7 @@ bool containsSound(const PatchLibrary& bank)
     std::string error;
     for (const auto& patch : bank.patches())
     {
-        if (!patch.error.empty() || !scratch.loadPatch(patch.text, error) ||
-            scratch.currentPatchName().size() > PatchLibrary::maximumNameBytes)
+        if (!patch.error.empty() || !resolveLibraryPatch(scratch, patch.text, error))
             continue;
         // Legacy patches can consist of a title alone. A download needs more
         // evidence so a login page or a one-line server error cannot replace a bank.
@@ -114,8 +114,7 @@ LibraryUrl parseLibraryUrl(const std::string& text)
     }
     if (url.size() > 8192)
         throw std::runtime_error("The encoded URL is too long.");
-    if (name.empty() || name.size() > 255 || name.front() == '.' || name.front() == ' ' ||
-        name.find_first_of("/\\:*?\"<>|") != std::string::npos || reservedLibraryName(name))
+    if (!validLibraryName(name))
         throw std::runtime_error("The link needs a valid file name.");
     fs::path filename;
     try

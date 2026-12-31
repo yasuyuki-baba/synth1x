@@ -73,6 +73,36 @@ TEST(PatchCatalog, ImportAccumulatesAndSurvivesSourceRemovalAndNewInstance) {
     ASSERT_TRUE(registerSource(reopened,files.bank("Again.zip",{{"same.sy1",warm}}).string(),result,error));
     EXPECT_EQ(result.ids.size(),1u);EXPECT_EQ(result.skipped,0u);
 }
+TEST(PatchCatalog, InvalidOpaqueHeaderCannotReplaceAPresetOrBlockOtherSounds)
+{
+    CatalogFiles files;
+    const auto root = files.dir / "Library", incoming = files.dir / "Pad.sy1";
+    const std::string bad = "Bad\nver=113\n=Code\n19,12\n";
+    fs::create_directories(root);
+    std::ofstream(root / "Pad.sy1", std::ios::binary) << warm;
+    std::ofstream(incoming, std::ios::binary) << bad;
+    PatchCatalog catalog(root);
+    PresetImportResult result;
+    EXPECT_FALSE(catalog.registerFiles(libraryPathUtf8(incoming), [](const auto&) {
+        return ConflictChoice{FileConflict::replace};
+    }, result));
+    EXPECT_TRUE(result.catalogReady);
+    EXPECT_EQ(result.imported, 0u);
+    EXPECT_FALSE(result.errors.empty());
+    EXPECT_EQ(readLibraryFile(root / "Pad.sy1", warm.size()), warm);
+
+    // A bad source already on disk remains visible with its own error.
+    files.bank("Library/Bank.zip", {{"1.sy1", bad}, {"2.sy1", bass}});
+    std::string error;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        ASSERT_TRUE(catalog.reload(error)) << error;
+        ASSERT_EQ(catalog.patches().size(), 3u);
+        for (const auto& entry : catalog.patches())
+            EXPECT_EQ(!entry.error.empty(), entry.patch.text == bad) << entry.location;
+    }
+    EXPECT_EQ(catalog.tagCacheStats().reused, 3u);
+}
 TEST(PatchCatalog, TagsAndFavoritesAreSeparatePersistentMetadataAndCombineWithSearch) {
     CatalogFiles files;PatchCatalog catalog(files.dir/"Library");std::string error;PresetImportResult result;
     const auto source=files.bank("Ambient.zip",{{"1.sy1",warm},{"2.sy1",bass}});
@@ -706,6 +736,75 @@ TEST(PatchCatalog, RenameRefusesInvalidNamesCollisionsAndXmlChangedAfterSelectio
     EXPECT_FALSE(fs::exists(target));
 }
 
+TEST(PatchCatalog, SavingXmlRequiresTheOriginalFileEvenAfterOverwriteConfirmation)
+{
+    for (const auto* filename : {"Pad.sy1x.xml", "Pad.sy1x"})
+    {
+        SCOPED_TRACE(filename);
+        CatalogFiles files;
+        const auto root = files.dir / "Library", source = root / filename;
+        auto patch = synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch());
+        patch.name = "Pad";
+        const auto first = synth1x::formatXmlPatch(patch);
+        PatchCatalog browser(root), worker(root);
+        std::string id, error;
+        ASSERT_TRUE(browser.saveFile(filename, first, false, id, error)) << error;
+        const auto original = browser.patches().at(0);
+        ASSERT_TRUE(browser.setFavorite(id, true, error)) << error;
+        ASSERT_TRUE(browser.assignProgram(1, id, error)) << error;
+        patch.values[19] = 51.25f;
+        const auto updated = synth1x::formatXmlPatch(patch);
+        ASSERT_TRUE(worker.saveLocalPatch(original, updated, id, error)) << error;
+        EXPECT_EQ(id, original.id);
+        EXPECT_EQ(worker.patches().at(0).file, source);
+        EXPECT_TRUE(worker.patches().at(0).favorite);
+        EXPECT_EQ(worker.readProgramAssignment(1, error), id);
+
+        EXPECT_FALSE(browser.saveLocalPatch(original, first, id, error));
+        EXPECT_EQ(readLibraryFile(source, updated.size()), updated);
+        ASSERT_TRUE(browser.reload(error)) << error;
+        const auto selected = browser.patches().at(0);
+        ASSERT_TRUE(worker.renamePatch(selected, "Moved", id, error)) << error;
+        EXPECT_FALSE(browser.saveLocalPatch(selected, first, id, error));
+        EXPECT_FALSE(fs::exists(source));
+    }
+}
+
+TEST(PatchCatalog, StaleMetadataEditsCannotAffectAnotherSoundAtTheSamePath)
+{
+    CatalogFiles files;
+    const auto root = files.dir / "Library";
+    PatchCatalog first(root), stale(root);
+    std::string id, error;
+    auto patch = synth1x::parseContinuousPatch(ProcessorBridge{}.savePatch());
+    patch.name = "Old Pad";
+    ASSERT_TRUE(first.saveFile("Pad.sy1x.xml", synth1x::formatXmlPatch(patch), false, id, error)) << error;
+    ASSERT_TRUE(stale.reload(error)) << error;
+    const auto original = stale.patches().at(0);
+    ASSERT_TRUE(first.renamePatch(original, "Moved", id, error)) << error;
+    patch.name = "New Pad";
+    ASSERT_TRUE(first.saveFile("Pad.sy1x.xml", synth1x::formatXmlPatch(patch), false, id, error)) << error;
+    ASSERT_EQ(id, original.id);
+    ASSERT_TRUE(first.setTags(id, "Fresh", error)) << error;
+    ASSERT_TRUE(first.setFavorite(id, true, error)) << error;
+    ASSERT_TRUE(first.assignProgram(3, id, error)) << error;
+
+    EXPECT_FALSE(stale.setTags(id, "Stale", error));
+    EXPECT_FALSE(stale.hideAutomaticTag(id, "Pad", error));
+    EXPECT_FALSE(stale.restoreAutomaticTags(id, error));
+    EXPECT_FALSE(stale.assignProgram(4, id, error));
+    EXPECT_FALSE(stale.clearProgram(3, id, error));
+    EXPECT_FALSE(stale.setFavorite(id, false, error));
+    ASSERT_TRUE(stale.reload(error)) << error;
+    const auto* fresh = stale.findPatch(id);
+    ASSERT_NE(fresh, nullptr);
+    EXPECT_EQ(fresh->tags, std::vector<std::string>{"Fresh"});
+    EXPECT_TRUE(fresh->favorite);
+    EXPECT_EQ(stale.readProgramAssignment(3, error), id);
+    EXPECT_TRUE(stale.readProgramAssignment(4, error).empty());
+    EXPECT_TRUE(stale.setTags(id, "Stage", error)) << error;
+}
+
 TEST(PatchCatalog, ConvertingTextPresetMovesLatestTagsFavoritesAndAssignments)
 {
     CatalogFiles files;
@@ -728,7 +827,7 @@ TEST(PatchCatalog, ConvertingTextPresetMovesLatestTagsFavoritesAndAssignments)
     auto edited = synth1x::parseContinuousPatch(original.patch.text);
     edited.values[128] = 0.375f;
     const auto xml = synth1x::formatXmlPatch(edited);
-    ASSERT_TRUE(worker.replaceTextPatch(original, xml, id, error)) << error;
+    ASSERT_TRUE(worker.saveLocalPatch(original, xml, id, error)) << error;
     EXPECT_FALSE(fs::exists(source));
     EXPECT_EQ(readLibraryFile(target, PatchLibrary::maximumPatchBytes), xml);
     ASSERT_EQ(worker.patches().size(), 1u);
@@ -769,17 +868,17 @@ TEST(PatchCatalog, ConversionRefusesStaleLinkedArchivedAndLegacyPresetsOrExistin
     std::string error, id;
     ASSERT_TRUE(catalog.reload(error)) << error;
     const auto original = catalog.patches().at(0);
-    EXPECT_FALSE(catalog.replaceTextPatch(original, "<broken/>", id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, "<broken/>", id, error));
     std::ofstream(target) << "occupied";
-    EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, xml, id, error));
     EXPECT_EQ(readLibraryFile(target, 100), "occupied");
     EXPECT_EQ(readLibraryFile(source, text.size()), text);
     ASSERT_TRUE(fs::remove(target));
     std::ofstream(source, std::ios::binary) << warm;
-    EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, xml, id, error));
     EXPECT_EQ(readLibraryFile(source, warm.size()), warm);
     ASSERT_TRUE(catalog.reload(error)) << error;
-    EXPECT_FALSE(catalog.replaceTextPatch(catalog.patches().front(), xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(catalog.patches().front(), xml, id, error));
     const auto bank = files.bank("Library/Bank.zip", {{"One.sy1", text}});
     const auto bankBytes = readLibraryFile(bank, PatchLibrary::maximumBankBytes);
     ASSERT_TRUE(catalog.reload(error)) << error;
@@ -788,7 +887,7 @@ TEST(PatchCatalog, ConversionRefusesStaleLinkedArchivedAndLegacyPresetsOrExistin
     const auto entry = catalog.patches()[matches.front()];
     ASSERT_EQ(entry.archiveEntry, "One.sy1");
     EXPECT_FALSE(catalog.canRename(entry));
-    EXPECT_FALSE(catalog.replaceTextPatch(entry, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(entry, xml, id, error));
     EXPECT_FALSE(catalog.renamePatch(entry, "Two", id, error));
     EXPECT_EQ(readLibraryFile(bank, bankBytes.size()), bankBytes);
 
@@ -796,7 +895,7 @@ TEST(PatchCatalog, ConversionRefusesStaleLinkedArchivedAndLegacyPresetsOrExistin
     // exact same bytes. Recheck the trusted index on disk.
     const DownloadedLibraryFile linked(parseLibraryUrl("https://example.org/One.sy1"), text);
     LibraryUrlCache(root, files.dir / "Settings").write(fs::canonical(source), text, true, &linked);
-    EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, xml, id, error));
     EXPECT_FALSE(catalog.renamePatch(original, "Two", id, error));
     EXPECT_FALSE(fs::exists(root / "Two.sy1"));
     EXPECT_EQ(readLibraryFile(source, text.size()), text);
@@ -827,7 +926,7 @@ TEST(PatchCatalog, RenameAndConversionRollBackOnCatalogReloadFailure)
     EXPECT_FALSE(catalog.renamePatch(original, "One", id, error));
     EXPECT_NE(error.find("empty patch"), std::string::npos) << error;
     EXPECT_EQ(readLibraryFile(source, text.size()), text);
-    EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, xml, id, error));
     EXPECT_NE(error.find("empty patch"), std::string::npos) << error;
     EXPECT_EQ(readLibraryFile(source, text.size()), text);
     EXPECT_FALSE(fs::exists(root / "One.sy1x.xml"));
@@ -837,7 +936,7 @@ TEST(PatchCatalog, RenameAndConversionRollBackOnCatalogReloadFailure)
     ASSERT_EQ(catalog.patches().size(), 1u);
     EXPECT_TRUE(catalog.patches().front().favorite);
     EXPECT_EQ(catalog.patches().front().tags, std::vector<std::string>{"Test"});
-    EXPECT_TRUE(catalog.replaceTextPatch(original, xml, id, error)) << error;
+    EXPECT_TRUE(catalog.saveLocalPatch(original, xml, id, error)) << error;
 }
 
 #ifndef _WIN32
@@ -854,12 +953,12 @@ TEST(PatchCatalog, ConversionRefusesSymlinkSubstitutionWhileConfirming)
     ASSERT_TRUE(catalog.reload(error)) << error;
     const auto original = catalog.patches().at(0);
     fs::create_symlink(files.dir / "Missing", root / "Pads/One.sy1x.xml");
-    EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, xml, id, error));
     ASSERT_TRUE(fs::is_symlink(root / "Pads/One.sy1x.xml"));
     fs::remove(root / "Pads/One.sy1x.xml");
     fs::rename(root / "Pads", outside);
     fs::create_directory_symlink(outside, root / "Pads");
-    EXPECT_FALSE(catalog.replaceTextPatch(original, xml, id, error));
+    EXPECT_FALSE(catalog.saveLocalPatch(original, xml, id, error));
     EXPECT_EQ(readLibraryFile(outside / "One.sy1", text.size()), text);
     EXPECT_FALSE(fs::exists(outside / "One.sy1x.xml"));
 }

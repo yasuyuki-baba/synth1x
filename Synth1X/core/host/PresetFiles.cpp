@@ -4,6 +4,7 @@
 #include "PatchLibrary.h"
 #include "LibraryCapacity.h"
 #include "LibraryUrlCache.h"
+#include "LibraryValidation.h"
 #include "patch/PatchFormat.h"
 #include "patch/PatchLoader.h"
 #include <algorithm>
@@ -37,21 +38,30 @@ std::string validate(const std::string &text)
 {
     ProcessorBridge validator;
     std::string error;
-    if (!validator.loadPatch(text, error))
-        return error;
-    if (validator.currentPatchName().size() > PatchLibrary::maximumNameBytes)
-        return "The patch name exceeds the library name limit.";
-    return {};
+    resolveLibraryPatch(validator, text, error);
+    return error;
 }
 void validateWrite(const fs::path& path, const std::string& text)
 {
+    if (isLibraryArchive(libraryFileKind(path)))
+    {
+        PatchLibrary bank;
+        std::string error;
+        if (!bank.openSource(path, text, error))
+            throw std::runtime_error(error);
+        ProcessorBridge scratch;
+        for (const auto& entry : bank.patches())
+            if (entry.error.empty() && resolveLibraryPatch(scratch, entry.text, error))
+                return;
+        throw std::runtime_error("The bank contains no readable Synth1 sounds.");
+    }
     if (isXmlPatchFile(path) != isXmlPatch(text))
         throw std::runtime_error("The patch format does not match the filename extension.");
     if (auto failure = validate(text); !failure.empty())
         throw std::runtime_error(failure);
 }
 // Bump this revision when archive decoding or catalog entry construction changes.
-constexpr std::string_view archiveCacheHeader = "archive cache 3\n";
+constexpr std::string_view archiveCacheHeader = "archive cache 4\n";
 constexpr std::size_t archiveCacheLimit = 128u * 1024u * 1024u;
 void appendArchiveField(std::string& record, std::string_view field)
 {
@@ -410,9 +420,9 @@ std::unordered_set<fs::path> PresetFiles::copySources(const fs::path &inputSourc
                             replace = true;
                     }
                     const auto bytes = readLibraryFile(file, PatchLibrary::maximumBankBytes);
-                    // Unreadable new imports can appear as error rows. Never let
-                    // one overwrite a playable local preset on Replace.
-                    if (replace && !download && libraryFileKind(file) == LibraryFileKind::patch)
+                    // New imports may appear as error rows. A replacement
+                    // must contain at least one usable sound.
+                    if (replace && !download)
                         validateWrite(file, bytes);
                     cache.write(destination, bytes, replace, download, &batch);
                 }
