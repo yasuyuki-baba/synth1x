@@ -104,6 +104,16 @@ public:
     void Draw(IGraphics& graphics) override;
 };
 
+class LogoControl final : public IControl
+{
+public:
+    explicit LogoControl(IActionFunction showAbout);
+    void Draw(IGraphics& graphics) override;
+    void OnMouseDown(float,float,const IMouseMod& mod) override { if(mod.L)SetDirty(true); }
+    void OnMouseOver(float x,float y,const IMouseMod& mod) override;
+    void OnMouseOut() override;
+};
+
 class SectionControl final : public IControl
 {
 public:

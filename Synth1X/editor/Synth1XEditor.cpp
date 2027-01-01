@@ -159,8 +159,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         .WithColor(kPR,appearance.accent).WithColor(kFR,appearance.panel).WithColor(kHL,appearance.accent)
         .WithDrawShadows(false).WithLabelText(text.WithSize(Typography::button))
         .WithValueText(text.WithSize(Typography::value).WithVAlign(EVAlign::Bottom)).WithRoundness(0.1f);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20,16,214,65),PLUG_NAME,text.WithFont("Synth1XUIBold").WithSize(29.f).WithAlign(EAlign::Near)));
-    graphics->AttachControl(new PaletteTextControl(IRECT(20,62,214,78),"VIRTUAL ANALOG SYNTHESIZER",text.WithSize(11.f).WithAlign(EAlign::Near)));
+    graphics->AttachControl(new LogoControl([this](IControl*) { showAbout(); }),logoTag);
     const auto& volume=synth1x::editor::editorMasterVolumeControl;
     auto* volumeControl=new PanelKnobControl(rect(synth1x::editor::editorMasterVolumeBounds),volume.parameter,volume.label,style);
     volumeControl->SetTooltip("Master volume. Click the value to enter a gain from 0 to 1.");
@@ -293,10 +292,9 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new ActionButtonControl(IRECT(1036,136,1260,174),[this](IControl* caller) {
         showProgramAssignments(caller);
     },"Program Change...",style),midiProgramsTag);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20,802,530,826),"",text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),statusTag);
-    graphics->AttachControl(new ActionButtonControl(rect(synth1x::editor::editorAboutBounds),[this](IControl*) {
-        showAbout();
-    },"About...",style),aboutTag);
+    graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorStatusBounds),"",
+        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),
+        synth1x::editor::PaletteRole::muted),statusTag);
 #ifndef SYNTH1X_AUV3_BUILD
     const auto paletteStyle=DEFAULT_STYLE.WithColor(kBG,IColor(255,35,34,38)).WithColor(kFG,IColor(255,24,25,28))
         .WithColor(kFR,IColor(255,82,73,74)).WithColor(kPR,IColor(255,237,139,136))

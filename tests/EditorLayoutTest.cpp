@@ -37,12 +37,12 @@ bool overlaps(const EditorBounds& a,const EditorBounds& b)
 }
 }
 
-TEST(EditorLayout, AboutFitsBetweenPaletteAndOversamplingOnAllPages)
+TEST(EditorLayout, FooterKeepsMessagesClearOfPaletteQualityAndKeyboard)
 {
-    EXPECT_GT(editorAboutBounds.x,editorPaletteBounds.x+editorPaletteBounds.width);
-    EXPECT_LT(editorAboutBounds.x+editorAboutBounds.width,editorOversamplingBounds.x);
-    EXPECT_EQ(editorAboutBounds.y,editorKeyboardToggleBounds.y);
-    EXPECT_EQ(editorAboutBounds.height,editorKeyboardToggleBounds.height);
+    EXPECT_LT(editorStatusBounds.x+editorStatusBounds.width,editorPaletteBounds.x);
+    EXPECT_LT(editorPaletteBounds.x+editorPaletteBounds.width,editorOversamplingBounds.x);
+    EXPECT_LT(editorOversamplingBounds.x+editorOversamplingBounds.width,editorKeyboardToggleBounds.x);
+    EXPECT_EQ(editorPaletteBounds.y,editorKeyboardToggleBounds.y);
 }
 
 TEST(EditorLayout, SoundControlsAreExposedOnceAndSerializedMetadataStaysHidden)
@@ -403,7 +403,7 @@ TEST(EditorLayout, MidiRowsGroupSourceSensitivityAndDestinationWithoutOverlaps)
 
 TEST(EditorLayout, ComparisonActionsStayCompactBesideTheCurrentSoundDisplay)
 {
-    const std::array bounds{editorMasterVolumeBounds,editorPanBounds,editorPresetDisplayBounds,editorComparisonBounds,
+    const std::array bounds{editorLogoBounds,editorMasterVolumeBounds,editorPanBounds,editorPresetDisplayBounds,editorComparisonBounds,
         editorCopyAToBBounds,editorCopyBToABounds,editorLibrarySummaryBounds,editorDisplayScaleBounds,editorViewBounds};
     for(std::size_t i=0;i<bounds.size();++i) {
         EXPECT_GE(bounds[i].x,0);EXPECT_GE(bounds[i].y,0);

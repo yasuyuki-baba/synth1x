@@ -619,13 +619,12 @@ TEST(MobileEditorLayout, AllPagesFillTheHostWithSeparatePanelsAndVisibleHitTarge
         if(height>width) EXPECT_GT(layout.scale,fixedScale);
         else EXPECT_FLOAT_EQ(layout.scale,fixedScale);
 
-        const auto about=layout.aboutBounds();
         const auto status=layout.statusBounds();
-        EXPECT_GT(about.x,status.x+status.width);
-        EXPECT_LT(about.x+about.width,layout.oversamplingBounds().x);
-        EXPECT_GE(about.y,layout.footer);
-        EXPECT_LE(about.y+about.height,layout.footer+50);
+        EXPECT_GT(status.width,0);
+        EXPECT_LT(status.x+status.width,layout.oversamplingBounds().x);
         const auto header=mobileLibraryHeader(layout.width);
+        EXPECT_LT(editorLogoBounds.x+editorLogoBounds.width,layout.presetBounds().x);
+        EXPECT_LT(editorLogoBounds.y+editorLogoBounds.height,header.summary.y);
         int right=0;
         for (const auto& field : {header.summary,header.comparison,header.copyA,header.copyB,
                                   header.add,header.save,header.tabs})
