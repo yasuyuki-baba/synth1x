@@ -108,6 +108,7 @@ namespace synth1x
 
         std::unique_ptr<synth1x::WaveTableBank> waveTableBank;
         float currentSampleRate { 44100.0f };
+        dsp::VoiceDecimationTail voiceTail;
         uint64_t globalSampleCount { 0 };
         int previousPlayMode { 0 };
         int previousUnisonVoices {1};

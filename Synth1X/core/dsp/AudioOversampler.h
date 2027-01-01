@@ -2,6 +2,7 @@
 #include "OversamplingStages.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <type_traits>
 
 #if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
@@ -123,6 +124,35 @@ private:
 
 using StereoAudioDownsampler=StereoDownsampler<>;
 using VoiceAudioDownsampler=StereoDownsampler<true>;
+
+// One update per voice span. A silent VCA flag alone cannot establish
+// that every input word is +0, especially during a held note.
+class VoiceDecimationTail
+{
+public:
+    bool skip(const float* left,const float* right,int factor,int frames,bool silent) noexcept
+    {
+        if(silent)
+        {
+            uint32_t bits=0;
+            for(int i=0;i<frames*factor;++i)
+                bits|=std::bit_cast<uint32_t>(left[i])|std::bit_cast<uint32_t>(right[i]);
+            if(bits==0)
+            {
+                if(!remaining)return true;
+                remaining=std::max(0,remaining-frames);
+                return false;
+            }
+        }
+        // A linear-phase FIR spans twice its group delay. Allow the longest
+        // cascade, including the extended 44.1 kHz stage, to drain completely.
+        using Settings=OversamplingSettings;
+        remaining=2*(Settings::decimationLatency(Settings::factors.back())+Settings::extendedVoiceDelay)+1;
+        return false;
+    }
+private:
+    int remaining{};
+};
 
 class StereoOversampler
 {
