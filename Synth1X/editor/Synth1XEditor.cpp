@@ -606,7 +606,11 @@ void Synth1X::OnIdle()
     pollLibraryJob();
     pollMidiProgram();
     if (auto* graphics=GetUI())
+    {
+        if(auto* tabs=graphics->GetControlWithTag(synthTabsTag))
+            tabs->As<SynthTabsControl>()->releaseUncapturedDrag();
         refreshKnobDisplays(*graphics);
+    }
     const bool modified = browser.modified(processor);
     if (modified != lastModified)
     {
@@ -631,6 +635,9 @@ void Synth1X::OnUIOpen()
 }
 void Synth1X::OnUIClose()
 {
+    if(auto* graphics=GetUI())
+        if(auto* tabs=graphics->GetControlWithTag(synthTabsTag))
+            tabs->As<SynthTabsControl>()->cancelGesture();
     cancelDownload();
     unlinkMenuPending = false;
 #ifndef SYNTH1X_AUV3_BUILD

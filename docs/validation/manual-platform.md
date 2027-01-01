@@ -55,7 +55,7 @@ from portable tests or successful offline rendering.
 Use **View → Section Tabs** on desktop or the Synth tabs on iOS. In a large
 window, select each group, adjust the corresponding controls and switch A/B.
 Check the [previews](../gui/README.md) follow the displayed sound. Swipe across
-a graph while holding a keyboard note, then release the note. Check that a
+a graph background while holding a keyboard note, then release the note. Check that a
 dial drag still edits its parameter. Shrink and restore the window, rotate the
 device and switch to MIDI and Library. Check that no graph obscures controls
 or appears on **All** or **Full Panel**.
@@ -77,7 +77,15 @@ fits beside OSC2 without overlapping the links or the mix.
 On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
 five filter types. Move Env depth through 63 and check that the ENV marker
 crosses CUT from left to right. Changing Attack should reshape only the
-filter envelope.
+filter envelope. Drag CUT horizontally, vertically and diagonally. Check
+Cutoff, Resonance and both together. At depth 63 drag the ENV readout and
+check that only Env depth changes. Drag the four points in each envelope
+and check their knobs. The sustain segment should stay horizontal. A drag
+past the panel edge must stay with the point until release.
+
+Record host automation. Check only edited axes receive gestures, with no
+changes on a tap or background swipe. Interrupt a drag by resizing or
+closing the editor. Check the gesture ends and the knob works again.
 
 On **All**, route LFO 1 to Filter with Amount above zero. The blue arc
 should extend clockwise from Cutoff. Move Env depth above and below 63.

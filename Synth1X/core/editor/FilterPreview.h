@@ -30,6 +30,11 @@ struct FilterSweep
     {
         return 15.*std::pow(16000./15.,index/1024.);
     }
+
+    static float position(double hz)
+    {
+        return float(std::log(hz/15.)/std::log(20000./15.));
+    }
 };
 
 // Small-signal magnitude at a fixed rate, before drive and limiting. The

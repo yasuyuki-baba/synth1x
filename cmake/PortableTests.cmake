@@ -27,6 +27,7 @@ add_executable(Synth1XPatchTests
     tests/EditorInteractionTest.cpp
     tests/EffectsPreviewTest.cpp
     tests/ModulationPreviewTest.cpp
+    tests/PreviewHandleTest.cpp
     tests/VoicePreviewTest.cpp
     tests/WavePreviewTest.cpp
     tests/DspBasicsTest.cpp

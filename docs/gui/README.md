@@ -185,6 +185,22 @@ The curves show the small-signal response at 48 kHz before drive and limiting.
 They exclude key tracking, velocity, unison and LFO modulation. Narrow panels
 keep the ADSR diagram when there is room for only one graph.
 
+Drag the **CUT** marker or dotted line horizontally to change Cutoff and
+vertically to change Resonance. Drag **ENV** horizontally to change Env depth.
+You can also drag the frequency readouts above the graph, even when the
+markers overlap.
+
+Both ADSR graphs have four draggable points, listed from left to right.
+
+| Point | Horizontal drag | Vertical drag |
+| --- | --- | --- |
+| Peak | Attack | - |
+| Start of sustain | Decay | Sustain |
+| Key off | - | Sustain |
+| End | Release | - |
+
+Each edit moves the corresponding knobs. A tap leaves the sound unchanged.
+
 On **FX**, the Effect and Chorus previews use a nominal 48 kHz sample rate.
 Disabled sections show their settings in muted colors.
 
@@ -211,8 +227,9 @@ Disabled sections show their settings in muted colors.
 Previews appear only when the selected section has enough room for its
 controls. **FX** uses two columns on wide tablets even in portrait. Shorter
 windows keep the Delay and EQ previews when only two graphs fit. **All**
-and **Full Panel** retain their original layouts. A swipe can start on a
-preview. Edit values with the controls below it.
+and **Full Panel** retain their original layouts. To swipe between sections
+on a graph, start on its background, clear of the draggable points, guides
+and readouts.
 
 Click or tap a tab, or drag or swipe horizontally on the strip, a section
 heading or empty panel space. Navigation stops at the first or last tab. Drags that start on

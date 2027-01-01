@@ -2,6 +2,7 @@
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
+#include "PreviewDrag.h"
 #include "editor/SynthTabLayout.h"
 
 namespace synth1x::editor::native
@@ -19,6 +20,7 @@ public:
 
     void resize(const SynthTabArea& next,SynthTab initial=SynthTab::all)
     {
+        cancelGesture();
         layout=next;
         if(!selectionMade) selected=initial;
         SetTargetAndDrawRECTs(rect(layout.bounds));
@@ -27,6 +29,7 @@ public:
 
     void showSynth(bool visible)
     {
+        if(!visible) cancelGesture();
         Hide(!visible);
         arrange();
     }
@@ -38,6 +41,7 @@ public:
     void setTabbed(bool value)
     {
         if(value==enabled) return;
+        cancelGesture();
         enabled=value;
         mIgnoreMouse=!enabled;
         arrange();
@@ -65,15 +69,55 @@ public:
         }
     }
 
-    void OnMouseDown(float x,float y,const IMouseMod&) override
+    void OnMouseDown(float x,float y,const IMouseMod& mod) override
     {
+        cancelGesture();
+        if(mod.R) return;
         startX=x;
         startY=y;
+        if(selected==SynthTab::filter)
+            if(const auto handle=previewHandleAt(*GetUI(),x,y))
+            {
+                drag.begin(*GetUI(),handle,mod.IsTouch());
+                return;
+            }
+        navigating=true;
     }
+
+    void OnMouseDrag(float x,float y,float,float,const IMouseMod&) override
+    {
+        drag.move(x-startX,startY-y);
+    }
+
+    void cancelGesture()
+    {
+        drag.finish();
+        navigating=false;
+    }
+
+    void OnTouchCancelled(float,float,const IMouseMod&) override { cancelGesture(); }
+
+    void releaseUncapturedDrag()
+    {
+        // Resizing and opening a popup can drop capture without a mouse-up.
+        if(drag.active() && !GetUI()->ControlIsCaptured(this)) cancelGesture();
+    }
+
+    void OnMouseOver(float x,float y,const IMouseMod&) override
+    {
+        if(selected!=SynthTab::filter) return;
+        const auto handle=previewHandleAt(*GetUI(),x,y);
+        GetUI()->SetMouseCursor(!handle ? ECursor::ARROW : handle.vertical.parameter<0 ? ECursor::SIZEWE :
+                                handle.horizontal.parameter<0 ? ECursor::SIZENS : ECursor::SIZEALL);
+    }
+
+    void OnMouseOut() override { GetUI()->SetMouseCursor(); }
 
     void OnMouseUp(float x,float y,const IMouseMod&) override
     {
-        if(!enabled || IsHidden() || !layout.bounds.width) return;
+        const bool navigate=navigating;
+        cancelGesture();
+        if(!navigate || !enabled || IsHidden() || !layout.bounds.width) return;
         const auto next=synthTabGesture(selected,layout.tabs(),GetUI()->GetDrawScale(),startX,startY,x,y);
         if(next==selected) return;
         // Never hide a parameter during an active host automation gesture.
@@ -147,6 +191,8 @@ private:
     bool enabled;
     SynthTab selected=SynthTab::all;
     bool selectionMade=false;
+    PreviewDrag drag;
+    bool navigating=false;
     float startX=0, startY=0;
 };
 }
