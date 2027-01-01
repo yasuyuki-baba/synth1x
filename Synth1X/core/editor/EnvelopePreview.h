@@ -26,22 +26,6 @@ struct EnvelopePreview
                          : sustain/127.f;
     }
 
-    // Invert the same interpolated gain knots used by the amplifier plot.
-    static float ampSustainDial(float level)
-    {
-        if(level<=0) return 0;
-        if(level>=1) return 127;
-        int lo=0,hi=127;
-        while(hi-lo>1)
-        {
-            const int mid=(lo+hi)/2;
-            if(ampSustainLevel(mid)<level) lo=mid;
-            else hi=mid;
-        }
-        const float low=ampSustainLevel(lo);
-        return lo+(level-low)/(ampSustainLevel(hi)-low);
-    }
-
     float level(float x) const
     {
         const auto fall=[](float fraction) {

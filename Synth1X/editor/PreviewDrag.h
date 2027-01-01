@@ -22,7 +22,7 @@ class PreviewDrag
 
         void move(float delta,float threshold)
         {
-            if(!knob) return;
+            if(!knob || knob->IsDisabled()) return;
             if(!editing && std::abs(delta)<threshold) return;
             const int id=knob->GetParamIdx();
             const double next=mapping.value(start,delta);
@@ -51,7 +51,7 @@ public:
             const int id=mapping.parameter;
             if(id<0) return {};
             auto* knob=g.GetControlWithTag(parameterTag+id);
-            if(!knob || knob->IsHidden() || knob->GetIgnoreMouse() || g.ControlIsCaptured(knob)) return {};
+            if(!knob || knob->IsHidden() || knob->IsDisabled() || knob->GetIgnoreMouse() || g.ControlIsCaptured(knob)) return {};
             // Another finger can still play the keyboard or edit other knobs.
             knob->SetIgnoreMouse(true);
             return {knob,knob->GetValue(),mapping};

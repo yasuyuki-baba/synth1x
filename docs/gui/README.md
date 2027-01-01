@@ -131,6 +131,28 @@ live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
 
+**Drag a highlighted point** to move its linked knobs.
+Drag diagonally to edit both axes together. A tap leaves the sound unchanged.
+You can adjust a dimmed section before enabling it. On a waveform, the
+crosshairs show the two dial settings, so their intersection can be off the
+trace.
+
+| Graph | Horizontal drag | Vertical drag |
+| --- | --- | --- |
+| OSC | Mix and Sub Level bars. Drag the first falling edge of either Pulse to change the shared Pulse width | - |
+| Voice | Polyphony bar in Poly mode, or Glide at either pitch transition in Mono or Legato | - |
+| Unison | Voices bar or an outer point for Spread | Detune at either outer point |
+| Arpeggiator | Gate bar, even at zero gate length | - |
+| LFO 1 and 2 | Rate, including tempo divisions | Amount |
+| Effect | First effect control, e.g. Drive or Phaser Depth | Second control, e.g. Tone or Phaser Rate. Ring Modulator has no second control |
+| Chorus | Rate in the graph. Feedback and Level on the bars | Depth |
+| Delay | Feedback and Mix bars | - |
+| EQ | Frequency | Level |
+
+The two Unison endpoints move in opposite directions. The EQ point shows the
+peaking band settings before Tone. The Delay bars cover the entire dial range
+even when changes to the dry level leave the repeat heights unchanged.
+
 **Modulation ranges** appear on Cutoff, OSC2 Pitch, FM and Pulse width in
 the section tabs, **All** and **Full Panel**. The pointer stays at the base
 value. The **ENV** arc uses the accent color (red by default) and runs from
@@ -198,8 +220,6 @@ Both ADSR graphs have four draggable points, listed from left to right.
 | Start of sustain | Decay | Sustain |
 | Key off | - | Sustain |
 | End | Release | - |
-
-Each edit moves the corresponding knobs. A tap leaves the sound unchanged.
 
 On **FX**, the Effect and Chorus previews use a nominal 48 kHz sample rate.
 Disabled sections show their settings in muted colors.

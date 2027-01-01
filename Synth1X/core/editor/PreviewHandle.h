@@ -1,11 +1,11 @@
 #pragma once
 #include "EnvelopePreview.h"
 #include "FilterPreview.h"
+#include "VoicePreview.h"
 
 namespace synth1x::editor
 {
-// Hit coordinates are relative to the plot's lower left. A missing axis
-// never participates in an edit or a host automation gesture.
+// A missing axis never participates in an edit or a host automation gesture.
 struct PreviewHandle
 {
     struct Axis
@@ -13,6 +13,23 @@ struct PreviewHandle
         int parameter=-1;
         float travel{};
         double edge=-1.;
+
+        // Both nonlinear displays interpolate a monotonic set of dial knots.
+        // Locate the same interval and invert just its linear interpolation.
+        static double normalized(float level,auto knot)
+        {
+            if(level<=knot(0)) return 0;
+            if(level>=knot(127)) return 1;
+            int lo=0,hi=127;
+            while(hi-lo>1)
+            {
+                const int mid=(lo+hi)/2;
+                if(knot(mid)<level) lo=mid;
+                else hi=mid;
+            }
+            const float low=knot(lo);
+            return (lo+(level-low)/(knot(hi)-low))/127.;
+        }
 
         // Keep off-center grabs relative and restore the exact starting
         // value when the pointer returns, even on a nonlinear scale.
@@ -23,7 +40,17 @@ struct PreviewHandle
             if(parameter==27)
             {
                 const float level=EnvelopePreview::sustainLevel(true,float(start*127));
-                return EnvelopePreview::ampSustainDial(level+delta)/127.;
+                return normalized(level+delta,ampSustainLevel);
+            }
+            if(parameter==75)
+                return normalized(unisonDetuneCents(float(start*127))+100*delta,unisonDetuneCents);
+            if(parameter==93 || parameter==94)
+            {
+                // The host accepts legacy source words beyond the useful count.
+                const double limit=parameter==93 ? 8. : 32.;
+                const double count=parameter==94 && start==0 ? limit : std::clamp(std::round(start*127.),1.,limit);
+                const double next=std::clamp(std::round(count+delta*(limit-1)),1.,limit);
+                return next==count ? start : next/127.;
             }
             // Pull a clipped ENV marker back from the visible boundary.
             if(edge>=0 && (edge-start)*delta>0) start=edge;
@@ -32,26 +59,6 @@ struct PreviewHandle
     };
     Axis horizontal{},vertical{};
     explicit operator bool() const { return horizontal.parameter>=0 || vertical.parameter>=0; }
-
-    static PreviewHandle envelope(bool amp,const EnvelopePreview& env,float w,float h,
-                                  float x,float y,float radius)
-    {
-        const int attack=amp ? 25 : 15;
-        PreviewHandle result;
-        const auto consider=[&](float u,float v,PreviewHandle handle) {
-            const float distance=std::hypot(x-u*w,y-v*h);
-            if(distance<=radius)
-            {
-                radius=distance;
-                result=handle;
-            }
-        };
-        consider(env.peak,1,{{attack,w*env.attackTravel}});
-        consider(env.settled,env.hold,{{attack+1,w*env.decayTravel},{attack+2,h}});
-        consider(env.keyOff,env.hold,{{},{attack+2,h}});
-        consider(env.end,0,{{attack+3,w*env.releaseTravel}});
-        return result;
-    }
 
     static PreviewHandle response(const FilterSweep& sweep,float w,float h,float x,float y,float unit)
     {

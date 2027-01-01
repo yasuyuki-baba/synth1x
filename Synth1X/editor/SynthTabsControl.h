@@ -75,7 +75,7 @@ public:
         if(mod.R) return;
         startX=x;
         startY=y;
-        if(selected==SynthTab::filter)
+        if(focused())
             if(const auto handle=previewHandleAt(*GetUI(),x,y))
             {
                 drag.begin(*GetUI(),handle,mod.IsTouch());
@@ -105,7 +105,7 @@ public:
 
     void OnMouseOver(float x,float y,const IMouseMod&) override
     {
-        if(selected!=SynthTab::filter) return;
+        if(!focused()) return;
         const auto handle=previewHandleAt(*GetUI(),x,y);
         GetUI()->SetMouseCursor(!handle ? ECursor::ARROW : handle.vertical.parameter<0 ? ECursor::SIZEWE :
                                 handle.horizontal.parameter<0 ? ECursor::SIZENS : ECursor::SIZEALL);
