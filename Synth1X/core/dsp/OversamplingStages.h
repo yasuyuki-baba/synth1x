@@ -147,6 +147,18 @@ private:
 };
 
 #if SYNTH1X_STEREO_FIR
+// The four independent products can overlap. Keep each lane's additions in coefficient order.
+inline void addOddTaps(StereoFramePair& sum,const StereoFramePair* history,const std::array<float,65>& weights) noexcept
+{
+    for(int i=0;i<32;i+=4)
+    {
+        addTap(sum,history[i],weights[2*i+1]);
+        addTap(sum,history[i+1],weights[2*i+3]);
+        addTap(sum,history[i+2],weights[2*i+5]);
+        addTap(sum,history[i+3],weights[2*i+7]);
+    }
+}
+
 // A half-band filter has one nonzero even tap (32). Delay the even
 // frames by eight groups of four and keep only odd frames in the FIR.
 class StereoDecimationStage
@@ -167,8 +179,7 @@ public:
         // Mirror the ring for a contiguous 32-tap read across the wrap.
         head=(head+30)&31;
         odd[head+1]=odd[head+33]={previous,input[1]};
-        for(int i=0;i<32;++i)
-            addTap(output,odd[head+1+i],h[2*i+1]);
+        addOddTaps(output,odd.data()+head+1,h);
         odd[head]=odd[head+32]={input[1],input[3]};
         previous=input[3];
         return output.split();
@@ -234,8 +245,7 @@ public:
 
         const auto even=history[head+16].scaled(weights[32]).split();
         StereoFramePair odd;
-        for(int i=0;i<32;++i)
-            addTap(odd,history[head+i],weights[2*i+1]);
+        addOddTaps(odd,history.data()+head,weights);
         const auto interpolated=odd.split();
         return {even[0]+StereoFloat(0.f),interpolated[0],even[1]+StereoFloat(0.f),interpolated[1]};
     }
