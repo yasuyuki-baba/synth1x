@@ -60,6 +60,13 @@ dial drag still edits its parameter. Shrink and restore the window, rotate the
 device and switch to MIDI and Library. Check that no graph obscures controls
 or appears on **All** or **Full Panel**.
 
+On Linux/X11 with a retained NanoVG framebuffer, leave the editor untouched
+after the library scan finishes. Check that buffer swaps stop in both the main
+and Palette windows. Change a knob, send host automation, cover and uncover the
+window, and open and close a popup. Check for missing or stale graphics.
+With the keyboard hidden, play a MIDI note and show the keyboard while
+holding it. Check that the key highlights and releases.
+
 On **OSC**, choose Sine and Saw, raise OSC2 Pitch to +7 st and set Mix
 near the center. Raise FM and enable Sync. Check the left-pointing FM arrow,
 the right-pointing Sync arrow and the reset marks on **MIX (C4)**. The

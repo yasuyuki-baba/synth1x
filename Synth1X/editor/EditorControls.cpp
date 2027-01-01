@@ -104,7 +104,22 @@ void PaletteTextControl::Draw(IGraphics& g) {
 
 BackgroundControl::BackgroundControl(const IRECT& bounds) : IPanelControl(bounds,COLOR_BLACK) {}
 
+void beginEditorBackground(IGraphics& graphics)
+{
+#if defined(OS_LINUX) && defined(IGRAPHICS_NANOVG) && defined(IGRAPHICS_GL3)
+    // The pinned X11 backend collects dirty rectangles but never clears the
+    // control flags. The background is first, after those rectangles are fixed.
+    // Without a retained framebuffer NanoVG still needs full redraws.
+    GLint framebuffer=0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING,&framebuffer);
+    if(framebuffer) graphics.SetAllControlsClean();
+#else
+    (void)graphics;
+#endif
+}
+
 void BackgroundControl::Draw(IGraphics& g) {
+    beginEditorBackground(g);
     auto surface=controlAppearance(*this).background;surface.A=255;
     g.FillRect(surface,mRECT);
     const auto* owner=dynamic_cast<PaletteOwner*>(GetDelegate());

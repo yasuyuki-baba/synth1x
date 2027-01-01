@@ -23,6 +23,7 @@ using namespace iplug;
 using namespace iplug::igraphics;
 
 void attachSectionPreviews(IGraphics& graphics,const std::atomic<int>& outputRate);
+void beginEditorBackground(IGraphics& graphics);
 
 // Compose the SDK momentary-button lifecycle with application callbacks.
 class ActionButtonControl : public IVButtonControl

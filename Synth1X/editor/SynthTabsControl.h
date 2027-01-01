@@ -23,7 +23,10 @@ public:
         cancelGesture();
         layout=next;
         if(!selectionMade) selected=initial;
-        SetTargetAndDrawRECTs(rect(layout.bounds));
+        // Swipes and graph drags use the whole panel, but edits below the
+        // strip need not repaint or remeasure its six labels.
+        SetRECT(rect(layout.tabs()));
+        SetTargetRECT(rect(layout.bounds));
         arrange();
     }
 

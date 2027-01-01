@@ -25,6 +25,15 @@ class PreviewSurface : public IControl
 public:
     PreviewSurface() : IControl(IRECT()) { mIgnoreMouse=true; }
     void OnResize() override { clearTargets(); }
+    void SetValueFromDelegate(double value,int index=0) override
+    {
+        // A selector can remove a handle (e.g. Pulse to Saw) just before
+        // input dispatch. Don't accept a new drag on the previous layout.
+        if(value!=GetValue(index) && GetParam(index)->Type()==IParam::kTypeInt)
+            clearTargets();
+        IControl::SetValueFromDelegate(value,index);
+    }
+
     void clearTargets()
     {
         points.clear();
@@ -192,8 +201,10 @@ public:
 
     bool IsDirty() override
     {
-        return IControl::IsDirty() || (outputRate && !IsHidden()
-            && outputRate->load(std::memory_order_relaxed)!=lastRate);
+        // Hidden previews still receive their parameter values. Switching
+        // tabs invalidates the whole editor when they become visible.
+        return !IsHidden() && (IControl::IsDirty() ||
+            (outputRate && outputRate->load(std::memory_order_relaxed)!=lastRate));
     }
 
     std::array<float,N> dials() const

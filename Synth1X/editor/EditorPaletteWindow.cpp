@@ -1,6 +1,7 @@
 #include "EditorPaletteWindow.h"
 #include "EditorPaletteShell.h"
 #include "EditorBackgroundImage.h"
+#include "EditorControls.h"
 #include "editor/EditorFonts.h"
 #include "host/EditorPaletteStore.h"
 #include "IGraphics.h"
@@ -65,6 +66,7 @@ public:
     void setError(std::string value){error=std::move(value);notice.clear();SetDirty(false);}
     void Draw(IGraphics& g) override
     {
+        beginEditorBackground(g);
         const IText normal(14,text,"Synth1XUI",EAlign::Near);
         g.FillRect(canvas,mRECT);
         g.DrawText(normal.WithSize(20).WithFont("Synth1XUIBold"),"Palette",IRECT(24,14,876,46));
