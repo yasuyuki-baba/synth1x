@@ -55,7 +55,7 @@ from portable tests or successful offline rendering.
 Use **View → Section Tabs** on desktop or the Synth tabs on iOS. In a large
 window, select each group, adjust the corresponding controls and switch A/B.
 Check the [previews](../gui/README.md) follow the displayed sound. Swipe across
-a graph while holding a keyboard note, then release the note. Check that a
+a graph background while holding a keyboard note, then release the note. Check that a
 dial drag still edits its parameter. Shrink and restore the window, rotate the
 device and switch to MIDI and Library. Check that no graph obscures controls
 or appears on **All** or **Full Panel**.
@@ -73,16 +73,43 @@ Restore the previous sound with A/B and check all four graphs. Rotate from
 OSC2 and the smaller Sub waveform in the left display and keep the mix
 in a wider display on the right. At 640 by 640 points, check that Sub
 fits beside OSC2 without overlapping the links or the mix.
+Drag the Mix and Sub Level markers independently. Select Pulse on both
+oscillators. Drag the first falling edge of either waveform and check that
+both widths change. Switch both to Saw and check the points disappear.
 
 On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
 five filter types. Move Env depth through 63 and check that the ENV marker
 crosses CUT from left to right. Changing Attack should reshape only the
-filter envelope.
+filter envelope. Drag CUT horizontally, vertically and diagonally. Check
+Cutoff, Resonance and both together. At depth 63 drag the ENV readout and
+check that only Env depth changes. Drag the four points in each envelope
+and check their knobs. The sustain segment should stay horizontal. A drag
+past the panel edge must stay with the point until release.
+
+Record host automation. Check only edited axes receive gestures, with no
+changes on a tap or background swipe. Interrupt a drag by resizing or
+closing the editor. Check the gesture ends and the knob works again.
+
+On **Voice**, drag Polyphony between 1 and 32, then select Mono or Legato
+and drag a glide endpoint. Raise Unison Voices from 1 to 8. Drag the outer
+points horizontally for Spread and vertically for Detune. Check that they
+move in opposite directions. Drag Gate to zero and back up. Editing a
+disabled section should keep it off.
+
+On **All**, route LFO 1 to Filter with Amount above zero. The blue arc
+should extend clockwise from Cutoff. Move Env depth above and below 63.
+The inner arc should change direction while the pointer and blue arc stay
+put. Disable LFO 1 and switch A/B. Check the arcs and header legends follow
+the current sound. Try the same steps in **Full Panel** and **Filter/Amp**.
+Route Mod env to FM and toggle Ring to hide and restore the FM arc.
+Route an LFO to Pulse Width and switch between Saw and Pulse on OSC1
+with OSC2 set to Saw.
 
 On **Mod**, toggle Tempo independently on both LFOs. Check that Rate and
 the graph change from Hz to a musical division together. Move Rate slowly
 within one division, then across its boundary. Check that Key sync leaves
-the units unchanged.
+the units unchanged. Drag one LFO point horizontally for Rate, vertically
+for Amount and diagonally for both. Check that the other LFO is unchanged.
 
 On **FX**, enable Effect and Chorus. Switch Effect through all ten types.
 Check that the right knob reads Output for distortion and compression, Mix
@@ -97,6 +124,11 @@ input and output. Raise Chorus Depth and switch Voices between 1x, 2x and
 reverse. Disable each section and check that its preview dims.
 With EQ Level and Tone at 64, switch the host from 44.1 to 96 kHz. Check
 that the rate above the EQ graph updates and the high end rolls off less.
+Drag each FX point. Check the corresponding knobs against the
+[graph controls](../gui/README.md). A vertical drag on Ring Modulator
+must leave the unused parameter alone. Test both bars on Chorus and Delay
+and move Delay Mix beyond 64. Shrink the window until only Delay and EQ
+remain and check that their points still work.
 
 ## Library and keyboard interaction
 

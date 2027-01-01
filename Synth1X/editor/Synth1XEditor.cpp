@@ -14,6 +14,7 @@
 #include "EditorKeyboardFocus.h"
 #include "EditorWindowBounds.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string_view>
 
@@ -259,6 +260,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         graphics->AttachControl(timing,delayTimingTag+line);
     }
     refreshDelayTiming();
+    displayedModulation.reset();
     refreshKnobDisplays(*graphics);
     for(std::size_t panelIndex=0;panelIndex<synth1x::editor::editorMidiPanels().size();++panelIndex)
     {
@@ -430,9 +432,44 @@ void Synth1X::showPage(int next)
     }
 }
 
+void Synth1X::refreshModulation(IGraphics& g)
+{
+    using namespace synth1x::editor;
+    if(!g.NControls()) return; // A host may create graphics before opening the editor.
+    // Keep each knob bound to just its own host parameter. Dependencies are
+    // read-only, including during a drag, A/B recall and host automation.
+    const auto dial=[&](int id) { return float(processor.normalizedValue(id))*127.f; };
+    const auto choice=[&](int id) { return int(std::lround(dial(id))); };
+    const auto route=[&](int enabled,int destination,int amount) {
+        return ModulationInput::Route{choice(enabled)==1,choice(destination),dial(amount)};
+    };
+    const int second=choice(1);
+    const ModulationInput input{
+        .cutoff=dial(19),.filterDepth=dial(21),.pitch=dial(2),.fm=dial(45),.width=dial(8),
+        .noise=second==4,.ring=choice(7)!=0,.pulse=choice(0)==2 || second==2,
+        .oscillatorEnvelope=route(10,71,11),.lfos={route(57,41,44),route(58,46,49)}
+    };
+    if(displayedModulation==input) return;
+    displayedModulation=input;
+    const ModulationPreview preview(input);
+    const auto update=[&](int id,ModulationRange range) {
+        g.GetControlWithTag(parameterTag+id)->As<PanelKnobControl>()->setModulation(range);
+    };
+    update(19,preview.cutoff);
+    update(2,preview.pitch);
+    update(45,preview.fm);
+    update(8,preview.width);
+    g.GetControlWithTag(panelTag)->As<SectionControl>()->setModulationLegend(
+        preview.pitch.hasEnvelope() || preview.fm.hasEnvelope() || preview.width.hasEnvelope(),
+        preview.pitch.hasLfo() || preview.fm.hasLfo() || preview.width.hasLfo());
+    g.GetControlWithTag(panelTag+1)->As<SectionControl>()->setModulationLegend(
+        preview.cutoff.hasEnvelope(),preview.cutoff.hasLfo());
+}
+
 void Synth1X::refreshKnobDisplays(IGraphics& graphics)
 {
     using namespace synth1x::editor;
+    refreshModulation(graphics);
     // Repaint dependent values on a selector change, including A/B and host recall.
     const auto refreshRate=[&](int rate,int tempo) {
         if(auto* control=graphics.GetControlWithTag(parameterTag+rate))
@@ -569,7 +606,11 @@ void Synth1X::OnIdle()
     pollLibraryJob();
     pollMidiProgram();
     if (auto* graphics=GetUI())
+    {
+        if(auto* tabs=graphics->GetControlWithTag(synthTabsTag))
+            tabs->As<SynthTabsControl>()->releaseUncapturedDrag();
         refreshKnobDisplays(*graphics);
+    }
     const bool modified = browser.modified(processor);
     if (modified != lastModified)
     {
@@ -594,6 +635,9 @@ void Synth1X::OnUIOpen()
 }
 void Synth1X::OnUIClose()
 {
+    if(auto* graphics=GetUI())
+        if(auto* tabs=graphics->GetControlWithTag(synthTabsTag))
+            tabs->As<SynthTabsControl>()->cancelGesture();
     cancelDownload();
     unlinkMenuPending = false;
 #ifndef SYNTH1X_AUV3_BUILD

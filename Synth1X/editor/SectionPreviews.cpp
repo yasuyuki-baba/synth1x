@@ -1,10 +1,13 @@
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
+#include "PreviewDrag.h"
+#include "editor/EditorInteraction.h"
 #include "editor/EditorValueDisplay.h"
 #include "editor/EffectsPreview.h"
 #include "editor/EnvelopePreview.h"
 #include "editor/FilterPreview.h"
+#include "editor/PreviewPoint.h"
 #include "editor/VoicePreview.h"
 #include "editor/WavePreview.h"
 #include <optional>
@@ -13,6 +16,33 @@ namespace synth1x::editor::native
 {
 namespace
 {
+float plotUnit(const IGraphics& g) { return 1.f/std::min(1.f,g.GetDrawScale()); }
+
+// The tab control handles input. Store the small set of targets from the
+// last paint so even custom subplots and snapped waveforms hit where drawn.
+class PreviewSurface : public IControl
+{
+public:
+    PreviewSurface() : IControl(IRECT()) { mIgnoreMouse=true; }
+    void OnResize() override { clearTargets(); }
+    void clearTargets()
+    {
+        points.clear();
+        sweep.reset();
+    }
+
+    PreviewHandle hit(float x,float y,float unit) const
+    {
+        if(sweep && x<=response.R+14*unit)
+            return PreviewHandle::response(*sweep,response.W(),response.H(),x-response.L,response.B-y,unit);
+        return PreviewPoint::nearest(points,x,y,18*unit);
+    }
+
+    std::vector<PreviewPoint> points;
+    std::optional<FilterSweep> sweep;
+    IRECT response;
+};
+
 // Normalized coordinates with the origin in the bottom left. Keep the
 // legends and strokes legible when the host scales the canvas down.
 struct Plot
@@ -22,6 +52,7 @@ struct Plot
     NativeAppearance colors;
     float unit;
     int sampleRate;
+    PreviewSurface& surface;
 
     float x(float u) const { return bounds.L+u*bounds.W(); }
     float y(float v) const { return bounds.B-v*bounds.H(); }
@@ -31,7 +62,7 @@ struct Plot
         g.FillRoundRect(colors.display,bounds,4.f);
         g.DrawRoundRect(colors.controlEdge,bounds,4.f,nullptr,.8f*unit);
         const auto box=bounds.GetHPadded(-horizontalInset*unit).GetVPadded(-18*unit);
-        return {g,box,colors,unit,sampleRate};
+        return {g,box,colors,unit,sampleRate,surface};
     }
 
     void grid(int columns=16,int zero=2) const
@@ -55,6 +86,58 @@ struct Plot
     {
         g.FillCircle(colors.display,x(u),y(v),3.6f*unit);
         g.DrawCircle(ink,x(u),y(v),3.6f*unit,nullptr,1.7f*unit);
+    }
+
+    void handle(float u,float v,IColor ink) const
+    {
+        g.FillCircle(ink.WithOpacity(.17f),x(u),y(v),8.f*unit);
+        dot(u,v,ink);
+    }
+
+    void point(PreviewPoint mark,IColor ink) const
+    {
+        surface.points.push_back(mark.placed(bounds.L,bounds.B,bounds.W(),bounds.H()));
+        handle(mark.u,mark.v,ink);
+    }
+
+    void crosshair(PreviewPoint mark,IColor ink) const
+    {
+        const auto guide=ink.WithOpacity(.4f);
+        g.DrawDottedLine(guide,x(mark.u),bounds.T,x(mark.u),bounds.B,nullptr,unit,3*unit);
+        if(mark.edit.vertical.parameter>=0)
+            g.DrawDottedLine(guide,bounds.L,y(mark.v),bounds.R,y(mark.v),nullptr,unit,3*unit);
+        point(mark,ink);
+    }
+
+    void bar(float a,float b,float zero,float value,int id,IColor ink,float travel=1,bool above=false) const
+    {
+        const float v=above ? 1+10*unit/bounds.H() : -10*unit/bounds.H();
+        g.DrawLine(colors.text.WithOpacity(.16f),x(a),y(v),x(b),y(v),nullptr,3*unit);
+        g.DrawLine(ink,x(zero),y(v),x(value),y(v),nullptr,3*unit);
+        point({value,v,{{id,(b-a)*travel}}},ink);
+    }
+
+    void axes(const char* horizontal,const char* vertical) const
+    {
+        const auto ink=colors.muted;
+        const IText text(12*unit,ink,"Synth1XUIBold");
+        IRECT first,second;
+        g.MeasureText(text,horizontal,first);
+        if(vertical) g.MeasureText(text,vertical,second);
+        const float width=first.W()+16*unit+(vertical ? second.W()+34*unit : 0);
+        if(width>bounds.W()*.74f) return;
+        const float left=bounds.MW()-width/2,cy=bounds.B+10*unit;
+        const auto caption=[&](float l,float w,const char* name,bool up) {
+            const float cx=l+5*unit;
+            const float dx=up ? 0 : 5*unit,dy=up ? -5*unit : 0;
+            g.DrawLine(ink,cx-dx,cy-dy,cx+dx,cy+dy,nullptr,unit);
+            for(float sign:{-1.f,1.f})
+                g.DrawLine(ink,cx+dx,cy+dy,cx+.32f*dx+sign*.6f*dy,
+                           cy+.32f*dy+sign*.6f*dx,nullptr,unit);
+            g.DrawText(text,name,IRECT(l+15*unit,cy-8*unit,l+17*unit+w,cy+8*unit));
+        };
+        caption(left,first.W(),horizontal,false);
+        if(vertical) caption(left+first.W()+34*unit,second.W(),vertical,true);
     }
 
     template<class Sample>
@@ -92,7 +175,7 @@ enum class PreviewFrame { single, custom };
 // iPlug updates linked values on automation, parameter edits and state
 // recall. Only the EQ also depends on the output rate published at reset.
 template<std::size_t N,PreviewFrame frame=PreviewFrame::single>
-class SectionPreview final : public IControl
+class SectionPreview final : public PreviewSurface
 {
     using DrawPlot=void(*)(const Plot&,std::array<float,N>);
     DrawPlot drawPlot;
@@ -100,9 +183,8 @@ class SectionPreview final : public IControl
     int lastRate=48000;
 public:
     SectionPreview(std::array<int,N> parameters,DrawPlot draw,const std::atomic<int>* rate=nullptr)
-        : IControl(IRECT()),drawPlot(draw),outputRate(rate)
+        : drawPlot(draw),outputRate(rate)
     {
-        mIgnoreMouse=true;
         SetNVals(N);
         for(int i=0;i<NVals();++i) SetParamIdx(parameters[i],i);
         Hide(true);
@@ -114,9 +196,8 @@ public:
             && outputRate->load(std::memory_order_relaxed)!=lastRate);
     }
 
-    void Draw(IGraphics& g) override
+    std::array<float,N> dials() const
     {
-        if(outputRate) lastRate=outputRate->load(std::memory_order_relaxed);
         std::array<float,N> values{};
         // Match the bridge's normalized precision on both edits and A/B recall.
         for(int i=0;i<NVals();++i)
@@ -124,10 +205,15 @@ public:
             const float normalized=static_cast<float>(GetValue(i));
             values[i]=float(GetParam(i)->FromNormalized(normalized));
         }
-        const auto colors=controlAppearance(*this);
-        const float unit=1.f/std::min(1.f,g.GetDrawScale());
-        const Plot area{g,mRECT.GetPadded(-1.f),colors,unit,lastRate};
-        drawPlot(frame==PreviewFrame::single ? area.framed() : area,values);
+        return values;
+    }
+
+    void Draw(IGraphics& g) override
+    {
+        if(outputRate) lastRate=outputRate->load(std::memory_order_relaxed);
+        clearTargets();
+        const Plot area{g,mRECT.GetPadded(-1.f),controlAppearance(*this),plotUnit(g),lastRate,*this};
+        drawPlot(frame==PreviewFrame::single ? area.framed() : area,dials());
     }
 };
 
@@ -197,9 +283,9 @@ void oscillatorMix(const Plot& p,const OscillatorPreview& wave)
     // The bar shows the Mix dial, independent of waveform peak levels.
     const float center=p.x(.48f),y=p.bounds.B+10*u;
     const float half=std::min(64*u,.16f*p.bounds.W());
-    const float marker=center-half+2*half*wave.balance;
+    const float travel=2*half/p.bounds.W();
     p.g.DrawLine(muted.WithOpacity(.55f),center-half,y,center+half,y,nullptr,2*u);
-    p.g.FillCircle(p.colors.text,marker,y,3.5f*u);
+    p.point({.48f+travel*(wave.balance-.5f),-10*u/p.bounds.H(),{{5,travel}}},p.colors.text);
     p.label(.48f-(half+10*u)/p.bounds.W(),"1",p.colors.accent);
     p.label(.48f+(half+(wave.ringActive ? 16 : 10)*u)/p.bounds.W(),wave.ringActive ? "1\xc3\x97" "2" : "2",ink);
 }
@@ -224,7 +310,6 @@ void oscillatorSources(const Plot& p,const OscillatorPreview::Values& values,con
         // strip centered under both. Its label sits alongside the trace.
         const float height=p.bounds.H()*.30f;
         const float width=std::min(174*u,p.bounds.W()*.43f);
-        sub.bounds.B+=7*u;
         sub.bounds.T=sub.bounds.B-height;
         sub.bounds.L=p.bounds.MW()-width/2+20*u;
         sub.bounds.R=sub.bounds.L+width;
@@ -257,10 +342,15 @@ void oscillatorSources(const Plot& p,const OscillatorPreview::Values& values,con
             const float phase=std::min(2*x,std::nextafter(2.f,0.f));
             return .5f+.46f*wavePreview(OscillatorPreview::parameters[i],int(values[i]),phase,values[3]);
         });
+        if(i<2 && values[i]==2)
+            part.point(PreviewPoint::pulse(values[3]),ink);
     };
     sketch(first,0,"OSC 1",p.colors.accent);
     sketch(second,1,"OSC 2",p.colors.displayText);
     sketch(sub,2,"SUB",p.colors.accent);
+    const float level=values[9]/127.f;
+    if(!compact) sub.label(-25*u/sub.bounds.W(),"LEVEL",p.colors.muted);
+    sub.bar(0,1,0,level,95,wave.sourceActive[2] ? p.colors.accent : p.colors.muted);
 }
 
 void oscillators(const Plot& p,OscillatorPreview::Values values)
@@ -292,18 +382,17 @@ void envelope(const Plot& p,std::array<float,4> values)
     p.label((env.settled+env.keyOff)*.5f,"S",ink);
     p.label((env.keyOff+env.end)*.5f,"R",ink);
     p.trace(ink,[&](float u) {return env.level(u);},0.f,env.end);
-    p.dot(env.peak,1,ink);
-    p.dot(env.settled,env.hold,ink);
-    p.dot(env.keyOff,env.hold,ink);
-    p.dot(env.end,0,ink);
+    for(const auto& mark:PreviewPoint::envelope(Amplifier,env)) p.point(mark,ink);
 }
 
 void filterResponse(const Plot& p,int mode,float cutoff,float resonance,float depth)
 {
     const FilterSweep sweep(cutoff,depth);
+    p.surface.sweep=sweep;
+    p.surface.response=p.bounds;
     // Logarithmic frequency axis, -54 to +18 dB with a guide at 0 dB.
     const double span=std::log(20000./15.);
-    const auto position=[&](double hz) {return float(std::log(hz/15.)/span);};
+    const auto position=FilterSweep::position;
     p.grid(12,3);
     p.label(position(20),"20",p.colors.muted);
     p.label(position(200),"200",p.colors.muted);
@@ -326,10 +415,10 @@ void filterResponse(const Plot& p,int mode,float cutoff,float resonance,float de
         const auto sample=[&](float x) {return level(15.*std::exp(x*span));};
         if(peak) p.trace(color.WithOpacity(.8f),sample,std::nullopt);
         else p.trace(color,sample,0.f);
-        p.dot(u,level(hz),color);
+        p.handle(u,level(hz),color);
     };
-    curve(sweep.peak,p.colors.displayText,true);
-    curve(sweep.base,p.colors.accent,false);
+    curve(sweep.peak,p.colors.accent,true);
+    curve(sweep.base,p.colors.pointer,false);
 }
 
 void filter(const Plot& p,std::array<float,8> values)
@@ -361,6 +450,8 @@ void lfo(const Plot& p,std::array<float,5> values)
     if(amount<127)
         p.trace(p.colors.muted.WithOpacity(.42f),[&](float u){return .5f+sample(u);});
     p.trace(enabled ? ink : p.colors.muted,[&](float u){return .5f+sample(u)*amount/127.f;});
+    p.crosshair(PreviewPoint::lfo(Wave+1,rate,amount),enabled ? ink : p.colors.muted);
+    p.axes("Rate","Amount");
 }
 
 void voice(const Plot& p,std::array<float,3> values)
@@ -399,6 +490,17 @@ void voice(const Plot& p,std::array<float,3> values)
         p.g.PathStroke(ink,2*p.unit);
         if(i==0 || mode==1) p.dot(start,i ? notes[i-1] : pitch,ink);
     }
+    if(mode==0)
+    {
+        const float count=polyphony==0 ? 32 : std::min(polyphony,32.f);
+        p.label(.15f,"POLYPHONY",p.colors.muted);
+        p.bar(.32f,.97f,.32f,.32f+.65f*(count-1)/31.f,94,ink);
+    }
+    else
+    {
+        for(int i=1;i<3;++i) p.point({(i+glide/127.f)/3,notes[i],{{39,1.f/3}}},ink);
+        p.label(.5f,"GLIDE",p.colors.muted);
+    }
 }
 
 void unison(const Plot& p,std::array<float,5> values)
@@ -410,12 +512,14 @@ void unison(const Plot& p,std::array<float,5> values)
     p.label(0,"L",ink);
     p.label(.5f,"CENTER",ink);
     p.label(1,"R",ink);
-    p.label(.5f,"PITCH",p.colors.muted,true);
+    p.label(.15f,"VOICES",p.colors.muted,true);
+    p.bar(.30f,.94f,.30f,.30f+.64f*(voices.count-1)/7.f,93,ink,1,true);
     for(int i=0;i<voices.count;++i)
     {
-        const float u=.5f+.5f*voices.pan[i],v=.5f+.5f*voices.cents[i]/voices.extent;
-        p.g.DrawLine(ink.WithOpacity(.5f),p.x(u),p.y(.5f),p.x(u),p.y(v),nullptr,2*p.unit);
-        p.dot(u,v,ink);
+        const auto mark=PreviewPoint::unison(voices,i);
+        p.g.DrawLine(ink.WithOpacity(.5f),p.x(mark.u),p.y(.5f),p.x(mark.u),p.y(mark.v),nullptr,2*p.unit);
+        if(mark.edit) p.point(mark,ink);
+        else p.g.FillCircle(ink,p.x(mark.u),p.y(mark.v),2.5f*p.unit);
     }
 }
 
@@ -433,6 +537,8 @@ void arpeggiator(const Plot& p,std::array<float,4> values)
         const float right=std::max(left+p.unit,p.x((i+arp.gate)/arp.count)-p.unit);
         p.g.FillRoundRect(ink,IRECT(left,y-3*p.unit,right,y+3*p.unit),p.unit);
     }
+    p.label(.15f,"GATE",p.colors.muted);
+    p.bar(.27f,.93f,.27f,.27f+.66f*arp.gate,34,ink);
 }
 
 void frequencyLabels(const Plot& p)
@@ -448,6 +554,11 @@ void effect(const Plot& p,std::array<float,5> values)
     const auto [enabled,type,first,second,third]=values;
     const auto ink=enabled ? p.colors.accent : p.colors.muted;
     const auto reference=enabled ? p.colors.displayText : p.colors.muted;
+    const auto controls=[&] {
+        const auto names=editorEffectKnobLabels(type);
+        p.crosshair(PreviewPoint::effect(type,first,second),ink);
+        if(type<6) p.axes(names[0],names[1]);
+    };
     if(type>=6)
     {
         const PhaserPreview phaser(int(type),first,second,third);
@@ -462,6 +573,7 @@ void effect(const Plot& p,std::array<float,5> values)
         };
         if(first>0) p.trace(reference,[&](float u){return level(u,true);},std::nullopt);
         p.trace(ink,[&](float u){return level(u,false);},0.f);
+        controls();
         return;
     }
 
@@ -481,6 +593,7 @@ void effect(const Plot& p,std::array<float,5> values)
     p.label(.96f,"10.7 ms",p.colors.muted);
     p.trace(reference.WithOpacity(.7f),[&](float u){return .5f+wave.input[int(u*wave.steps)]*scale;},std::nullopt);
     p.trace(ink,[&](float u){return .5f+wave.output[int(u*wave.steps)]*scale;});
+    controls();
 }
 
 void chorus(const Plot& p,std::array<float,7> values)
@@ -512,15 +625,11 @@ void chorus(const Plot& p,std::array<float,7> values)
             return .5f+.46f*(taps.tapMs(tap,u*cycles)-taps.delayMs)/span;
         },std::nullopt);
     }
-    const auto bar=[&](float a,float b,float zero,float value,IColor color) {
-        const float y=p.bounds.B+10*p.unit;
-        p.g.DrawLine(p.colors.text.WithOpacity(.16f),p.x(a),y,p.x(b),y,nullptr,3*p.unit);
-        p.g.DrawLine(color,p.x(zero),y,p.x(value),y,nullptr,3*p.unit);
-    };
+    p.crosshair({rate/127.f,depth/127.f,{{54,1},{53,1}}},left);
     p.label(.02f,"FB",p.colors.muted);
-    bar(.08f,.46f,.27f,.27f+.19f*taps.feedbackGain,left);
+    p.bar(.08f,.46f,.27f,.27f+.19f*taps.feedbackGain,55,left,.99f*127/128);
     p.label(.58f,"LEVEL",p.colors.muted);
-    bar(.68f,1,.68f,.68f+.32f*taps.wet,right);
+    p.bar(.68f,1,.68f,.68f+.32f*taps.wet,56,right);
 }
 
 void delay(const Plot& p,std::array<float,6> values)
@@ -538,6 +647,12 @@ void delay(const Plot& p,std::array<float,6> values)
         p.g.DrawLine(left,p.x(tap.left),p.y(.5f),p.x(tap.left),p.y(.5f)-h,nullptr,4*p.unit);
         p.g.DrawLine(right,p.x(tap.right),p.y(.5f),p.x(tap.right),p.y(.5f)+h,nullptr,4*p.unit);
     }
+    // Repeat height saturates at half Mix. The two bars retain the entire
+    // dial range even when there are no visible repeats.
+    p.label(.10f,"FB",p.colors.muted);
+    p.bar(.16f,.48f,.16f,.16f+.32f*feedback/127.f,36,left);
+    p.label(.59f,"MIX",p.colors.muted);
+    p.bar(.68f,1,.68f,.68f+.32f*mix/127.f,37,right);
 }
 
 void equalizer(const Plot& p,std::array<float,4> values)
@@ -550,7 +665,19 @@ void equalizer(const Plot& p,std::array<float,4> values)
     p.label(.5f,editorDecimal(p.sampleRate/1000.,p.sampleRate%1000 ? 1 : 0," kHz").c_str(),p.colors.muted,true);
     p.trace(p.colors.displayText,[&](float u){return std::clamp(.5f+eq.decibels(u)/60.f,0.f,1.f);},.5f,end);
     frequencyLabels(p);
+    p.crosshair(PreviewPoint::equalizer(frequency,level),p.colors.displayText);
 }
+}
+
+PreviewHandle previewHandleAt(IGraphics& g,float x,float y)
+{
+    for(int i=0;i<int(editorPanels().size());++i)
+    {
+        auto* control=g.GetControlWithTag(previewTag+i);
+        if(control && !control->IsHidden() && control->GetRECT().Contains(x,y))
+            return control->As<PreviewSurface>()->hit(x,y,plotUnit(g));
+    }
+    return {};
 }
 
 void attachSectionPreviews(IGraphics& g,const std::atomic<int>& outputRate)

@@ -12,16 +12,21 @@ struct UnisonPreview
     float extent{50.f}; // Fixed half-semitone scale keeps detune changes visible.
 };
 
+inline float unisonDetuneCents(float detune)
+{
+    const auto width=[](float dial) { return 100.f*std::expm1(2.f*dial/127.f)/std::expm1(2.f); };
+    detune=std::clamp(detune,0.f,127.f);
+    const float low=std::floor(detune);
+    return std::lerp(width(low),width(low+1),detune-low);
+}
+
 // Plot the configured group, independently of how many cores are sounding.
 inline UnisonPreview unisonPreview(int count,float detune,float spread,int pitch)
 {
     UnisonPreview result;
     result.count=std::clamp(count,1,8);
     if(result.count==1) return result;
-    const auto width=[](float dial) { return 100.f*std::expm1(2.f*dial/127.f)/std::expm1(2.f); };
-    detune=std::clamp(detune,0.f,127.f);
-    const float low=std::floor(detune);
-    const float span=std::lerp(width(low),width(low+1),detune-low);
+    const float span=unisonDetuneCents(detune);
     const float pan=(std::clamp(spread,0.f,127.f)-64.f)/64.f;
     const float transpose=(std::clamp(pitch,0,48)-24)*100.f;
     result.extent+=std::abs(transpose);

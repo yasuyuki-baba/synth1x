@@ -6,6 +6,7 @@
 #include "editor/EditorLayout.h"
 #include "editor/EditorTypography.h"
 #include "editor/EditorValueDisplay.h"
+#include "editor/ModulationPreview.h"
 #include "editor/EditorPalette.h"
 #include "editor/EditorPresetDisplay.h"
 #include "host/PatchCatalog.h"
@@ -106,10 +107,12 @@ public:
     explicit SectionControl(const EditorPanel& section);
     void Draw(IGraphics& graphics) override;
     void setHeading(int height,bool detail,float scale);
+    void setModulationLegend(bool envelope,bool lfo);
 private:
     const EditorPanel& section;
     float headingHeight=32.f,headingFont=EditorTypography::heading;
     bool focused=false;
+    bool showEnvelope=false,showLfo=false;
 };
 
 class PanelKnobControl final : public IVKnobControl
@@ -120,6 +123,12 @@ public:
         return tabbed ? mRECT.Contains(x,y) : IVKnobControl::IsHit(x,y);
     }
     PanelKnobControl(const IRECT& bounds,int parameter,const char* label,const IVStyle& style);
+    void setModulation(ModulationRange range)
+    {
+        if(modulation==range) return;
+        modulation=range;
+        SetDirty(false);
+    }
     void setValueMode(EditorValueMode mode)
     {
         if(mode==valueMode) return;
@@ -134,6 +143,7 @@ public:
     void DrawIndicatorTrack(IGraphics& graphics,float angle,float cx,float cy,float radius) override;
 private:
     bool tabbed=false;
+    ModulationRange modulation;
     EditorValueMode valueMode=EditorValueMode::normal;
     void resizeSynthKnob(IGraphics& graphics,float scale,bool detail);
 };
