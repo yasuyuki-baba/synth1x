@@ -813,7 +813,7 @@ TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlCh
             const double expected=base.processSample(input);
             std::array<float,16> actual{};
             fine.processFrame(actual.data(),factor,input);
-            const bool fineTonalSync=factor>1 && sync && !ring && second!=4 && depth==0;
+            const bool fineTonalSync=factor>1 && sync && second!=4 && (ring || depth==0);
             const bool integratedFm=factor>1 && !sync && !ring && second!=4 && depth!=0;
             if(!fineTonalSync && !integratedFm)ASSERT_EQ(actual[0],expected);
             ASSERT_EQ(fine.readPhaseWords(),base.readPhaseWords());
@@ -894,14 +894,17 @@ TEST(OscillatorRead, FineFmWithSyncBendsWithinTheFrameAndRejoinsTheMaster)
 TEST(OscillatorRead, FineTonalSyncResetsAtTheMasterCrossingAndCarriesTheSlavePhase)
 {
     const auto bank=generatedBank();
+    struct Mode { bool ring; float depth; };
     for(int factor:{2,4,8,16})for(float start:{.875f,.9375f})
+    for(const auto [ring,depth]:{Mode{false,0},Mode{true,0},Mode{true,16777216}})
     {
         synth1x::dsp::OscillatorSection oscillator;
         oscillator.prepare({48000,64,2});
         oscillator.params={3,3};
         oscillator.resetPhase(start);
         const synth1x::dsp::OscillatorSection::Input input{
-            .firstFrequency=12000, .secondFrequency=9000, .mix=1.f, .sync=true, .bank=&bank
+            .firstFrequency=12000, .secondFrequency=9000, .mix=1.f, .fmDepth=depth,
+            .sync=true, .ring=ring, .bank=&bank
         };
         std::array<float,16> samples{};
         for(int frame=0;frame<2;++frame)
@@ -914,9 +917,35 @@ TEST(OscillatorRead, FineTonalSyncResetsAtTheMasterCrossingAndCarriesTheSlavePha
                 // slave advances from zero for the remaining elapsed time.
                 const double crossing=(1.-start)*4;
                 const double phase=t<crossing ? start+t*.1875 : (t-crossing)*.1875;
-                EXPECT_NEAR(samples[i],std::sin(2*std::acos(-1.)*phase),2e-6);
+                const double master=std::sin(2*std::acos(-1.)*(start+t*.25));
+                const double slave=std::sin(2*std::acos(-1.)*phase);
+                EXPECT_NEAR(samples[i],ring ? master*slave : slave,2e-6);
             }
         }
+    }
+}
+
+TEST(OscillatorRead, RingSyncKeepsTheNativeResetWithResidualFmPhase)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={3,2};
+        std::array<float,16> samples{};
+        // One frame of rising triangle FM leaves the physical master at
+        // 1/16 cycle and the audible phase ahead by the integrated ramp.
+        osc.processFrame(samples.data(),factor,{.firstFrequency=9000,.secondFrequency=12000,
+            .fmDepth=16777216,.bank=&bank,.correctFmPhase=true});
+        const double offset=(1.-1./factor)/16;
+        const OscillatorSection::Input ring{.firstFrequency=12000,.secondFrequency=12000,
+            .mix=1,.sync=true,.ring=true,.bank=&bank};
+        // After four quarter-cycle steps the native slave resets to zero.
+        // Its triangle starts at -1, even with the audible offset present.
+        for(int i=0;i<5;++i)osc.processFrame(samples.data(),factor,ring);
+        EXPECT_NEAR(samples[0],-std::sin(2*std::acos(-1.)*(1./16+offset)),2e-6);
     }
 }
 

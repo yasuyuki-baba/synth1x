@@ -13,11 +13,12 @@ existing 129 host controls without renumbering them.
 At higher factors, preserve the native oscillator phase words, FM feedback,
 Sync state, stack/sub and oscillator-noise updates at the host rate.
 Reconstruct intermediate waveform reads along the signed phase advance of
-each base frame. For tonal hard Sync with aligned master clocks, zero FM depth
-and Ring disabled, reset the oversampled slave read phase at the master
-crossing and carry the elapsed phase into the next frame. The native slave
-phase still follows the host clock. FM and Ring paths retain their host-boundary
-Sync behavior. Do not infer the advance from the shortest circular phase arc,
+each base frame. For tonal hard Sync with aligned master clocks and no active
+FM, reset the oversampled slave read phase at the master crossing and carry
+the elapsed phase into the next frame. Ring bypasses FM even at nonzero FM
+depth, so it uses the same reset unless an earlier FM phase offset remains.
+Active FM and the native slave phase retain host-boundary Sync timing.
+Do not infer the advance from the shortest circular phase arc,
 scale the FM depth by the factor, or reset native FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
 The retained discrete FM feedback can already contain aliased components.

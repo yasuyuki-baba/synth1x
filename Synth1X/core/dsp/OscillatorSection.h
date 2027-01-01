@@ -371,8 +371,11 @@ namespace synth1x::dsp {
                                                      const FmPhaseCorrection::Advance& fm)
         {
             const auto start=osc1.getPhaseFixed27();
-            const bool fineSync=count>1 && input.sync && params.osc2Wave!=4 && !input.ring &&
-                input.fmDepth==0 && !fmPhase.hasHistory() && fm.referenceOffset==0 && fm.referenceBefore==start;
+            // Ring bypasses FM even with a nonzero dial. A phase offset from
+            // earlier FM can still separate the audible and native clocks.
+            const bool fineSync=count>1 && input.sync && params.osc2Wave!=4 &&
+                (input.ring ? fineFmOffset==0 : input.fmDepth==0) &&
+                !fmPhase.hasHistory() && fm.referenceOffset==0 && fm.referenceBefore==start;
             return oversampledSlave.prepare(fineSync,count,start,fm.referenceAfter,
                 osc1.getPhaseIncFixed27(),osc2.getPhaseFixed27(),osc2.getPhaseIncFixed27());
         }
