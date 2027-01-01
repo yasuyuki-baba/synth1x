@@ -29,6 +29,9 @@ struct MobileEditorLayout
     float scale;
     std::array<EditorBounds,12> panels;
 
+    EditorBounds statusBounds() const { return {20,footer+12,width-620,24}; }
+    EditorBounds aboutBounds() const { return {width-516,footer+5,160,40}; }
+    EditorBounds oversamplingBounds() const { return {width-340,footer+12,148,28}; }
     SynthTabArea synthArea() const { return {{20,124,width-40,footer-124},scale,panels}; }
 };
 

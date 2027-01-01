@@ -276,7 +276,18 @@ labelled EQ and retains its Tone knob.
 The desktop editor outside AUv3 places **Scale** below the logo on the left, so it stays
 accessible when an enlarged view extends beyond the screen. The library sound
 count is below the patch display, aligned with its left edge. The footer groups
-**Oversampling** and **Keyboard** on the right, beside the version label.
+**About...**, **Oversampling** and **Keyboard** on the right.
+
+Open **About...** from Synth, MIDI or Library to check the version, build
+format and credits. Plug-ins display the logo for the current format. The
+standalone app shows its version without a format logo. Its About menu
+item opens the same panel. The panel links to the product website and GitHub.
+On iOS the addresses are visible even if the host restricts opening links.
+
+Opening the panel releases notes held on the computer or on-screen keyboard.
+Use Tab or Shift+Tab to move between actions, then Enter or Space to activate.
+Close with **×**, Escape or a click or tap outside the panel.
+
 Oversampling and Scale use a bordered value field with a dropdown arrow; Scale
 uses a light header label and Oversampling a muted footer label. Oversampling keeps the current multiplier visible and opens the
 existing 1x/2x/4x/8x/16x quality menu on click; it does not accept text entry.

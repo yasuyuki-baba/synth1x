@@ -33,6 +33,9 @@ explicitly imported bank. Record host input/output and steps when a failure occu
 | --- | --- |
 | Scan, instantiate and open/close editor repeatedly | Host recognizes the format; editor and audio remain functional |
 | Play note/chord, release keys, use sustain and release pedal | Audible notes; pedal holds released keys; release finishes without stuck notes |
+| Open **About...** from Synth, MIDI and Library at 50% and 100% scale | Version and active format are legible, only the current plug-in mark appears, and standalone has no format logo |
+| Open **About...** while holding a computer key, then release it | The note stops. Playing keys and clicking the dimmed editor leave the synth unchanged. Escape, **×** and outside clicks dismiss the panel |
+| Resize with **About...** open, then use Tab and Enter to follow each link | The panel stays centered. Links target the Synth1X product page and repository. On iOS check the visible addresses in portrait and landscape |
 | Record/play automation of source control and master volume | Correct named control moves and audible change; reopening the editor shows host state |
 | Save session after editing and selecting a file-based patch | Reopened session restores controls and selected patch without the original bank file |
 | Reload session, render a new note from stopped transport | Restored source produces the same cold-start sound under equal input/setup; running DSP history is not serialized |
@@ -44,6 +47,9 @@ Compare cold-start audio only after equal prepare/loading/MIDI history and equal
 callback configuration. Arbitrary callback partitions can affect native receiver
 and gain boundaries. Host plugin-identity compatibility is a separate check from
 readability of an old state chunk.
+
+In the standalone app, confirm that the About menu item and the footer button
+open the same panel.
 
 For standalone APP, repeat editor interaction and MIDI/pedal checks with a real
 MIDI/audio device, verify device selection and sample-rate changes, and close and
@@ -254,7 +260,7 @@ resize-request loops. Repeat on Windows, macOS and Linux and on displays with
 different platform pixel scales.
 
 In Synth, MIDI and Library, verify Scale stays below the header logo, the sound
-count aligns below the patch display, and the footer orders Oversampling /
+count aligns below the patch display, and the footer orders About... / Oversampling /
 Keyboard. Enlarge the view beyond the screen and reduce it through the header
 Scale control. Select 75/100/125% from its arrow, then click the numeric field
 and enter `112.5%`. Enter commits; Escape and invalid inputs retain the scale.

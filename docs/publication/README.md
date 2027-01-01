@@ -12,6 +12,9 @@ permissions before distributing additional material.
 - Init is the startup sound and the library is initially empty. No factory bank
   is bundled; public tests generate their own patch banks. Preserve Init
   provenance and review rights for any future bundled sounds independently.
+- The About panel embeds the format mark for each plug-in. Review the
+  [artwork sources and trademark notices](../../Synth1X/about/ARTWORK.md)
+  before replacing or redistributing these assets.
 - When updating editor fonts, verify the font files against their distribution
   and update the [font notice](../../Synth1X/resources/fonts/LICENSE.txt)
   with the matching version, copyright and license. Native packages ship

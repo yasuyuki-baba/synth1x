@@ -37,6 +37,14 @@ bool overlaps(const EditorBounds& a,const EditorBounds& b)
 }
 }
 
+TEST(EditorLayout, AboutFitsBetweenPaletteAndOversamplingOnAllPages)
+{
+    EXPECT_GT(editorAboutBounds.x,editorPaletteBounds.x+editorPaletteBounds.width);
+    EXPECT_LT(editorAboutBounds.x+editorAboutBounds.width,editorOversamplingBounds.x);
+    EXPECT_EQ(editorAboutBounds.y,editorKeyboardToggleBounds.y);
+    EXPECT_EQ(editorAboutBounds.height,editorKeyboardToggleBounds.height);
+}
+
 TEST(EditorLayout, SoundControlsAreExposedOnceAndSerializedMetadataStaysHidden)
 {
     std::array<int,128> seen{};
