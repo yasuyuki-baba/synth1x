@@ -813,7 +813,8 @@ TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlCh
             const double expected=base.processSample(input);
             std::array<float,16> actual{};
             fine.processFrame(actual.data(),factor,input);
-            const bool fineTonalSync=factor>1 && sync && second!=4 && (ring || depth==0);
+            const bool fineTonalSync=factor>1 && sync && second!=4 &&
+                (ring || depth<fine.osc1.getPhaseIncFixed27());
             const bool integratedFm=factor>1 && !sync && !ring && second!=4 && depth!=0;
             if(!fineTonalSync && !integratedFm)ASSERT_EQ(actual[0],expected);
             ASSERT_EQ(fine.readPhaseWords(),base.readPhaseWords());
@@ -889,6 +890,44 @@ TEST(OscillatorRead, FineFmWithSyncBendsWithinTheFrameAndRejoinsTheMaster)
         osc.processFrame(samples.data(),factor,input);
         EXPECT_NEAR(samples[0],std::sin(2*std::acos(-1.)/16),2e-6);
     }
+}
+
+TEST(OscillatorRead, LateFmSyncCrossingsResetInTheNextFrameUntilRebased)
+{
+    using synth1x::dsp::OscillatorSection;
+    const auto bank=generatedBank();
+    OscillatorSection osc;
+    osc.prepare({48000,64,2});
+    osc.params={3,3};
+    osc.osc1.resetPhase(.8125f);
+    const OscillatorSection::Input input{.firstFrequency=12000,.secondFrequency=6000,
+        .mix=1,.fmDepth=1<<22,.sync=true,.bank=&bank,.correctFmPhase=true};
+    std::array<float,8> samples{};
+    // The slave starts at zero, so the first crossing is at 3/4. Its
+    // audible reset is delayed until step 2 of the following frame.
+    osc.processFrame(samples.data(),8,input);
+    ASSERT_EQ(osc.osc2.getPhaseFixed27(),0u);
+    auto rebased=osc,changed=osc,disabled=osc;
+    osc.processFrame(samples.data(),8,input);
+    for(int i=0;i<8;++i)
+    {
+        const double position=i<2 ? 8+i : i-2;
+        EXPECT_NEAR(samples[i],std::sin(2*std::acos(-1.)*position/64),2e-6);
+    }
+    osc.processFrame(samples.data(),8,input);
+    EXPECT_NEAR(samples[0],std::sin(2*std::acos(-1.)*6/64),2e-6);
+
+    // A new phase start, a quality change, or leaving FM cancels the pending reset.
+    rebased.resetFmPhase();
+    rebased.processFrame(samples.data(),8,input);
+    EXPECT_FLOAT_EQ(samples[0],0.f);
+    changed.prepare({48000,64,2});
+    changed.processFrame(samples.data(),4,input);
+    EXPECT_FLOAT_EQ(samples[0],0.f);
+    auto plain=input;
+    plain.fmDepth=0;
+    disabled.processFrame(samples.data(),8,plain);
+    EXPECT_FLOAT_EQ(samples[0],0.f);
 }
 
 TEST(OscillatorRead, FineTonalSyncResetsAtTheMasterCrossingAndCarriesTheSlavePhase)

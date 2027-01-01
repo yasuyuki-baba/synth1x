@@ -55,7 +55,11 @@ namespace synth1x::dsp {
             resetFmPhase();
             oversampledSlave.reset();
         }
-        void resetFmPhase() noexcept { fmPhase.reset(); fineFmOffset=0; }
+        void resetFmPhase() noexcept {
+            fmPhase.reset();
+            fineFmOffset=0;
+            oversampledSlave.resetFm();
+        }
         void resetFineFm() noexcept { fineFmOffset=0; }
         void resetPhase(float phase01) {
             resetFmPhase();
@@ -370,11 +374,16 @@ namespace synth1x::dsp {
         OscillatorSync::SlaveFrame prepareSlaveFrame(const Input& input,int count,
                                                      const FmPhaseCorrection::Advance& fm)
         {
+            const bool tonalSync=count>1 && input.sync && params.osc2Wave!=4;
+            if(tonalSync && !input.ring && input.fmDepth!=0)
+                return oversampledSlave.prepareFm(count,fm.referenceBefore,fm.referenceAfter,
+                    osc1.getPhaseIncFixed27(),static_cast<int32_t>(fm.referenceOffset),input.fmDepth,
+                    osc2.getPhaseFixed27(),osc2.getPhaseIncFixed27());
+
             const auto start=osc1.getPhaseFixed27();
             // Ring bypasses FM even with a nonzero dial. A phase offset from
             // earlier FM can still separate the audible and native clocks.
-            const bool fineSync=count>1 && input.sync && params.osc2Wave!=4 &&
-                (input.ring ? fineFmOffset==0 : input.fmDepth==0) &&
+            const bool fineSync=tonalSync && (!input.ring || fineFmOffset==0) &&
                 !fmPhase.hasHistory() && fm.referenceOffset==0 && fm.referenceBefore==start;
             return oversampledSlave.prepare(fineSync,count,start,fm.referenceAfter,
                 osc1.getPhaseIncFixed27(),osc2.getPhaseFixed27(),osc2.getPhaseIncFixed27());

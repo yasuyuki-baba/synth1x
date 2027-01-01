@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "dsp/AudioOversampler.h"
+#include "dsp/OscillatorSection.h"
 #include "dsp/OutputPipeline.h"
 #include "host/ProcessorBridge.h"
 #include "SynthEngine.h"
@@ -549,6 +550,75 @@ TEST(Oversampling, AllFactorsKeepTheAudibleFundamentalAndDrainNoteOff)
         ASSERT_TRUE(processor->enqueueMidi(17,0x80,69,0));
         for(int block=0;block<80;++block)ASSERT_TRUE(processor->process(left.data(),right.data(),128,120));
         for(float value:left)EXPECT_LT(std::abs(value),1e-5f);
+    }
+}
+
+TEST(Oversampling, FmSyncCentersTheAudibleResetAndReducesTheShiftAtHigherDepths)
+{
+    using synth1x::dsp::OscillatorSection;
+    synth1x::WaveTableBank bank;
+    bank.loadNative(48000);
+    const auto sine=[](double cycles){return std::sin(2*std::acos(-1.)*cycles);};
+    // OSC2 starts at +1. Place the modulated master crossing exactly 1/4
+    // frame in. The centered reset is at 3/4, halfway back to the native
+    // boundary at 7/8, and finally on the boundary for deep FM.
+    struct Case { float depthRatio; double resetTime; };
+    for(int factor:{1,2,4,8,16})
+    for(const auto [ratio,reset]:{Case{.25f,.75},Case{.5f,.75},Case{.75f,.875},Case{1.f,1.},Case{1.25f,1.}})
+    {
+        SCOPED_TRACE(factor);
+        SCOPED_TRACE(ratio);
+        const float depth=ratio/8,advance=1.f/8+depth,start=1-advance/4;
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={3,3};
+        osc.osc1.resetPhase(start);
+        osc.osc2.resetPhase(.25f);
+        const OscillatorSection::Input input{.firstFrequency=6000,.secondFrequency=12000,
+            .mix=.5f,.fmDepth=depth*synth1x::kPhaseScale27,.sync=true,.bank=&bank,.correctFmPhase=true};
+        std::array<float,16> samples{};
+        osc.processFrame(samples.data(),factor,input);
+
+        // Both the mix and the within-frame FM drive use the shifted slave.
+        const double crossing=factor==1 ? 1. : reset;
+        const auto slave=[&](double t){return sine(t<crossing ? .25+t/4 : (t-crossing)/4);};
+        double mean=0;
+        for(int i=0;i<factor;++i)mean+=slave(double(i)/factor)/factor;
+        double phase=start;
+        for(int i=0;i<factor;++i)
+        {
+            const double second=slave(double(i)/factor);
+            EXPECT_NEAR(samples[i],.5*(sine(phase)+second),2e-6);
+            phase+=(advance+depth*(second-mean))/factor;
+        }
+        // Only the slave carries its elapsed time into the next frame.
+        osc.processFrame(samples.data(),factor,input);
+        EXPECT_NEAR(samples[0],.5*(sine(start+advance)+slave(1.)),2e-6);
+    }
+}
+
+TEST(Oversampling, DeepFmSyncKeepsNativeSlaveReadsAtHostBoundaries)
+{
+    using synth1x::dsp::OscillatorSection;
+    synth1x::WaveTableBank bank;
+    bank.loadNative(48000);
+    // Non-integral periods exercise the native nonzero slave reset phase.
+    const OscillatorSection::Input input{.firstFrequency=523.25f,.secondFrequency=1571.5f,
+        .mix=1,.fmDepth=1<<22,.sync=true,.bank=&bank,.correctFmPhase=true};
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection native,fine;
+        for(auto* osc:{&native,&fine})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,3};
+        }
+        std::array<float,16> samples{};
+        for(int frame=0;frame<512;++frame)
+        {
+            fine.processFrame(samples.data(),factor,input);
+            ASSERT_EQ(samples[0],native.processSample(input))<<factor<<" / "<<frame;
+        }
     }
 }
 

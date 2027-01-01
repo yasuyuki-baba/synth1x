@@ -17,7 +17,14 @@ each base frame. For tonal hard Sync with aligned master clocks and no active
 FM, reset the oversampled slave read phase at the master crossing and carry
 the elapsed phase into the next frame. Ring bypasses FM even at nonzero FM
 depth, so it uses the same reset unless an earlier FM phase offset remains.
-Active FM and the native slave phase retain host-boundary Sync timing.
+With active FM, keep the native slave reset and feedback at host boundaries.
+For a single forward wrap, use the signed FM advance to locate the crossing.
+Center the audible OSC2 reset half a host sample after that crossing. Apply
+the full correction up to half the unmodulated OSC1 phase increment in FM
+depth, then fade the timing and phase adjustment linearly to zero at one
+increment. A late reset can fall in the next frame. Discard pending resets
+on a new phase start, a factor change or leaving the FM Sync path. For
+stopped, reversed or multi-cycle motion use the native read trajectory.
 Do not infer the advance from the shortest circular phase arc,
 scale the FM depth by the factor, or reset native FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
