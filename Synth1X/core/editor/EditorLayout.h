@@ -288,10 +288,12 @@ inline constexpr EditorBounds editorComparisonBounds {546,82,72,30};
 inline constexpr EditorBounds editorCopyAToBBounds {628,82,52,30};
 inline constexpr EditorBounds editorCopyBToABounds {688,82,52,30};
 // Persistent controls stay outside the Synth/MIDI/Library view groups.
+inline constexpr EditorBounds editorLogoBounds {20,16,194,62};
 inline constexpr EditorBounds editorDisplayScaleBounds {20,82,144,28};
 inline constexpr EditorBounds editorViewBounds {172,82,64,28};
 inline constexpr EditorBounds editorLibrarySummaryBounds {250,82,284,30};
-inline constexpr EditorBounds editorVersionBounds {700,802,224,28};
+inline constexpr EditorBounds editorPaletteBounds {796,802,128,28};
+inline constexpr EditorBounds editorStatusBounds {20,802,editorPaletteBounds.x-36,24};
 inline constexpr EditorBounds editorOversamplingBounds {940,802,148,28};
 inline constexpr EditorBounds editorKeyboardToggleBounds {1100,802,160,28};
 }

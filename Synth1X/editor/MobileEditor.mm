@@ -28,7 +28,7 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     };
     // Leave the brand at the left and give the patch name the flexible space.
     place(headerTag,{0,0,w,118});
-    place(presetTag,{220,16,w-500,62});
+    place(presetTag,layout.presetBounds());
     place(previousPatchTag,{w-272,16,42,62});
     place(nextPatchTag,{w-224,16,42,62});
     place(parameterTag+editorMasterVolumeControl.parameter,{w-176,12,96,68});
@@ -43,9 +43,8 @@ void Synth1X::resizeMobileEditor(IGraphics& graphics,int width,int height)
     place(tabsTag,header.tabs);
 
     const int y=layout.footer+12;
-    place(statusTag,{20,y,w-620,24});
-    place(versionTag,{w-580,y,224,28});
-    place(oversamplingTag,{w-340,y,148,28});
+    place(statusTag,layout.statusBounds());
+    place(oversamplingTag,layout.oversamplingBounds());
     place(keyboardToggleTag,{w-180,y,160,28});
     // IVKeyboardControl uses its old target width to recompute the key positions.
     if(auto* keyboard=graphics.GetControlWithTag(keyboardTag))

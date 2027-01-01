@@ -170,6 +170,31 @@ void HeaderControl::Draw(IGraphics& g) {
     g.DrawLine(appearance.headerEdge,0,height-1,mRECT.R,height-1);
 }
 
+LogoControl::LogoControl(IActionFunction showAbout)
+    : IControl(rect(editorLogoBounds),std::move(showAbout))
+{
+    SetTooltip("About " PLUG_NAME);
+}
+
+void LogoControl::Draw(IGraphics& g)
+{
+    const auto ink=controlAppearance(*this).text;
+    g.DrawText(IText(29.f,ink,"Synth1XUIBold",EAlign::Near),PLUG_NAME,mRECT.GetFromTop(49));
+    g.DrawText(IText(11.f,ink,"Synth1XUI",EAlign::Near),"VIRTUAL ANALOG SYNTHESIZER",mRECT.GetFromBottom(16));
+}
+
+void LogoControl::OnMouseOver(float x,float y,const IMouseMod& mod)
+{
+    IControl::OnMouseOver(x,y,mod);
+    GetUI()->SetMouseCursor(ECursor::HAND);
+}
+
+void LogoControl::OnMouseOut()
+{
+    if(GetMouseIsOver())GetUI()->SetMouseCursor();
+    IControl::OnMouseOut();
+}
+
 namespace {
 const IColor lfoColor{255,110,205,234};
 

@@ -2,6 +2,7 @@
 #include "editor/EditorLibraryScroll.h"
 #include "editor/EditorResize.h"
 #include "../Synth1X.h"
+#include "../about/AboutPanel.h"
 #include "EditorControls.h"
 #include "EditorControlTags.h"
 #include "EditorStyle.h"
@@ -158,8 +159,7 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         .WithColor(kPR,appearance.accent).WithColor(kFR,appearance.panel).WithColor(kHL,appearance.accent)
         .WithDrawShadows(false).WithLabelText(text.WithSize(Typography::button))
         .WithValueText(text.WithSize(Typography::value).WithVAlign(EVAlign::Bottom)).WithRoundness(0.1f);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20,16,214,65),PLUG_NAME,text.WithFont("Synth1XUIBold").WithSize(29.f).WithAlign(EAlign::Near)));
-    graphics->AttachControl(new PaletteTextControl(IRECT(20,62,214,78),"VIRTUAL ANALOG SYNTHESIZER",text.WithSize(11.f).WithAlign(EAlign::Near)));
+    graphics->AttachControl(new LogoControl([this](IControl*) { showAbout(); }),logoTag);
     const auto& volume=synth1x::editor::editorMasterVolumeControl;
     auto* volumeControl=new PanelKnobControl(rect(synth1x::editor::editorMasterVolumeBounds),volume.parameter,volume.label,style);
     volumeControl->SetTooltip("Master volume. Click the value to enter a gain from 0 to 1.");
@@ -292,14 +292,14 @@ void Synth1X::layoutEditor(IGraphics* graphics)
     graphics->AttachControl(new ActionButtonControl(IRECT(1036,136,1260,174),[this](IControl* caller) {
         showProgramAssignments(caller);
     },"Program Change...",style),midiProgramsTag);
-    graphics->AttachControl(new PaletteTextControl(IRECT(20,802,530,826),"",text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),synth1x::editor::PaletteRole::muted),statusTag);
-    graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorVersionBounds),"v" PLUG_VERSION_STR,
-        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Far),synth1x::editor::PaletteRole::muted),versionTag);
+    graphics->AttachControl(new PaletteTextControl(rect(synth1x::editor::editorStatusBounds),"",
+        text.WithFGColor(appearance.muted).WithSize(Typography::auxiliary).WithAlign(EAlign::Near),
+        synth1x::editor::PaletteRole::muted),statusTag);
 #ifndef SYNTH1X_AUV3_BUILD
     const auto paletteStyle=DEFAULT_STYLE.WithColor(kBG,IColor(255,35,34,38)).WithColor(kFG,IColor(255,24,25,28))
         .WithColor(kFR,IColor(255,82,73,74)).WithColor(kPR,IColor(255,237,139,136))
         .WithDrawShadows(false).WithLabelText(IText(12,IColor(255,240,235,226),"Synth1XUI"));
-    graphics->AttachControl(new ActionButtonControl(IRECT(548,802,676,830),[this](IControl*) {
+    graphics->AttachControl(new ActionButtonControl(rect(synth1x::editor::editorPaletteBounds),[this](IControl*) {
         showPaletteEditor();
     },"Palette...",paletteStyle),paletteTag);
 #endif
@@ -316,6 +316,9 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         setKeyboardVisible(control->GetValue()>.5);
     },"",style,"Keyboard","Keyboard"),keyboardToggleTag);
     graphics->SetKeyHandlerFunc([this,graphics](const IKeyPress& key,bool up) {
+        // The SDK can route keys here when the pointer is outside the panel.
+        if(auto* panel=graphics->GetControlWithTag(aboutPanelTag);panel && !panel->IsHidden())
+            return up || panel->OnKeyDown(0,0,key);
         if(graphics->GetControlInTextEntry() || !editorKeyboardHasFocus(graphics->GetWindow())) {
             releaseComputerNotes();return false;
         }
@@ -397,6 +400,12 @@ void Synth1X::layoutEditor(IGraphics* graphics)
         showAutomaticTagMenu(caller);
     },"Auto tags...",style.WithColor(kFG,appearance.background).WithColor(kFR,appearance.background)
         .WithLabelText(text.WithSize(Typography::auxiliary).WithFGColor(appearance.muted))),autoTagsTag);
+    graphics->AttachControl(new babab::AboutPanel(graphics->GetBounds(),
+        {PLUG_NAME,"synth1x","Synth1XUI",color(synth1x::editor::editorAppearance().accent)},
+        [](IGraphics& g,const IRECT& bounds) {
+            const IColor ink(255,242,245,249);
+            g.DrawText(IText(32.f,ink,"Synth1XUIBold",EAlign::Near),PLUG_NAME,bounds);
+        }),aboutPanelTag);
     refreshPalette(*graphics,editorPalette);
     refreshEditorScale();
     showPage(page);
@@ -621,6 +630,16 @@ void Synth1X::OnIdle()
         }
     }
 }
+bool Synth1X::showAbout()
+{
+    auto* graphics=GetUI();
+    auto* panel=graphics?graphics->GetControlWithTag(aboutPanelTag):nullptr;
+    if(!panel)return false;
+    releaseKeyboardNotes();
+    panel->As<babab::AboutPanel>()->Open();
+    return true;
+}
+
 void Synth1X::OnUIOpen()
 {
     releaseKeyboardNotes();

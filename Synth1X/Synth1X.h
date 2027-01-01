@@ -42,6 +42,9 @@ public:
     void OnUIOpen() override;
     void OnParentWindowResize(int width,int height) override;
     void OnUIClose() override;
+#if defined(APP_API)
+    bool OnHostRequestingAboutBox() override {return showAbout();}
+#endif
 #if defined(SYNTH1X_AUV3_BUILD)
     bool OnHostRequestingSupportedViewConfiguration(int width, int height) override;
 #endif
@@ -106,6 +109,7 @@ private:
     void setKeyboardVisible(bool visible);
     void sendComputerNote(int note,int velocity);
     void releaseComputerNotes();
+    bool showAbout();
     void releaseKeyboardNotes();
     void updateKeyboardInput();
     synth1x::editor::ComputerKeyboard computerKeyboard;
