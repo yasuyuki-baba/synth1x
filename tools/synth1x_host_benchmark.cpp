@@ -73,7 +73,7 @@ int main(int argc,char** argv) try
         else if(option=="--case" && i+5<argc && !selected)
         {
             selected=true;rates={integer(argv[++i],10000,384000)};sizes={integer(argv[++i],1,4096)};
-            counts={integer(argv[++i],1,92)};unisons={integer(argv[++i],1,8)};profiles={argv[++i]};
+            counts={integer(argv[++i],0,92)};unisons={integer(argv[++i],1,8)};profiles={argv[++i]};
             if(profiles[0]!="dry" && profiles[0]!="chorus-delay")throw std::runtime_error("Unknown profile");
         }
         else throw std::runtime_error("Unknown/incomplete option: "+option);
@@ -108,9 +108,10 @@ int main(int argc,char** argv) try
             || mapped.chorus.enabled!=(std::string(profile)=="chorus-delay") || mapped.delay.enable!=(std::string(profile)=="chorus-delay"))
             throw std::runtime_error("Unexpected mapped benchmark controls");
         const int cores=activeCores(*p);if(cores!=std::min(32,count*unison))throw std::runtime_error("Unexpected voice count");
-        row(out,profile,"note_on_callback",rate,block,count,unison,cores,{start},deadline,audio.getMagnitude(0,block));
-        // Warm up the actual sounding cores, caches and envelopes outside timing.
-        for(int n=0;n<128;++n)process(*p,audio,midi);
+        row(out,profile,count ? "note_on_callback" : "idle_start_callback",rate,block,count,unison,cores,{start},deadline,audio.getMagnitude(0,block));
+        // Give the native silence gate time to settle in zero-note cases.
+        const int warmup=count ? 128 : std::max(128,(rate+block-1)/block);
+        for(int n=0;n<warmup;++n)process(*p,audio,midi);
         std::vector<double> times,cpu;times.reserve(static_cast<size_t>(blocks));cpu.reserve(static_cast<size_t>(blocks));float peak=0;
         audioHash=14695981039346656037uLL;
         for(int n=0;n<blocks;++n)
@@ -124,10 +125,10 @@ int main(int argc,char** argv) try
             }
             if(!finite(audio))throw std::runtime_error("Nonfinite steady output");
             const float blockPeak=audio.getMagnitude(0,block);
-            if(blockPeak<1e-9f)throw std::runtime_error("Unexpected silent sustained callback");
+            if(count && blockPeak<1e-9f)throw std::runtime_error("Unexpected silent sustained callback");
             peak=std::max(peak,blockPeak);
         }
-        if(peak<1e-6f)throw std::runtime_error("Silent steady output");
+        if(count && peak<1e-6f)throw std::runtime_error("Silent steady output");
         row(out,profile,"steady_callback",rate,block,count,unison,cores,std::move(times),deadline,peak,std::move(cpu));
         audioHash=0;
         std::vector<uint8_t> state;double saveTime=timed([&]{state=p->saveState();});
