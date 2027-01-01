@@ -71,9 +71,24 @@ Compress each interpolated phase before decimation. Each phase has its own
 stereo envelope and updates once per host frame with the original attack
 coefficient. Seed all phases from phase zero when the factor changes.
 On silent input, drain the FIRs before resetting the detectors.
-Intentional decimation, Phaser, EQ, pan, Delay and Chorus keep their host-rate
-cadence. Keep the interpolation/decimation stage in the output path for
-consistent latency across patches.
+Intentional decimation, Phaser, EQ, pan, Delay and the Chorus modulation clock
+keep their host-rate cadence. Keep the interpolation/decimation stage in the
+output path for consistent latency across patches.
+
+At 1x, Chorus keeps its host-rate linear taps. At higher settings, run its wet
+taps and feedback at twice the host rate, including short flanger settings
+when there is enough delay history. Project the native modulation onto both
+wet phases. Only the main stereo pair feeds back, even in four-voice mode.
+Fit the two eight-frame FIR delays inside the effect delay so the dry path
+and reported latency stay unchanged. If base delay minus 1.05 times the
+modulation extent is below 18 host frames, retain host-rate four-point taps
+where available. Use linear taps at history boundaries and when the fourth
+point would read the current input before nonzero feedback has been written.
+
+Above 1x, keep the write position continuous across Time edits. Share the
+host-frame history between both tap paths. On entry to the twice-rate path,
+hold the current wet taps while the output filter fills. Reset and re-enable
+must discard the previous wet history.
 
 Use prepared linear-phase half-band stages and phase-zero decimation. At
 44.1 kHz, the final voice decimation stage uses 97 taps, and the other stages

@@ -20,7 +20,7 @@ namespace synth1x::dsp
         {
             audioOversampler.setFactor(factor);
             nativeMultiEffect.setOversamplingFactor(factor);
-            wetEffects.setFourPointChorus(factor>1);
+            wetEffects.setChorusOversampling(factor>1);
         }
         void prepareGain(float rate,bool preserve);
         void prepareProcessors(float rate,bool preserve);

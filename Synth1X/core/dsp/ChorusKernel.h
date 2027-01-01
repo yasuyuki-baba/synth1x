@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <cmath>
 #include <cstdint>
@@ -48,14 +49,19 @@ namespace synth1x::dsp
         }
         void reset() noexcept
         {
-            std::fill_n(ring.get(),2*capacity,0.f);read=0;write=delayFrames&mask;phaseSin=0;phaseCos=initialCosine;silentFrames=tailFrames+1;
+            clearHistory();
+            read=0;write=delayFrames&mask;phaseSin=0;phaseCos=initialCosine;silentFrames=tailFrames+1;
         }
         void setTimeDial(float dial) noexcept
         {
             timeDial=std::clamp(dial,0.0f,127.0f);
             delayExtent=interpolateDial(timeDial,[&](int value){return static_cast<int>(timeSeconds(value)*static_cast<float>(sampleRate));});
             delayFrames=static_cast<int>(delayExtent);
-            setDepthDial(depthDial);write=(read+delayFrames)&mask;setFeedbackDial(feedbackDial);
+            setDepthDial(depthDial);
+            // The two FIRs follow the input timeline, even during Time automation.
+            if(oversampling)read=(write-delayFrames)&mask;
+            else write=(read+delayFrames)&mask;
+            setFeedbackDial(feedbackDial);
         }
         void setDepthDial(float dial) noexcept
         {
@@ -77,10 +83,17 @@ namespace synth1x::dsp
         void setLevelDial(float dial) noexcept {wet=std::clamp(dial,0.0f,127.0f)*(1.0f/127.0f);}
         void setEnabled(bool value) noexcept
         {
-            if(value && !enabled)std::fill_n(ring.get(),2*capacity,0.f);
+            if(value && !enabled)clearHistory();
             enabled=value;
         }
-        void setFourPointInterpolation(bool value) noexcept {fourPoint=value;}
+        void setOversampling(bool value) noexcept
+        {
+            if(value==oversampling)return;
+            oversampling=value;
+            fine->active=false;
+            // On a live 1x -> higher switch seed half samples from the host history.
+            if(value)std::copy_n(ring.get(),2*capacity,fine->odd.data());
+        }
         bool setVoices(int voices) noexcept
         {
             if(voices!=1 && voices!=2 && voices!=4)return false;
@@ -120,8 +133,20 @@ namespace synth1x::dsp
             if(upstreamSilent)std::fill_n(dry,frames*2,1.0e-9f);
             if(silent)*silent=0;
             writeInput(dry,send,frames);
-            if(fourPoint)renderTaps<true>(dry,frames);
-            else renderTaps<false>(dry,frames);
+            if(phaseCos>initialCosine){phaseSin=0;phaseCos=initialCosine;}
+            if(!oversampling)renderTaps<false>(dry,frames);
+            // Both FIR delays and the interpolation neighbors must fit inside
+            // the shortest tap. Leave 5% headroom for the recursive oscillator.
+            else if(delayExtent-1.05f*phaseExtent>=2*lead+2)
+                renderOversampled(dry,frames);
+            else
+            {
+                // Finish the half samples that were waiting for future input.
+                if(fine->active)
+                    for(int i=write-lead;i<write-1;++i)interpolateShortTap(i);
+                fine->active=false;
+                renderTaps<true>(dry,frames);
+            }
         }
         float getDelayFramesContinuous() const noexcept {return delayExtent;}
         float getPeriodContinuous() const noexcept {return periodExtent;}
@@ -159,6 +184,7 @@ namespace synth1x::dsp
         }
 
         struct TapOffsets { float base,left,right; };
+        struct Stereo { float left,right; };
 
         TapOffsets advanceModulation() noexcept
         {
@@ -168,27 +194,46 @@ namespace synth1x::dsp
             const float step=static_cast<float>(coefficient);
             phaseSin-=step*phaseCos;
             phaseCos+=phaseSin*step;
+            return tapOffsets();
+        }
+
+        TapOffsets tapOffsets() const noexcept
+        {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
             const float base=-(delayExtent-delayFrames);
             const float left=base+phaseExtent*phaseSin;
             return {base,left,type==1 ? left : base+phaseExtent*phaseCos};
         }
 
-        template<bool useFourPoint>
-        void mixFourVoices(float* dry,TapOffsets offset,float left,float right) const noexcept
+        static Stereo mixVoices(Stereo main,Stereo mirror) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            const float mirrorLeft=continuousTap<useFourPoint>(2.0f*offset.base-offset.left,0);
-            const float mirrorRight=continuousTap<useFourPoint>(2.0f*offset.base-offset.right,1);
-            const float leftCross=left*.1f+mirrorLeft*.9f;
-            float leftMix=left*.9f+mirrorLeft*.1f;
-            leftMix+=right*.7f;
-            leftMix=mirrorRight*.3f+leftMix;
-            float rightMix=right*.3f+leftCross;
-            rightMix+=mirrorRight*.7f;
-            dry[0]=leftMix+dry[0];
-            dry[1]=rightMix+dry[1];
+            const float leftCross=main.left*.1f+mirror.left*.9f;
+            float leftMix=main.left*.9f+mirror.left*.1f;
+            leftMix+=main.right*.7f;
+            leftMix=mirror.right*.3f+leftMix;
+            float rightMix=main.right*.3f+leftCross;
+            rightMix+=mirror.right*.7f;
+            return {leftMix,rightMix};
+        }
+
+        template<bool useFourPoint>
+        Stereo hostMix(TapOffsets offset,Stereo taps) const noexcept
+        {
+            if(type!=4)return taps;
+            return mixVoices(taps,{continuousTap<useFourPoint>(2.f*offset.base-offset.left,0),
+                                   continuousTap<useFourPoint>(2.f*offset.base-offset.right,1)});
+        }
+
+        void interpolateShortTap(int index) noexcept
+        {
+            const int at=2*(index&mask),next=2*((index+1)&mask);
+            for(int ch=0;ch<2;++ch)
+                fine->odd[at+ch]=.5f*(ring[at+ch]+ring[next+ch]);
         }
 
         template<bool useFourPoint>
@@ -197,20 +242,17 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            if(phaseCos>initialCosine){phaseSin=0;phaseCos=initialCosine;}
             for(int i=0;i<frames;++i)
             {
                 const auto offset=advanceModulation();
                 const float left=continuousTap<useFourPoint>(offset.left,0);
                 const float right=continuousTap<useFourPoint>(offset.right,1);
-                if(type==4)mixFourVoices<useFourPoint>(dry+2*i,offset,left,right);
-                else
-                {
-                    dry[2*i]+=left;
-                    dry[2*i+1]+=right;
-                }
+                const auto mix=hostMix<useFourPoint>(offset,{left,right});
+                dry[2*i]+=mix.left;
+                dry[2*i+1]+=mix.right;
                 // Feedback always uses the original pair, before the mirror taps.
                 ring[2*write]+=left*feedbackGain;ring[2*write+1]+=right*feedbackGain;
+                if constexpr(useFourPoint)interpolateShortTap(write-1);
                 write=(write+1)&mask;read=(read+1)&mask;
             }
         }
@@ -231,6 +273,14 @@ namespace synth1x::dsp
                 phaseExtent+=amplitude*weight;
             }
         }
+        static float addCurvature(float linear,float fraction,float previous,float a,float b,float following) noexcept
+        {
+            const float left=previous-2.f*a+b;
+            const float right=a-2.f*b+following;
+            return linear + fraction*(fraction-1.f)/6.f
+                *((2.f-fraction)*left+(1.f+fraction)*right);
+        }
+
         template<bool useFourPoint>
         float continuousTap(float offset,int channel) const noexcept
         {
@@ -252,15 +302,14 @@ namespace synth1x::dsp
             if constexpr(useFourPoint)
             {
                 if(fraction==0.0f)return linear;
-                // Keep additional taps within the available delay history.
+                // The trailing cubic tap must precede the current write. Its
+                // negative weight on an input still missing feedback can push
+                // the gain of a very short feedback loop above unity.
                 const int age=delayFrames-static_cast<int>(whole);
-                if(age<2 || age>=mask)return linear;
+                if(age<2 || age>=mask || (age==2 && feedbackGain!=0.f))return linear;
                 const float previous=ring[2*((index-1)&mask)+channel];
                 const float following=ring[2*((next+1)&mask)+channel];
-                const float leftCurvature=previous-2.0f*a+b;
-                const float rightCurvature=a-2.0f*b+following;
-                return linear + fraction*(fraction-1.0f)/6.0f
-                    *((2.0f-fraction)*leftCurvature+(1.0f+fraction)*rightCurvature);
+                return addCurvature(linear,fraction,previous,a,b,following);
             }
             return linear;
         }
@@ -275,11 +324,152 @@ namespace synth1x::dsp
         static constexpr int mask=capacity-1;
         static constexpr float pi=3.14159265358979323846f;
         std::unique_ptr<float[]> ring=std::make_unique<float[]>(2*capacity);
+
+        // The 33-tap half-band FIR has a center tap of .5 and zero even
+        // sidelobes. Its eight nonzero pairs sum to .5 (Kaiser beta 6).
+        static constexpr int lead=8;
+        static constexpr float weights[lead]{
+            .3150438153f,-.09633226801f,.04845061343f,-.02628176151f,
+            .01384144931f,-.006639060302f,.002682986617f,-.0007657748614f
+        };
+        static constexpr int fineMask=4*lead-1;
+        struct Projection { float cosine,sineScale; };
+        struct FineHistory
+        {
+            std::array<float,2*capacity> odd{};
+            std::array<Stereo,2*lead> input{};
+            std::array<Stereo,4*lead> feedback{},output{};
+            Projection ahead[2]{};
+            float step{-1};
+            bool active{};
+        };
+        std::unique_ptr<FineHistory> fine=std::make_unique<FineHistory>();
+
+        void clearHistory() noexcept
+        {
+            std::fill_n(ring.get(),2*capacity,0.f);
+            if(oversampling)fine->odd.fill(0.f);
+            fine->active=false;
+        }
+
+        void prepareFineHistory() noexcept
+        {
+            if(!fine->active)
+            {
+                // Switching from a short tap or 1x: hold the current wet pair
+                // through FIR startup. Previous host samples already include feedback.
+                const auto offset=tapOffsets();
+                const Stereo taps{continuousTap<true>(offset.left,0),continuousTap<true>(offset.right,1)};
+                fine->output.fill(hostMix<true>(offset,taps));
+                fine->feedback.fill({});
+                for(int i=0;i<2*lead;++i)
+                    fine->feedback[(2*write+i)&fineMask]={taps.left*feedbackGain,taps.right*feedbackGain};
+                for(int i=write-2*lead;i<write;++i)
+                {
+                    const int at=2*(i&mask);
+                    fine->input[i&(2*lead-1)]={ring[at],ring[at+1]};
+                }
+                fine->active=true;
+            }
+            if(fine->step==coefficient)return;
+            fine->step=coefficient;
+            const double angle=2*std::asin(.5*coefficient);
+            for(int k=0;k<2;++k)
+            {
+                const double phase=(lead+.5*k)*angle;
+                fine->ahead[k]={static_cast<float>(std::cos(phase)),
+                                static_cast<float>(std::sin(phase)/std::cos(.5*angle))};
+            }
+        }
+
+        void interpolateInput() noexcept
+        {
+            // Share even samples with the host path. Keep unmodified input
+            // separate so only new audio goes through the interpolation FIR.
+            constexpr int inputMask=2*lead-1;
+            auto& input=fine->input;
+            input[write&inputMask]={ring[2*write],ring[2*write+1]};
+            const int center=write-lead;
+            Stereo mid{};
+            for(int i=0;i<lead;++i)
+            {
+                const auto a=input[(center-i)&inputMask],b=input[(center+1+i)&inputMask];
+                mid.left+=weights[i]*(a.left+b.left);
+                mid.right+=weights[i]*(a.right+b.right);
+            }
+            const auto evenFeedback=fine->feedback[(2*write)&fineMask];
+            ring[2*write]+=evenFeedback.left;
+            ring[2*write+1]+=evenFeedback.right;
+            const auto oddFeedback=fine->feedback[(2*center+1)&fineMask];
+            fine->odd[2*(center&mask)]=2.f*mid.left+oddFeedback.left;
+            fine->odd[2*(center&mask)+1]=2.f*mid.right+oddFeedback.right;
+        }
+
+        float fineTap(int cursor,float offset,int channel) const noexcept
+        {
+            const int truncated=static_cast<int>(offset);
+            const int whole=truncated-(offset<truncated);
+            const float f=offset-whole;
+            const auto sample=[&](int index) {
+                const auto* samples=(index&1) ? fine->odd.data() : ring.get();
+                return samples[(index&(2*mask))+channel];
+            };
+            const int at=cursor+whole;
+            const float a=sample(at),b=sample(at+1);
+            return addCurvature(a+(b-a)*f,f,sample(at-1),a,b,sample(at+2));
+        }
+
+        Stereo decimateOutput() const noexcept
+        {
+            const int at=2*write;
+            const auto center=fine->output[at&fineMask];
+            Stereo sum{.5f*center.left,.5f*center.right};
+            for(int i=0;i<lead;++i)
+            {
+                const auto a=fine->output[(at-1-2*i)&fineMask],b=fine->output[(at+1+2*i)&fineMask];
+                sum.left+=weights[i]*(a.left+b.left);
+                sum.right+=weights[i]*(a.right+b.right);
+            }
+            return sum;
+        }
+
+        void renderOversampled(float* dry,int frames) noexcept
+        {
+            prepareFineHistory();
+            const float base=-2.f*(delayExtent-delayFrames),extent=2.f*phaseExtent;
+            for(int i=0;i<frames;++i)
+            {
+                // Consume the oldest odd samples before recycling their slots.
+                const auto wetMix=decimateOutput();
+                interpolateInput();
+                advanceModulation();
+                // Project the native staggered recurrence to both wet phases.
+                // Reading ahead by the output FIR delay keeps dry audio aligned.
+                const float ds=.5f*coefficient*phaseSin-phaseCos;
+                const float dc=phaseSin-.5f*coefficient*phaseCos;
+                for(int k=0;k<2;++k)
+                {
+                    const auto [c,s]=fine->ahead[k];
+                    const float left=extent*(phaseSin*c+ds*s);
+                    const float right=type==1 ? left : extent*(phaseCos*c+dc*s);
+                    const int from=2*(read+lead)+k,to=(2*(write+lead)+k)&fineMask;
+                    const Stereo taps{fineTap(from,base+left,0),fineTap(from,base+right,1)};
+                    fine->feedback[to]={taps.left*feedbackGain,taps.right*feedbackGain};
+                    fine->output[to]=type==4
+                        ? mixVoices(taps,{fineTap(from,base-left,0),fineTap(from,base-right,1)})
+                        : taps;
+                }
+                dry[2*i]+=wetMix.left;
+                dry[2*i+1]+=wetMix.right;
+                write=(write+1)&mask;read=(read+1)&mask;
+            }
+        }
+
         int sampleRate{44100},type{1},delayFrames{},depthFrames{},period{},read{},write{};
         float depthDial{},feedbackDial{64},depthExtent{},timeDial{},rateDial{};
         float delayExtent{},periodExtent{},phaseExtent{};
         int tailFrames{1},silentFrames{99999999};
-        bool enabled{true},fourPoint{};
+        bool enabled{true},oversampling{};
         float coefficient{},amplitudeScale{1},feedbackGain{},wet{};
         // The recursive modulation clock and its block reset compare native
         // phase words. They are not audio samples or delay-line storage.
