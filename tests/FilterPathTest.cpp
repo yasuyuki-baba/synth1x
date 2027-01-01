@@ -201,6 +201,27 @@ TEST(FilterPath, PairedDiodeKeepsScalarBitsAcrossIndependentCutoffSpans)
 #endif
 
 #if SYNTH1X_STEREO_SIMD
+TEST(FilterPath, PairedLp24ClipsOnlyLanesAboveTheResonanceThreshold)
+{
+    // The first sample exceeds the clip level in both lanes before limiting.
+    const float left[]{1024.f,0.f},right[]{-1024.f,0.f};
+    for(bool clipLeft:{false,true})for(bool clipRight:{false,true})
+    {
+        synth1x::dsp::Lp24Kernel a,b;
+        a.prepare(96000);b.prepare(96000);
+        a.configure(1023.f,clipLeft ? .91f : .9f);
+        b.configure(1023.f,clipRight ? .91f : .9f);
+        std::array<float,2> first{};
+        a.processPair(b,left,right,2,[&](int frame,float l,float r) {
+            if(frame==0)first={l,r};
+        });
+        if(clipLeft)EXPECT_EQ(first[0],20.f);
+        else EXPECT_GT(first[0],20.f);
+        if(clipRight)EXPECT_EQ(first[1],-20.f);
+        else EXPECT_LT(first[1],-20.f);
+    }
+}
+
 TEST(FilterPath, PairedLp24PreservesIndependentResonanceAndSmoothing)
 {
     using synth1x::dsp::Lp24Kernel;

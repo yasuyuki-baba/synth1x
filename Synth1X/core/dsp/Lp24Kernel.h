@@ -80,12 +80,13 @@ namespace synth1x::dsp
             StereoFloat pole(a,other.a),gain(b,other.b),resonance(feedback,other.feedback);
             const StereoFloat smooth(smoothing,other.smoothing),nextPole(targetA,other.targetA);
             const StereoFloat nextGain(targetB,other.targetB),nextResonance(targetFeedback,other.targetFeedback);
+            const bool clipOutput=clipping || other.clipping;
             const auto clip=StereoFloat::mask(clipping,other.clipping);
             for(int frame=0;frame<frames;++frame)
             {
                 const auto output=step(StereoFloat(first[frame],second[frame]),stages,inputs,
-                    pole,gain,resonance,smooth,nextPole,nextGain,nextResonance,[clip](StereoFloat value) {
-                        return StereoFloat::select(clip,value.clamped(-20.0f,20.0f),value);
+                    pole,gain,resonance,smooth,nextPole,nextGain,nextResonance,[clip,clipOutput](StereoFloat value) {
+                        return clipOutput ? StereoFloat::select(clip,value.clamped(-20.0f,20.0f),value) : value;
                     }).read();
                 write(frame,output[0],output[1]);
             }
