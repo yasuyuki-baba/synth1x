@@ -52,9 +52,13 @@ Ring Modulator multiplies the fine samples before decimation, while its
 oscillator state advances at the host rate. Compensate the gain phase for the
 decimator delay and drain FIR tails before pausing the Ring clock on silence.
 Dry Ring and settings near or above host Nyquist use the host-rate path.
-Intentional decimation, compressor, EQ, pan, Delay and Chorus keep their
-host-rate cadence. Keep the interpolation/decimation stage in the output path
-for consistent latency across patches.
+Compress each interpolated phase before decimation. Each phase has its own
+stereo envelope and updates once per host frame with the original attack
+coefficient. Seed all phases from phase zero when the factor changes.
+On silent input, drain the FIRs before resetting the detectors.
+Intentional decimation, Phaser, EQ, pan, Delay and Chorus keep their host-rate
+cadence. Keep the interpolation/decimation stage in the output path for
+consistent latency across patches.
 
 Use prepared linear-phase half-band stages and phase-zero decimation. At
 44.1 kHz, the final voice decimation stage uses 97 taps, and the other stages

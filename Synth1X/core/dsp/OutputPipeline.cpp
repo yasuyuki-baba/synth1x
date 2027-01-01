@@ -47,6 +47,7 @@ namespace synth1x::dsp
         const bool nativeGainSilence=settings.nativeGainSilence;
         nativeMultiEffect.setDials(settings.nativeMultiEffectDials[0],settings.nativeMultiEffectDials[1],settings.nativeMultiEffectDials[2]);
         const bool highRateDrive=audioOversampler.getFactor()>1 && isDistortion(settings.nativeMultiEffectType);
+        const bool highRateCompressor=audioOversampler.getFactor()>1 && settings.nativeMultiEffectType==MultiEffectType::Compressor;
         const bool highRateRing=audioOversampler.getFactor()>1 && settings.nativeMultiEffectType==MultiEffectType::RingModulator
             && nativeMultiEffect.canOversampleRing();
         if(highRateRing)nativeMultiEffect.prepareOversampledRing(audioOversampler.getFactor());
@@ -56,16 +57,18 @@ namespace synth1x::dsp
             auto* left=buffer.getWritePointer(0,outputStart);
             auto* right=buffer.getNumChannels()>1 ? buffer.getWritePointer(1,outputStart) : nullptr;
             bool nonzero=false;
-            const bool skipRing=highRateRing && inputSilent && audioOversampler.linearTailDrained();
-            for(int i=0;i<outputFrames && !skipRing;++i)
+            // Ring and Compressor produce no output for zero input once the FIRs drain.
+            const bool skipSilent=(highRateRing || highRateCompressor) && inputSilent && audioOversampler.linearTailDrained();
+            const auto processEffect=[&](float* l,float* r,int count) {
+                for(int k=0;k<count;++k){l[k]/=OutputGain::defaultTarget;r[k]/=OutputGain::defaultTarget;}
+                nativeMultiEffect.process(settings.nativeMultiEffectType,l,r,count,false);
+                for(int k=0;k<count;++k){l[k]*=OutputGain::defaultTarget;r[k]*=OutputGain::defaultTarget;}
+            };
+            for(int i=0;i<outputFrames && !skipSilent;++i)
             {
                 const float inputRight=right ? right[i] : left[i];
-                const auto output=highRateDrive
-                    ? audioOversampler.process(left[i],inputRight,[&](float* l,float* r,int count) {
-                        for(int k=0;k<count;++k){l[k]/=OutputGain::defaultTarget;r[k]/=OutputGain::defaultTarget;}
-                        nativeMultiEffect.process(settings.nativeMultiEffectType,l,r,count,false);
-                        for(int k=0;k<count;++k){l[k]*=OutputGain::defaultTarget;r[k]*=OutputGain::defaultTarget;}
-                    })
+                const auto output=highRateDrive ? audioOversampler.process(left[i],inputRight,processEffect)
+                    : highRateCompressor ? audioOversampler.processWithoutKernelTail(left[i],inputRight,processEffect)
                     : highRateRing ? audioOversampler.processWithoutKernelTail(left[i],inputRight,[&](float* l,float* r,int count) {
                         nativeMultiEffect.processOversampledRing(l,r,count);
                     }) : audioOversampler.processLinear(left[i],inputRight);
@@ -74,11 +77,12 @@ namespace synth1x::dsp
             }
             // Render pending FIR tails before deciding if a quiet block advances Ring.
             if(highRateRing && inputSilent && !nonzero)nativeMultiEffect.restoreRingPhase(startingRingPhase);
+            if(highRateCompressor && !nonzero && audioOversampler.linearTailDrained())nativeMultiEffect.resetCompressor();
             inputSilent=!nonzero;
             pauseEffectClock=false;
             graphSilent=false; // Prepared FIR/drive tails must drain during idle input.
         }
-        if(!highRateDrive && !highRateRing && settings.nativeMultiEffectType!=MultiEffectType::Off)
+        if(!highRateDrive && !highRateRing && !highRateCompressor && settings.nativeMultiEffectType!=MultiEffectType::Off)
         {
             // Nonlinear effects consume the native VCA level. The existing
             // voice trim represents the master stage after these devices.
