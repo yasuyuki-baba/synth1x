@@ -175,11 +175,19 @@ namespace synth1x
         // reuses prepared storage without allocating on the audio thread.
         const int capacity = sharedModulation.capacity();
         int audioChunkStart=startSample;
-        auto convertAudio=[&](int start,int count) {
+        auto convertAudio=[&](int start,int count,bool silent) {
+            const int first=(start-audioChunkStart)*audioFactor;
+            if(voiceTail.skip(oversampledAudio[0].data()+first,oversampledAudio[1].data()+first,
+                              audioFactor,count,silent))
+            {
+                for(int channel=0;channel<std::min(2,buffer.getNumChannels());++channel)
+                    buffer.clear(channel,start,count);
+                return true;
+            }
             bool nonzero=false;
             for(int frame=0;frame<count;++frame)
             {
-                const int offset=(start+frame-audioChunkStart)*audioFactor;
+                const int offset=first+frame*audioFactor;
                 const auto output=audioDownsamplers.process(oversampledAudio[0].data()+offset,
                     oversampledAudio[1].data()+offset);
                 nonzero=nonzero || output[0]!=0 || output[1]!=0;
@@ -190,7 +198,7 @@ namespace synth1x
         };
         auto processOutput=[&](const VoiceDispatcher::OutputRegion& region) {
         const int outputStart=region.startSample,outputFrames=region.numSamples;
-        const bool inputSilent=audioFactor>1 ? convertAudio(outputStart,outputFrames) : region.inputSilent;
+        const bool inputSilent=audioFactor>1 ? convertAudio(outputStart,outputFrames,region.inputSilent) : region.inputSilent;
         const auto settings=render::outputSettings(params);
         const auto panControls=settings.panLfo
             ? render::outputPanControls(params,&sharedModulation.block(),outputStart) : dsp::ReceiverLfoView{};

@@ -82,7 +82,13 @@ cmake --preset core
 cmake --build build/core --target Synth1XHostBenchmark
 ./build/core/Synth1XHostBenchmark build/core/host-benchmark.csv 128
 ./build/core/Synth1XHostBenchmark build/core/single-16x.csv 384 --case 44100 64 1 1 dry --rounds 3 --oversampling 16
+./build/core/Synth1XHostBenchmark build/core/idle-8x.csv 512 --case 48000 64 0 1 dry --rounds 5 --oversampling 8
 ```
+
+Set the note count to zero to measure idle callbacks. The benchmark checks
+for zero active cores and records the peak and audio hash. Idle runs warm up
+for at least one second. For the median time in nanoseconds
+per stereo frame, use `p50_us * 1000 / block_size` in the `steady_callback` rows.
 
 The `oversampling` column records the selected factor (default 1). Compare
 `audio_hash` on steady callbacks before comparing timings.

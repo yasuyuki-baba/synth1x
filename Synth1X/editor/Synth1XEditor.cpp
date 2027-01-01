@@ -610,12 +610,15 @@ void Synth1X::OnIdle()
         if(auto* tabs=graphics->GetControlWithTag(synthTabsTag))
             tabs->As<SynthTabsControl>()->releaseUncapturedDrag();
         refreshKnobDisplays(*graphics);
-    }
-    const bool modified = browser.modified(processor);
-    if (modified != lastModified)
-    {
-        lastModified = modified;
-        refreshBrowser();
+        // Moving a dial only changes the edit marker. Keep the current
+        // results, scroll position and any in-progress tag edits intact.
+        const bool modified=browser.modified(processor);
+        if(modified!=lastModified)
+        {
+            lastModified=modified;
+            if(auto* control=graphics->GetControlWithTag(presetTag))
+                control->As<PresetDisplayControl>()->setTitle(currentPatch,modified);
+        }
     }
 }
 void Synth1X::OnUIOpen()

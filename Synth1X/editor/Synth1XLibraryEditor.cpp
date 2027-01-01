@@ -112,9 +112,9 @@ void Synth1X::refreshBrowser()
     const auto selected = std::find_if(catalog.patches().begin(), catalog.patches().end(),
                                        [&](const auto &p) { return p.id == selectedPatchId; });
     const bool canEdit = selected != catalog.patches().end();
-    const bool modified=browser.modified(processor);
+    lastModified=browser.modified(processor);
     const auto display=synth1x::editor::editorPresetDisplay(currentPatch,
-        canEdit ? selected->bankName : std::string{},modified,
+        canEdit ? selected->bankName : std::string{},lastModified,
         canEdit ? selected->tags : std::vector<std::string>{},
         canEdit ? selected->visibleAutomaticTags() : std::vector<std::string>{});
     if(auto* c=graphics->GetControlWithTag(presetTag))

@@ -123,6 +123,60 @@ TEST(Oversampling, LinearSilenceSkipPreservesTailsAndResumesAcrossDriveChanges)
     }
 }
 
+TEST(Oversampling, VoiceSilenceSkipMatchesContinuousDecimationAfterTailsAndReset)
+{
+    using namespace synth1x::dsp;
+    for(bool extended:{false,true})
+    for(int factor:{2,4,8,16})
+    {
+        SCOPED_TRACE(extended);
+        SCOPED_TRACE(factor);
+        VoiceAudioDownsampler continuous,skipping;
+        VoiceDecimationTail tail;
+        for(auto* filter:{&continuous,&skipping})
+        {
+            filter->setFactor(factor);
+            filter->setExtendedFinalStage(extended);
+        }
+        std::array<float,16*127> left{},right{};
+        const auto run=[&](int count,bool silent,bool expectSkip) {
+            const bool skip=tail.skip(left.data(),right.data(),factor,count,silent);
+            EXPECT_EQ(skip,expectSkip);
+            for(int i=0;i<count;++i)
+            {
+                const float* l=left.data()+i*factor;
+                const float* r=right.data()+i*factor;
+                const auto expected=continuous.process(l,r);
+                const auto actual=skip ? std::array<float,2>{} : skipping.process(l,r);
+                for(int ch=0;ch<2;++ch)
+                    EXPECT_EQ(std::bit_cast<uint32_t>(actual[ch]),std::bit_cast<uint32_t>(expected[ch]))<<i;
+            }
+        };
+        run(31,true,true);
+        for(float sample:{-.25f,-0.f,std::numeric_limits<float>::denorm_min()})
+        {
+            right[3*factor-1]=sample;
+            run(3,true,false);
+            right.fill(0);
+            for(int n:{1,3,17,56})run(n,true,false);
+            run(127,true,true);
+            // The two ring cursors now differ. Exercise rounding across wraps
+            // with distinct signals on both channels before the next tail.
+            for(int i=0;i<127*factor;++i)
+            {
+                left[i]=(i%29-14)/29.f;
+                right[i]=(i%37-18)/37.f;
+            }
+            run(127,false,false);
+            left.fill(0);
+            right.fill(0);
+            run(127,true,false);
+            continuous.reset();
+            skipping.reset();
+        }
+    }
+}
+
 TEST(Oversampling, ImpulseDelayMatchesReportedLatencyAndDCGainStaysUnity)
 {
     for(float rate:{44100.f,48000.f})

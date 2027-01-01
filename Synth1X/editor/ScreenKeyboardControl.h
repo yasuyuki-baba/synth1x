@@ -20,6 +20,10 @@ class ScreenKeyboardControl final : public iplug::igraphics::IVKeyboardControl
 public:
     using IVKeyboardControl::IVKeyboardControl;
 
+    // The hidden keyboard still receives MIDI, but lies outside the canvas.
+    // Showing it invalidates the editor, including any held keys.
+    bool IsDirty() override { return !IsHidden() && IVKeyboardControl::IsDirty(); }
+
 #ifdef OS_IOS
     void OnInit() override
     {
