@@ -949,6 +949,54 @@ TEST(OscillatorRead, NegativeFmOffsetsTruncateTowardZero)
     }
 }
 
+TEST(OscillatorRead, FineStackAndLowerSubFollowSignedLaneAdvancesAcrossWrap)
+{
+    using namespace synth1x::dsp;
+    auto bank=generatedBank();
+    synth1x::ShapeTables negative;
+    negative.infos.push_back({0,2048,100000});
+    negative.data.assign(2048,-1.f);
+    bank.setShapeTables(2,std::move(negative));
+
+    // At 375 Hz the master advances by -17 with this constant FM source.
+    // Detuned lanes travel in both directions. Arrange for each one to land
+    // exactly on a bin edge at step one, with the lower octave bit set.
+    constexpr int64_t depth=(1<<20)+17;
+    const auto frequencies=OscillatorStack::frequencies(375,64);
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={0,2};
+        osc.stackDial=64;
+        std::array<int64_t,8> delta;
+        for(size_t i=0;i<delta.size();++i)
+        {
+            delta[i]=compatiblePhaseIncrement(frequencies[i],48000)-depth;
+            osc.stackPhases[i]=0xf8000000u-static_cast<uint32_t>(delta[i]/factor);
+        }
+        const auto start=osc.stackPhases;
+        std::array<float,16> samples{};
+        osc.processFrame(samples.data(),factor,{.firstFrequency=375,.secondFrequency=440,
+            .fmDepth=depth,.sync=true,.subGain=1,.subShape=0,.subOctave=-1,.bank=&bank});
+        const auto saw=[](uint32_t phase) {return float((phase>>16)&2047)/1024.f-1.f;};
+        for(int step=0;step<factor;++step)
+        {
+            const uint32_t master=static_cast<uint32_t>(-17*step/factor);
+            float main=saw(master),sub=saw(master>>1);
+            for(size_t i=0;i<delta.size();++i)
+            {
+                const auto phase=start[i]+static_cast<uint32_t>(delta[i]*step/factor);
+                main+=saw(phase);
+                sub+=saw(phase>>1);
+            }
+            EXPECT_FLOAT_EQ(samples[step],(main*.3f+sub*.3f)*.5f);
+        }
+        for(size_t i=0;i<delta.size();++i)
+            EXPECT_EQ(osc.stackPhases[i],start[i]+static_cast<uint32_t>(delta[i]));
+    }
+}
+
 TEST(OscillatorRead, FineFrameFollowsSignedFmAdvanceIncludingMoreThanHalfACycle)
 {
     // Constant owned modulator tables make the signed FM advance independent

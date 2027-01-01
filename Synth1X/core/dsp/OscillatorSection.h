@@ -2,6 +2,7 @@
 #include "Oscillator.h"
 #include "ReceiverControls.h"
 #include "OscillatorStack.h"
+#include "OversamplingSettings.h"
 #include "SubOscillator.h"
 #include "StereoFloat.h"
 #include "OscillatorSync.h"
@@ -131,9 +132,11 @@ namespace synth1x::dsp {
             if(reads.stack && mix==1.f && !noise)
             {
                 const auto stackAt=[&](int i) {
-                    const auto lanePhase=[&](size_t lane){return stackPhases[lane]+stackIncrements[lane]*i;};
+                    std::array<uint32_t,8> lanes;
+                    for(size_t lane=0;lane<lanes.size();++lane)
+                        lanes[lane]=stackPhases[lane]+stackIncrements[lane]*i;
                     return readStack<false>(reads,0,nullptr,nullptr,firstPhase(i),
-                        subSharedPhase+osc1.getPhaseIncFixed27()*i,input.subOctave<0,lanePhase).main;
+                        subSharedPhase+osc1.getPhaseIncFixed27()*i,input.subOctave<0,lanes).main;
                 };
                 mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
                 for(size_t lane=0;lane<stackPhases.size();++lane)
@@ -376,15 +379,15 @@ namespace synth1x::dsp {
 
         struct StackSample { float main,sub; };
 
-        template<bool oversampled,class LanePhase>
+        template<bool oversampled>
         StackSample readStack(const FrameReads& reads,int step,const float* fineStack,const float* fineSub,
-                              uint32_t firstPhase,uint32_t subPhase,bool down,LanePhase lanePhase) const
+                              uint32_t firstPhase,uint32_t subPhase,bool down,const std::array<uint32_t,8>& phases) const
         {
             // The lower Sub octave adds the root first. Keep the lane order for both sums.
             const auto sum=[&](auto read,uint32_t root,bool rootFirst) {
-                const uint32_t lane0=lanePhase(0);
+                const uint32_t lane0=phases[0];
                 float value=rootFirst ? read(root)+read(lane0) : read(lane0)+read(root);
-                for(size_t lane=1;lane<stackPhases.size();++lane)value+=read(lanePhase(lane));
+                for(size_t lane=1;lane<phases.size();++lane)value+=read(phases[lane]);
                 return value;
             };
             const auto width=reads.first.widthCoordinate();
@@ -474,21 +477,27 @@ namespace synth1x::dsp {
                     fineSub=input.bank->fineTableFor(input.subShape,subTable);
             }
 
-            // Every Stack lane receives the same signed FM offset.
-            std::array<int64_t,8> laneAdvance;
-            if(stackTable)
+            // Stack reads need 27 phase bits plus one for the lower Sub octave.
+            // Four spare bits hold fractional steps through 16x. Bias a lane
+            // once when FM reverses it so the shift truncates toward zero.
+            static_assert(OversamplingSettings::factors.back()<=16);
+            const int shift=std::countr_zero(static_cast<unsigned>(sampleCount));
+            std::array<uint32_t,8> laneAdvance,scaledPhases;
+            if(oversampled && stackTable)
             {
+                const uint32_t backwardFm=static_cast<int32_t>(phaseAdd)<0 ? 0u-phaseAdd : 0u;
                 for(size_t lane=0;lane<stackPhases.size();++lane)
-                    laneAdvance[lane]=int64_t(stackIncrements[lane])+static_cast<int32_t>(phaseAdd);
+                {
+                    const uint32_t bias=stackIncrements[lane]<backwardFm ? sampleCount-1 : 0;
+                    laneAdvance[lane]=stackIncrements[lane]+phaseAdd;
+                    scaledPhases[lane]=(stackPhases[lane]<<shift)+bias;
+                }
             }
             const uint32_t slaveIncrement=osc2.getPhaseIncFixed27();
             OscillatorSync::SlaveFrame slaveFrame{};
             if constexpr(oversampled)
                 slaveFrame=prepareSlaveFrame(input,sampleCount,fmAdvance);
 
-            // Oversampling factors are powers of two. Bias negative FM offsets so
-            // the arithmetic shift rounds toward zero, as signed division does.
-            const int shift=std::countr_zero(static_cast<unsigned>(sampleCount));
             const auto readSecond=[&](int step) {
                 if constexpr(!oversampled)return fmSource;
                 const auto phase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
@@ -503,8 +512,9 @@ namespace synth1x::dsp {
             double center=fmSource;
             if constexpr(fineFm)
             {
-                double sum=0;
-                for(int step=0;step<sampleCount;++step)
+                output[0]=readSecond(0);
+                double sum=output[0];
+                for(int step=1;step<sampleCount;++step)
                 {
                     output[step]=readSecond(step);
                     sum+=output[step];
@@ -533,20 +543,28 @@ namespace synth1x::dsp {
 
                 float first;
                 float sub=0.0f;
-                // Ring still needs OSC1. At zero, its sign can affect the mixed sample.
-                if(stackTable && !input.ring && vol1==0.f && second!=0.f)
-                    first=0.f;
-                else if(stackTable)
+                if(stackTable)
                 {
-                    // Share the signed FM offsets between the main and Sub reads.
                     std::array<uint32_t,8> phases;
-                    for(size_t lane=0;lane<phases.size();++lane)
-                        phases[lane]=stackPhases[lane]+offset(laneAdvance[lane])+fmOffset;
-                    const auto lanePhase=[&](size_t lane) {return phases[lane];};
-                    const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
-                        firstPhase,subPhase,down,lanePhase);
-                    first=stack.main;
-                    sub=input.ring ? stack.sub : stack.sub*0.3f;
+                    if constexpr(oversampled)
+                    {
+                        // Keep phase updates together for SIMD, including muted steps.
+                        for(size_t lane=0;lane<phases.size();++lane)
+                        {
+                            phases[lane]=(scaledPhases[lane]>>shift)+fmOffset;
+                            scaledPhases[lane]+=laneAdvance[lane];
+                        }
+                    }
+                    else phases=stackPhases;
+                    // At a zero crossing OSC1 can still affect the sign of zero.
+                    if(!input.ring && vol1==0.f && second!=0.f)first=0.f;
+                    else
+                    {
+                        const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
+                            firstPhase,subPhase,down,phases);
+                        first=stack.main;
+                        sub=input.ring ? stack.sub : stack.sub*0.3f;
+                    }
                 }
                 else if constexpr(oversampled)
                     first=step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
@@ -573,7 +591,7 @@ namespace synth1x::dsp {
                 if(!input.sync)fineFmOffset=correction;
             if(stackTable)
                 for(size_t lane=0;lane<stackPhases.size();++lane)
-                    stackPhases[lane]+=static_cast<uint32_t>(laneAdvance[lane]);
+                    stackPhases[lane]+=stackIncrements[lane]+phaseAdd;
 
             advanceFrame(input.sync,fmAdvance);
         }
