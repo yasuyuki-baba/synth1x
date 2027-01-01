@@ -58,6 +58,17 @@ void FilterButtonControl::OnResize()
 void PresetDisplayControl::setDisplay(const synth1x::editor::EditorPresetDisplay& value)
 {
     display=value;
+    refreshDisplay();
+}
+
+void PresetDisplayControl::setTitle(std::string_view name,bool modified)
+{
+    display.setTitle(name,modified);
+    refreshDisplay();
+}
+
+void PresetDisplayControl::refreshDisplay()
+{
     SetTooltip(display.tooltip().c_str());
     SetDirty(false);
 }

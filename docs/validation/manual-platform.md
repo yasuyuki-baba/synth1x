@@ -83,6 +83,8 @@ fits beside OSC2 without overlapping the links or the mix.
 Drag the Mix and Sub Level markers independently. Select Pulse on both
 oscillators. Drag the first falling edge of either waveform and check that
 both widths change. Switch both to Saw and check the points disappear.
+Repeat the switch via host automation and drag immediately at the previous
+edge. The old point should no longer edit Pulse Width.
 
 On **Filter/Amp**, set Cutoff near the middle and raise Resonance. Try all
 five filter types. Move Env depth through 63 and check that the ENV marker
@@ -138,6 +140,10 @@ and move Delay Mix beyond 64. Shrink the window until only Delay and EQ
 remain and check that their points still work.
 
 ## Library and keyboard interaction
+
+With a large library, change a saved sound and return the dial to its original
+value. Check the edit marker in both the header and tooltip. The bank, tags,
+filter and scroll position should stay unchanged.
 
 For a library with more banks than fit on screen, open the bank selector and check
 platform-menu scrolling, wheel/trackpad behavior and selection near both ends.

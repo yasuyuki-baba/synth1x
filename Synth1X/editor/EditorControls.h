@@ -64,8 +64,10 @@ class PresetDisplayControl final : public ActionButtonControl
 public:
     using ActionButtonControl::ActionButtonControl;
     void setDisplay(const synth1x::editor::EditorPresetDisplay& display);
+    void setTitle(std::string_view name,bool modified);
     void Draw(IGraphics& graphics) override;
 private:
+    void refreshDisplay();
     synth1x::editor::EditorPresetDisplay display;
 };
 
