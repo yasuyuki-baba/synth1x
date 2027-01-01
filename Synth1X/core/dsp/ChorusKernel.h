@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StereoFloat.h"
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -334,11 +335,15 @@ namespace synth1x::dsp
         };
         static constexpr int fineMask=4*lead-1;
         struct Projection { float cosine,sineScale; };
+        // Unmodified input L/R and the previous odd wet output L/R.
+        using FirFrame=std::array<float,4>;
         struct FineHistory
         {
             std::array<float,2*capacity> odd{};
-            std::array<Stereo,2*lead> input{};
-            std::array<Stereo,4*lead> feedback{},output{};
+            std::array<FirFrame,4*lead> fir{};
+            std::array<Stereo,4*lead> feedback{};
+            std::array<Stereo,lead> even{};
+            Stereo lastOdd{};
             Projection ahead[2]{};
             float step{-1};
             bool active{};
@@ -360,14 +365,15 @@ namespace synth1x::dsp
                 // through FIR startup. Previous host samples already include feedback.
                 const auto offset=tapOffsets();
                 const Stereo taps{continuousTap<true>(offset.left,0),continuousTap<true>(offset.right,1)};
-                fine->output.fill(hostMix<true>(offset,taps));
+                fine->lastOdd=hostMix<true>(offset,taps);
+                fine->even.fill(fine->lastOdd);
                 fine->feedback.fill({});
                 for(int i=0;i<2*lead;++i)
                     fine->feedback[(2*write+i)&fineMask]={taps.left*feedbackGain,taps.right*feedbackGain};
                 for(int i=write-2*lead;i<write;++i)
                 {
                     const int at=2*(i&mask);
-                    fine->input[i&(2*lead-1)]={ring[at],ring[at+1]};
+                    pushFir(i,{ring[at],ring[at+1]});
                 }
                 fine->active=true;
             }
@@ -382,55 +388,65 @@ namespace synth1x::dsp
             }
         }
 
-        void interpolateInput() noexcept
+        void pushFir(int index,Stereo input) noexcept
         {
-            // Share even samples with the host path. Keep unmodified input
-            // separate so only new audio goes through the interpolation FIR.
-            constexpr int inputMask=2*lead-1;
-            auto& input=fine->input;
-            input[write&inputMask]={ring[2*write],ring[2*write+1]};
+            // Mirror the history so all eight symmetric pairs are contiguous
+            // even when the cursor wraps.
+            const int slot=index&(2*lead-1);
+            fine->fir[slot]=fine->fir[slot+2*lead]={input.left,input.right,fine->lastOdd.left,fine->lastOdd.right};
+        }
+
+        Stereo resample() noexcept
+        {
+            // Input interpolation and output decimation use the same eight
+            // weights. The newest odd output comes from the previous frame.
+            pushFir(write,{ring[2*write],ring[2*write+1]});
             const int center=write-lead;
-            Stereo mid{};
+            const auto* mid=fine->fir.data()+(write&(2*lead-1))+lead;
+            const auto even=fine->even[write&(lead-1)];
+            FirFrame sum{0.f,0.f,.5f*even.left,.5f*even.right};
             for(int i=0;i<lead;++i)
-            {
-                const auto a=input[(center-i)&inputMask],b=input[(center+1+i)&inputMask];
-                mid.left+=weights[i]*(a.left+b.left);
-                mid.right+=weights[i]*(a.right+b.right);
-            }
+                addSymmetricTap(sum,mid[-i],mid[1+i],weights[i]);
             const auto evenFeedback=fine->feedback[(2*write)&fineMask];
             ring[2*write]+=evenFeedback.left;
             ring[2*write+1]+=evenFeedback.right;
             const auto oddFeedback=fine->feedback[(2*center+1)&fineMask];
-            fine->odd[2*(center&mask)]=2.f*mid.left+oddFeedback.left;
-            fine->odd[2*(center&mask)+1]=2.f*mid.right+oddFeedback.right;
+            fine->odd[2*(center&mask)]=2.f*sum[0]+oddFeedback.left;
+            fine->odd[2*(center&mask)+1]=2.f*sum[1]+oddFeedback.right;
+            return {sum[2],sum[3]};
         }
 
-        float fineTap(int cursor,float offset,int channel) const noexcept
+        struct TapPosition
+        {
+            int index;
+            float fraction;
+        };
+
+        static TapPosition locateTap(int cursor,float offset) noexcept
         {
             const int truncated=static_cast<int>(offset);
             const int whole=truncated-(offset<truncated);
-            const float f=offset-whole;
+            return {cursor+whole,offset-whole};
+        }
+
+        float fineTap(TapPosition tap,int channel) const noexcept
+        {
+            const float* phases[]{ring.get(),fine->odd.data()};
             const auto sample=[&](int index) {
+                if constexpr(SYNTH1X_STEREO_FIR)
+                    return phases[index&1][(index&(2*mask))+channel];
                 const auto* samples=(index&1) ? fine->odd.data() : ring.get();
                 return samples[(index&(2*mask))+channel];
             };
-            const int at=cursor+whole;
+            const int at=tap.index;
+            const float f=tap.fraction;
             const float a=sample(at),b=sample(at+1);
             return addCurvature(a+(b-a)*f,f,sample(at-1),a,b,sample(at+2));
         }
 
-        Stereo decimateOutput() const noexcept
+        float fineTap(int cursor,float offset,int channel) const noexcept
         {
-            const int at=2*write;
-            const auto center=fine->output[at&fineMask];
-            Stereo sum{.5f*center.left,.5f*center.right};
-            for(int i=0;i<lead;++i)
-            {
-                const auto a=fine->output[(at-1-2*i)&fineMask],b=fine->output[(at+1+2*i)&fineMask];
-                sum.left+=weights[i]*(a.left+b.left);
-                sum.right+=weights[i]*(a.right+b.right);
-            }
-            return sum;
+            return fineTap(locateTap(cursor,offset),channel);
         }
 
         void renderOversampled(float* dry,int frames) noexcept
@@ -439,25 +455,52 @@ namespace synth1x::dsp
             const float base=-2.f*(delayExtent-delayFrames),extent=2.f*phaseExtent;
             for(int i=0;i<frames;++i)
             {
-                // Consume the oldest odd samples before recycling their slots.
-                const auto wetMix=decimateOutput();
-                interpolateInput();
+                const auto wetMix=resample();
                 advanceModulation();
                 // Project the native staggered recurrence to both wet phases.
                 // Reading ahead by the output FIR delay keeps dry audio aligned.
                 const float ds=.5f*coefficient*phaseSin-phaseCos;
                 const float dc=phaseSin-.5f*coefficient*phaseCos;
+                const int from=2*(read+lead),to=2*(write+lead)&fineMask;
+                // Locate both stereo pairs together so the fractional offsets
+                // can be calculated four at a time, before the delay-line reads.
+                std::array<TapPosition,4> primary,mirror;
                 for(int k=0;k<2;++k)
                 {
                     const auto [c,s]=fine->ahead[k];
                     const float left=extent*(phaseSin*c+ds*s);
                     const float right=type==1 ? left : extent*(phaseCos*c+dc*s);
-                    const int from=2*(read+lead)+k,to=(2*(write+lead)+k)&fineMask;
-                    const Stereo taps{fineTap(from,base+left,0),fineTap(from,base+right,1)};
-                    fine->feedback[to]={taps.left*feedbackGain,taps.right*feedbackGain};
-                    fine->output[to]=type==4
-                        ? mixVoices(taps,{fineTap(from,base-left,0),fineTap(from,base-right,1)})
-                        : taps;
+                    if constexpr(!SYNTH1X_STEREO_FIR)
+                    {
+                        // Keep the original expression order on scalar builds
+                        // where the compiler can fuse the four-voice mix.
+                        const Stereo taps{fineTap(from+k,base+left,0),fineTap(from+k,base+right,1)};
+                        fine->feedback[to+k]={taps.left*feedbackGain,taps.right*feedbackGain};
+                        auto& output=k ? fine->lastOdd : fine->even[write&(lead-1)];
+                        output=type==4
+                            ? mixVoices(taps,{fineTap(from+k,base-left,0),fineTap(from+k,base-right,1)})
+                            : taps;
+                        continue;
+                    }
+                    primary[k*2]=locateTap(from+k,base+left);
+                    primary[k*2+1]=locateTap(from+k,base+right);
+                    if(type==4)
+                    {
+                        mirror[k*2]=locateTap(from+k,base-left);
+                        mirror[k*2+1]=locateTap(from+k,base-right);
+                    }
+                }
+                if constexpr(SYNTH1X_STEREO_FIR)
+                {
+                    for(int k=0;k<2;++k)
+                    {
+                        const Stereo taps{fineTap(primary[k*2],0),fineTap(primary[k*2+1],1)};
+                        fine->feedback[to+k]={taps.left*feedbackGain,taps.right*feedbackGain};
+                        auto& output=k ? fine->lastOdd : fine->even[write&(lead-1)];
+                        output=type==4
+                            ? mixVoices(taps,{fineTap(mirror[k*2],0),fineTap(mirror[k*2+1],1)})
+                            : taps;
+                    }
                 }
                 dry[2*i]+=wetMix.left;
                 dry[2*i+1]+=wetMix.right;

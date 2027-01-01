@@ -94,6 +94,34 @@ TEST(ChorusPath, OversampledStereoTapsFollowTheHostModulationClock)
     }
 }
 
+TEST(ChorusPath, OversampledFourVoiceMixKeepsBothStereoPhasesAligned)
+{
+    synth1x::dsp::ChorusKernel chorus;
+    ASSERT_TRUE(chorus.configure(48000,4,31,127,127,64,0));
+    chorus.setOversampling(true);
+    chorus.reset();
+
+    // Opposite slopes distinguish left from right. The mirrored voices read
+    // the same ramps with the sign of each modulation offset reversed.
+    constexpr int frames=240;
+    std::array<float,2*frames> audio{},send{};
+    for(int i=0;i<frames;++i)
+    {
+        send[2*i]=static_cast<float>(i);
+        send[2*i+1]=-.5f*i;
+    }
+    chorus.process(audio.data(),send.data(),frames);
+    constexpr double step=2.0*3.14159265358979323846/120;
+    const double extent=19*.9999/std::cos(step*.5);
+    for(int i=140;i<frames;++i)
+    {
+        const double center=.5*(i-98);
+        const double spread=extent*(-.8*std::sin((i+1)*step)-.2*std::cos((i+1.5)*step));
+        EXPECT_NEAR(audio[2*i],center+spread,.005) << i;
+        EXPECT_NEAR(audio[2*i+1],center-spread,.005) << i;
+    }
+}
+
 TEST(ChorusPath, OversampledFeedbackPreservesEchoTimingAndClearsWetHistory)
 {
     synth1x::dsp::ChorusKernel chorus;
