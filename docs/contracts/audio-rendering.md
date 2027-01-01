@@ -18,9 +18,19 @@ and Ring disabled, reset the oversampled slave read phase at the master
 crossing and carry the elapsed phase into the next frame. The native slave
 phase still follows the host clock. FM and Ring paths retain their host-boundary
 Sync behavior. Do not infer the advance from the shortest circular phase arc,
-scale the FM depth by the factor, or reset FM history on quality changes.
+scale the FM depth by the factor, or reset native FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
 The retained discrete FM feedback can already contain aliased components.
+
+Above 1x, use each tonal OSC2 sample to modulate the audible OSC1 phase,
+including Stack and Sub. The native advance already includes the first OSC2
+sample. Integrate the difference from that sample over the internal steps
+and carry the additional phase into the next host frame. With Sync enabled,
+subtract the frame mean instead and keep the incoming correction at the next
+boundary so the extra motion cannot accumulate against the Sync clock.
+Ring and OSC2 noise add no such modulation. Clear the additional phase on
+an explicit phase start or a return to 1x. This intentionally changes the
+sound of some oversampled FM patches while preserving 1x playback.
 
 OSC1 Stack and its sub use the native 2,048-point cycles at host sample
 boundaries. At intermediate phases they read the nearest point in a 16,384-point
@@ -331,8 +341,8 @@ words preserve integer event/tap boundaries. Tuning uses Float32 table words and
 FMA compensation to avoid prematurely rounding the exponential ratio before its
 frequency product; control inputs and returned frequencies remain Float32. FM source/control integer
 knots resolve through calibrated integer phase words on the exact 1/512 source
-grid before Float64 FM depth interpolation. Audio and FM/Sync use the same
-Float32 oscillator read. Control interpolation retains representable fractions
+grid before Float64 FM depth interpolation. Audio and FM/Sync share the
+native Float32 oscillator read. Control interpolation retains representable fractions
 between compatible integer-dial knots; edits finer than Float32 resolution round
 at the input boundary. There is no sub-float input interpolation or promise that
 every real-valued edit changes a sample.
@@ -408,14 +418,16 @@ downstream phase correction. It multiplies the Float32-converted slew knot delta
 by a Float64 weight before truncating to whole phase units. Fractional deltas
 interpolate between those knots in Float64.
 
-OscillatorSection reads one Float32 audio sample for audio and FM/Sync from the
-same phase and table entries. Prepared tables retain their calibrated Float32
-words. At integer depth coordinates the audible oscillator uses the measured
+At each host frame, OscillatorSection uses the same native OSC2 sample for
+audio and FM/Sync. Prepared tables retain their calibrated Float32 words.
+At integer depth coordinates the host-rate oscillator uses the measured
 phase-product word. Between coordinates it linearly interpolates the two adjacent
 words and accumulates their fractional remainder in Float64. Only the whole
 increment advances the fixed-point oscillator. For a sustained fractional depth,
-the accumulated audible increment follows that interpolated pitch to within one
-phase word. The separate Sync reference uses the original Float32 product.
+the accumulated host-rate increment follows that interpolated pitch to within
+one phase word. The separate Sync reference uses the original Float32 product.
+The additional audible phase described under [optional audio oversampling](#optional-audio-oversampling)
+leaves both of these clocks intact.
 
 OscillatorSection owns this state and a separate local compatible reference phase
 for Sync/slave/noise resets. Advance that reference online with the live compatible
