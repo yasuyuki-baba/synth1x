@@ -53,6 +53,14 @@ frequency ceiling. Shared noise/RNG and MIDI, ARP, LFO, portamento and all
 FM/cutoff/envelope receivers retain the host cadence. Hold resolved controls
 across each internal audio frame group.
 
+For audible pulse waves above 1x, refine the modulation envelope attack
+only when its native stride is one host frame. Map the linear attack's start
+and end levels for that frame to pulse widths using the same dial and LFO
+values. Interpolate the widths so the last internal sample reaches the end
+width. Apply this to OSC1 (including Stack) and audible OSC2. Keep the
+original OSC2 pulse width for the FM signal, including the Sync correction.
+Longer strides, decay and release retain the native width throughout the frame.
+
 Output drive uses interpolation/decimation at the selected factor. Run its
 overdrive kernels and tone filters at that rate. At higher factors, the output
 Ring Modulator multiplies the fine samples before decimation, while its

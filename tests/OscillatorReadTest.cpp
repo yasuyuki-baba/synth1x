@@ -360,9 +360,13 @@ TEST(OscillatorRead, CoupledRunsCanReusePitchOrPulseEnvelopeStorage)
     const auto bank=generatedBank();
     constexpr int count=75;
     VoiceControlBuffer glide{},envelope{},pitchLfo{},widthLfo{};
+    VoiceSpanBuffer spans{},pitchRuns{},widthRuns{};
     FmControlBuffer fm{};
     for(int i=0;i<count;++i)
     {
+        spans[i]=(i<12 ? 12 : i<38 ? 38 : i<59 ? 59 : count)-i;
+        pitchRuns[i]=(i<33 ? 33 : count)-i;
+        widthRuns[i]=(i<61 ? 61 : count)-i;
         envelope[i]=i<12 ? 0.f : i<59 ? -2.25f : 3.5f;
         glide[i]=i<38 ? .5f : -.75f;
         pitchLfo[i]=i<33 ? .5f : -.25f;
@@ -372,6 +376,7 @@ TEST(OscillatorRead, CoupledRunsCanReusePitchOrPulseEnvelopeStorage)
     ReceiverLfoView lfos;
     lfos.available=true;
     lfos.receivers={{{true,synth1x::LfoDestination::BothOscillators},{true,synth1x::LfoDestination::PulseWidth}}};
+    lfos.remaining={pitchRuns.data(),widthRuns.data()};
     lfos.values={pitchLfo.data(),widthLfo.data()};
 
     for(bool pitchEnvelope:{false,true})
@@ -392,7 +397,7 @@ TEST(OscillatorRead, CoupledRunsCanReusePitchOrPulseEnvelopeStorage)
                 .pulseWidth=.41f,.mix=.37f,.subGain=.7f,.sync=true,.ring=ring};
             auto output=envelope;
             OscillatorAudioRenderer::renderFixedRuns(run,settings,input,lfos,glide,0,&bank,
-                output.data(),count,fm.data(),output.data());
+                output.data(),count,fm.data(),output.data(),spans.data());
             for(int i=0;i<count;++i)
             {
                 input.firstPitch=input.secondPitch=pitchLfo[i];
@@ -414,6 +419,8 @@ TEST(OscillatorRead, FixedNoiseRunsPreserveSyncAcrossEnvelopeChanges)
     const auto bank=generatedBank();
     constexpr int count=128;
     VoiceControlBuffer envelope{},glide{};
+    VoiceSpanBuffer spans{};
+    for(int i=0;i<count;++i)spans[i]=(i<31 ? 31 : i<71 ? 71 : count)-i;
     for(int i=0;i<count;++i)envelope[i]=i<31 ? 0.f : i<71 ? -18.25f : 23.5f;
     for(bool pitchEnvelope:{false,true})
     {
@@ -430,7 +437,7 @@ TEST(OscillatorRead, FixedNoiseRunsPreserveSyncAcrossEnvelopeChanges)
             .pulseWidth=.41f,.mix=.37f,.subGain=.7f,.sync=true};
         auto output=envelope;
         OscillatorAudioRenderer::renderFixedRuns(run,settings,input,{},glide,0,&bank,
-            output.data(),count,nullptr,output.data());
+            output.data(),count,nullptr,output.data(),spans.data());
         for(int i=0;i<count;++i)
         {
             input.envelope=envelope[i];
@@ -475,8 +482,12 @@ TEST(OscillatorRead, FixedRunsSplitAtPitchWidthAndGlideChanges)
     const auto bank=generatedBank();
     constexpr int count=73;
     VoiceControlBuffer pitch{},width{},glide{};
+    VoiceSpanBuffer spans{},pitchRuns{},widthRuns{};
     for(int i=0;i<count;++i)
     {
+        spans[i]=(i<51 ? 51 : count)-i;
+        pitchRuns[i]=(i<19 ? 19 : count)-i;
+        widthRuns[i]=i%7==0 ? 1 : std::min(7-i%7,count-i);
         pitch[i]=i<19 ? 1.25f : -3.5f;
         width[i]=i%7==0 ? 2.5f : 7.75f;
         glide[i]=i<51 ? .5f : 1.75f;
@@ -484,6 +495,7 @@ TEST(OscillatorRead, FixedRunsSplitAtPitchWidthAndGlideChanges)
     ReceiverLfoView lfos;
     lfos.available=true;
     lfos.receivers={{{true,synth1x::LfoDestination::BothOscillators},{true,synth1x::LfoDestination::PulseWidth}}};
+    lfos.remaining={pitchRuns.data(),widthRuns.data()};
     lfos.values={pitch.data(),width.data()};
     const OscillatorAudioSettings config{.secondTracksKeyboard=true,.pitchReceiver=true,
         .pulseReceiver=true,.pulseWidth=.41f};
@@ -500,7 +512,7 @@ TEST(OscillatorRead, FixedRunsSplitAtPitchWidthAndGlideChanges)
         OscillatorAudioInput input{.firstFrequency=523.25f,.secondFrequency=991,
             .pulseWidth=.41f,.mix=.73f};
         std::array<float,count> output;
-        OscillatorAudioRenderer::renderFixedRuns(block,config,input,lfos,glide,2,&bank,output.data(),count);
+        OscillatorAudioRenderer::renderFixedRuns(block,config,input,lfos,glide,2,&bank,output.data(),count,nullptr,nullptr,spans.data());
         for(int i=0;i<count;++i)
         {
             input.firstPitch=input.secondPitch=pitch[i]+2;
@@ -626,6 +638,81 @@ TEST(OscillatorRead, PulseReceiverComposesSharedEnvelopeAndRemainingControlOnce)
                 .pulseWidthBins=static_cast<float>(bins)
             }));
         EXPECT_EQ(actual.readPhaseWords(),reference.readPhaseWords());
+    }
+}
+
+TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtOneX)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    FilterEnvelope envelope;
+    envelope.configure(4,64,10,0,0,true);
+    envelope.noteOn();
+    envelope.render(2,[](float,int){});
+    const auto attack=envelope.attackRamp();
+    ASSERT_TRUE(attack.active(1));
+    EXPECT_FALSE(attack.active(2));
+    const OscillatorAudioSettings settings{.pulseEnvelope=true,.pulseWidth=1.f};
+    float native{};
+    envelope.render(1,[&](float level,int){native=level;});
+    ASSERT_EQ(native,-7.f);
+    for(int factor:{1,2,4,8,16})for(bool second:{false,true})
+    {
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={second ? 3 : 1,second ? 1 : 3};
+        OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.mix=second ? 1.f : 0.f,
+            .envelope=native,.pulseControl=1.f};
+        std::array<float,16> samples{};
+        OscillatorAudioRenderer::process(osc,settings,input,{},0,&bank,samples.data(),factor,&attack);
+        // The generated saw is linear here. The inverted attack goes from -5
+        // to -7.5 with one extra unit of shared pulse modulation.
+        for(int step=0;step<factor;++step)
+        {
+            const float target=factor==1 ? native : -5.f-2.5f*(step+1)/factor;
+            EXPECT_FLOAT_EQ(samples[step],-(1024.f+8.f*(target+1.f))/2048.f);
+        }
+    }
+    envelope.configure(20,64,10,0,0);
+    envelope.noteOn();
+    EXPECT_FALSE(envelope.attackRamp().active(0));
+}
+
+TEST(OscillatorRead, AudiblePulseAttackDoesNotRetuneTheFmCarrier)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    const OscillatorAudioSettings settings{.pulseEnvelope=true,.pulseWidth=1.f,.correctFmPhase=true};
+    for(bool sync:{false,true})
+    {
+        OscillatorSection carrier,slave,mix;
+        for(auto* osc:{&carrier,&slave,&mix})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,1};
+            osc->resetPhase(.9f);
+        }
+        FilterEnvelope envelope;
+        envelope.configure(8,64,64,0,0);
+        envelope.noteOn();
+        const auto attack=envelope.attackRamp();
+        OscillatorAudioInput input{.firstFrequency=3000,.secondFrequency=1500,.sync=sync,.fm={1048576.f,true}};
+        for(int i=0;i<16;++i)
+        {
+            envelope.render(1,[&](float level,int){input.envelope=level;});
+            std::array<float,8> first{},second{},both{};
+            // The carrier is driven by the original stepped pulse, even
+            // when the audible slave moves continuously during the attack.
+            input.mix=0.f;
+            OscillatorAudioRenderer::process(carrier,settings,input,{},i,&bank,first.data(),8);
+            input.mix=1.f;
+            OscillatorAudioRenderer::process(slave,settings,input,{},i,&bank,second.data(),8,&attack);
+            input.mix=.5f;
+            OscillatorAudioRenderer::process(mix,settings,input,{},i,&bank,both.data(),8,&attack);
+            for(size_t j=0;j<both.size();++j)EXPECT_FLOAT_EQ(both[j],.5f*(first[j]+second[j]));
+            EXPECT_EQ(mix.readPhaseWords(),carrier.readPhaseWords());
+            EXPECT_EQ(mix.getSyncPhase(),carrier.getSyncPhase());
+        }
     }
 }
 

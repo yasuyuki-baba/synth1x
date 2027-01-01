@@ -39,32 +39,14 @@ namespace synth1x::dsp
         // The staged FM and coarse receivers have been checked for the span.
         static void renderFixedRuns(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             OscillatorAudioInput input,const ReceiverLfoView& lfos,const VoiceControlBuffer& glide,
-            int bend,const WaveTableBank* bank,float* output,int count,const FmControl* coupledFm=nullptr,
-            const float* envelope=nullptr)
+            int bend,const WaveTableBank* bank,float* output,int count,const FmControl* coupledFm,
+            const float* envelope,const int* remaining)
         {
-            std::array<const float*,4> varying;
-            int signals=0;
-            if(envelope)varying[signals++]=envelope;
-            if(config.pitchReceiver || oscillator.stackDial>=0.5f)varying[signals++]=glide.data();
-            if(lfos.available)for(size_t slot=0;slot<2;++slot)
-            {
-                const auto receiver=lfos.receivers[slot];
-                if(receiver.enabled && (receiver.destination==LfoDestination::BothOscillators ||
-                   receiver.destination==LfoDestination::Oscillator2 || receiver.destination==LfoDestination::PulseWidth))
-                    varying[signals++]=lfos.values[slot];
-            }
+            // Envelope and portamento already partition the control buffer into
+            // constant runs. A receiver can introduce an earlier LFO boundary.
             for(int begin=0;begin<count;)
             {
-                int end=count;
-                if(signals)
-                {
-                    for(end=begin+1;end<count;++end)
-                    {
-                        int j=0;
-                        while(j<signals && varying[j][end]==varying[j][begin])++j;
-                        if(j!=signals)break;
-                    }
-                }
+                const int end=begin+lfos.oscillatorFrames(begin,remaining[begin]);
                 const auto pitch=pitchAt(lfos,begin);
                 input.firstPitch=pitch[0]+bend;
                 input.secondPitch=pitch[1]+bend;
@@ -76,6 +58,17 @@ namespace synth1x::dsp
                 else oscillator.renderFixedSpan(output+begin,end-begin,frame);
                 begin=end;
             }
+        }
+
+        static float pulseControl(const OscillatorAudioSettings& config,const OscillatorAudioInput& input,
+                                  const ReceiverLfoView& lfos,int position)
+        {
+            float pulse=input.pulseControl;
+            if(config.pulseReceiver && lfos.available)
+                for(size_t slot=0;slot<2;++slot)
+                    if(lfos.receivers[slot].enabled && lfos.receivers[slot].destination==LfoDestination::PulseWidth)
+                        pulse+=lfos.values[slot][position];
+            return pulse;
         }
 
         static OscillatorSection::Input sectionInput(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
@@ -96,11 +89,7 @@ namespace synth1x::dsp
                     secondFrequency=ModulationEnvelope::pitchFrequency(secondFrequency,control);
                 }
             }
-            float pulse=input.pulseControl;
-            if(config.pulseReceiver && lfos.available)
-                for(size_t slot=0;slot<2;++slot)
-                    if(lfos.receivers[slot].enabled && lfos.receivers[slot].destination==LfoDestination::PulseWidth)
-                        pulse+=lfos.values[slot][position];
+            float pulse=pulseControl(config,input,lfos,position);
             if(config.pulseEnvelope)pulse+=input.envelope;
             const float width=config.pulseReceiver || config.pulseEnvelope
                 ? config.pulseWidth : input.pulseWidth;
@@ -127,6 +116,21 @@ namespace synth1x::dsp
                 return frame[0];
             }
             return oscillator.processSample(oscillatorInput);
+        }
+
+        static void processPulseAttack(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
+            const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
+            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack& attack);
+
+        static float process(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
+            const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
+            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack)
+        {
+            if(!frame || factor<=1 || !attack || !attack->active(position) ||
+               (oscillator.params.osc1Wave!=1 && oscillator.params.osc2Wave!=1))
+                return process(oscillator,config,input,lfos,position,bank,frame,factor);
+            processPulseAttack(oscillator,config,input,lfos,position,bank,frame,factor,*attack);
+            return frame[0];
         }
     };
 }

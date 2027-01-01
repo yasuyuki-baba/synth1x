@@ -49,6 +49,15 @@ namespace synth1x
         alignas(16) std::array<std::array<float,260>,8> amplitudeGains;
         std::array<dsp::VoiceTuning::Core,8> coreTuning;
         std::array<dsp::StereoBalance,8> coreBalances;
+        std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
+        std::array<dsp::FilterEnvelope::Attack,8> pwmAttack;
+
+        void capturePulseAttack()
+        {
+            if(audioFactor==1 || !oscillatorAudio.pulseEnvelope)return;
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+                pwmAttack[v]=voice.cores[v]->modulationEnvelope.attackRamp();
+        }
 
         RenderSpan(SynthVoice& owner,audio::AudioBuffer<float>& output,int start,int count,
                    const std::array<bool,8>& active,bool bypass)
@@ -65,7 +74,6 @@ namespace synth1x
         {
             const auto oscillatorControl=render::oscillatorControls(params,voice.sampleRate,bypassEnv);
             const auto filterControl=render::filterControls(params,bypassEnv);
-            std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
             // Preserve the native stage order across all cores. Child controllers
             // retain separate oscillator-envelope/glide/FM and filter partitions.
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
@@ -145,7 +153,7 @@ namespace synth1x
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     glidePitch[v],bend,voice.waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
                     path==RenderPath::coupledRun ? fmControls[v].data() : nullptr,
-                    usesOscillatorEnvelope ? envelopeOrAudio[v].data() : nullptr);
+                    usesOscillatorEnvelope ? envelopeOrAudio[v].data() : nullptr,envelopeRemaining[v].data());
                 fixedSpan[v]=true;
             }
         }
@@ -313,7 +321,8 @@ namespace synth1x
                     if(deferred->voice)
                     {
                         dsp::OscillatorAudioRenderer::process(voice.cores[0]->oscillator,
-                            oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,deferred->highRate+i*audioFactor,audioFactor);
+                            oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,
+                            deferred->highRate+i*factor,factor,oscillatorAudio.pulseEnvelope ? &pwmAttack[0] : nullptr);
                         continue;
                     }
 #endif
@@ -324,7 +333,8 @@ namespace synth1x
                 {
                     const auto render=[&](int slot,float* samples) {
                         dsp::OscillatorAudioRenderer::process(voice.cores[slot]->oscillator,
-                            oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,samples,factor);
+                            oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,
+                            samples,factor,oscillatorAudio.pulseEnvelope ? &pwmAttack[slot] : nullptr);
                     };
                     const auto mix=[&](int slot,const float* samples,bool filtered) {
                         const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
@@ -435,6 +445,7 @@ namespace synth1x
         if(bypassEnv)renderedSignal=effectClockActive=true;
 
         RenderSpan span(*this,outputBuffer,startSample,numSamples,renderCore,bypassEnv);
+        span.capturePulseAttack();
         span.renderControls();
         span.renderAmplitude();
         span.configureCores();

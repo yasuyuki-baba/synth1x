@@ -67,6 +67,21 @@ namespace synth1x::dsp
         int getBoundary() const noexcept { return boundary; }
         int getStep() const noexcept { return step; }
 
+        // Snapshot the linear attack before the native control pass consumes it.
+        struct Attack
+        {
+            int first,duration;
+            float target;
+            bool active(int frame) const noexcept { return frame<duration-first; }
+            float levelAt(int frame) const noexcept { return float(first+frame)*target/duration; }
+        };
+        Attack attackRamp() const noexcept
+        {
+            // Refine only a native single-frame stride. Leave held targets alone.
+            if(phase!=Phase::Attack || peak<=0.f || attackStride()!=1)return {};
+            return {counter,attack,inverted ? -peak : peak};
+        }
+
         template <typename Segment>
         void render (int frames,Segment&& segment) noexcept
         {
@@ -75,7 +90,7 @@ namespace synth1x::dsp
 #endif
             if(phase==Phase::Attack)
             {
-                const int stride=std::max(1,static_cast<int>(attack/std::max(1.0f,peak)));
+                const int stride=attackStride();
                 while(frames>0 && counter<attack)
                 {
                     const int count=std::min({frames,stride,attack-counter});
@@ -127,6 +142,11 @@ namespace synth1x::dsp
         }
 
     private:
+        int attackStride() const noexcept
+        {
+            return std::max(1,static_cast<int>(attack/std::max(1.0f,peak)));
+        }
+
         void updateResolution() noexcept
         {
             const int duration=phase==Phase::Decay ? decay : release;
