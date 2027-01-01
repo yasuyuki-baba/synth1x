@@ -79,6 +79,15 @@ five filter types. Move Env depth through 63 and check that the ENV marker
 crosses CUT from left to right. Changing Attack should reshape only the
 filter envelope.
 
+On **All**, route LFO 1 to Filter with Amount above zero. The blue arc
+should extend clockwise from Cutoff. Move Env depth above and below 63.
+The inner arc should change direction while the pointer and blue arc stay
+put. Disable LFO 1 and switch A/B. Check the arcs and header legends follow
+the current sound. Try the same steps in **Full Panel** and **Filter/Amp**.
+Route Mod env to FM and toggle Ring to hide and restore the FM arc.
+Route an LFO to Pulse Width and switch between Saw and Pulse on OSC1
+with OSC2 set to Saw.
+
 On **Mod**, toggle Tempo independently on both LFOs. Check that Rate and
 the graph change from Hz to a musical division together. Move Rate slowly
 within one division, then across its boundary. Check that Key sync leaves

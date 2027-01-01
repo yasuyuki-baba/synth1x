@@ -11,6 +11,7 @@
 #include "editor/EditorLibraryFilters.h"
 #include "editor/EditorLibraryStatus.h"
 #include "editor/EditorPalette.h"
+#include "editor/ModulationPreview.h"
 #include <atomic>
 #include <array>
 #include <memory>
@@ -78,6 +79,8 @@ private:
     void refreshOversampling();
     void refreshDelayTiming();
     void refreshKnobDisplays(iplug::igraphics::IGraphics& graphics);
+    void refreshModulation(iplug::igraphics::IGraphics& graphics);
+    std::optional<synth1x::editor::ModulationInput> displayedModulation;
     void showOversamplingMenu(iplug::igraphics::IControl* caller);
     void requestEditorScale(float scale);
     void reconcileEditorWindowSize();

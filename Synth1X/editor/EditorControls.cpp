@@ -145,6 +145,8 @@ void HeaderControl::Draw(IGraphics& g) {
 }
 
 namespace {
+const IColor lfoColor{255,110,205,234};
+
 const SynthTabsControl* activeSynthTabs(const IGraphics& graphics)
 {
     auto* control=graphics.GetControlWithTag(synthTabsTag);
@@ -170,6 +172,14 @@ void SectionControl::setHeading(int height,bool detail,float scale)
     headingFont=detail ? std::min(height*.72f,16.f/scale) : std::min(height*.55f,Typography::heading);
 }
 
+void SectionControl::setModulationLegend(bool envelope,bool lfo)
+{
+    if(showEnvelope==envelope && showLfo==lfo) return;
+    showEnvelope=envelope;
+    showLfo=lfo;
+    SetDirty(false);
+}
+
 void SectionControl::Draw(IGraphics& g) {
     const auto appearance=controlAppearance(*this,section.title);
     const auto surface=appearance.panel;
@@ -178,6 +188,19 @@ void SectionControl::Draw(IGraphics& g) {
     const float height=headingHeight;
     const auto heading=IRECT(mRECT.L+12,mRECT.T+height*.25f,mRECT.R-10,mRECT.T+height*.8125f);
     g.DrawText(IText(headingFont,appearance.heading,"Synth1XUIBold",EAlign::Near),section.title,heading);
+    if((showEnvelope || showLfo) && heading.W()>headingFont*15.f)
+    {
+        const float size=headingFont*.85f;
+        float right=heading.R;
+        const auto key=[&](const char* text,IColor ink) {
+            const auto bounds=IRECT(right-size*2.3f,heading.T,right,heading.B);
+            g.DrawText(IText(size,ink,"Synth1XUIBold",EAlign::Far),text,bounds);
+            g.DrawLine(ink,bounds.L-size*1.4f,bounds.MH(),bounds.L-size*.25f,bounds.MH(),nullptr,size*.19f);
+            right-=size*4.8f;
+        };
+        if(showLfo) key("LFO",lfoColor);
+        if(showEnvelope) key("ENV",appearance.accent);
+    }
     g.DrawLine(appearance.border,heading.L,mRECT.T+height-2,heading.R,mRECT.T+height-2,nullptr,0.5f);
     if(focused) return; // Overview decorations follow the original cell arrangement.
 #ifdef OS_IOS
@@ -305,6 +328,21 @@ void PanelKnobControl::DrawHandle(IGraphics& g,const IRECT& bounds) {
 void PanelKnobControl::DrawPointer(IGraphics& g,float angle,float cx,float cy,float radius) {
     const auto appearance=controlAppearance(*this);
     const auto blend=GetBlend();
+    // Concentric ranges stay distinct when both sources move the same way.
+    const float unit=1.f/std::min(1.f,g.GetDrawScale());
+    const float thickness=std::min(mWidgetBounds.W()*.1f,std::clamp(radius*.11f,1.6f*unit,2.7f*unit));
+    const float outer=(mWidgetBounds.W()-thickness)*.5f-.2f;
+    const auto position=[&](float offset) {
+        return std::clamp(angle+offset*(mAngle2-mAngle1),mAngle1,mAngle2);
+    };
+    if(modulation.hasLfo())
+        g.DrawArc(lfoColor,cx,cy,outer,position(modulation.lfoLow),position(modulation.lfoHigh),&blend,thickness);
+    if(modulation.hasEnvelope())
+    {
+        const float end=position(modulation.envelope);
+        const float track=modulation.hasLfo() ? outer-thickness*1.5f : outer;
+        g.DrawArc(appearance.accent,cx,cy,track,std::min(angle,end),std::max(angle,end),&blend,thickness);
+    }
     g.DrawRadialLine(appearance.pointer,cx,cy,angle,radius*0.56f,radius*0.96f,&blend,1.8f);
 }
 
@@ -312,7 +350,7 @@ void PanelKnobControl::DrawIndicatorTrack(IGraphics& g,float angle,float cx,floa
     const auto appearance=controlAppearance(*this);
     const auto blend=GetBlend();
     g.DrawArc(appearance.track,cx,cy,radius,-135.f,135.f,&blend,1.f);
-    g.DrawArc(GetParamIdx()==19 ? appearance.accent : appearance.pointer,cx,cy,radius,-135.f,angle,&blend,1.25f);
+    g.DrawArc(appearance.pointer,cx,cy,radius,-135.f,angle,&blend,1.25f);
 }
 
 SourceChoiceControl::SourceChoiceControl(const IRECT& bounds,int parameter,const char* label,std::function<double()> sourceValue,std::function<void(int)> submitSource)

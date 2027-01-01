@@ -328,8 +328,8 @@ void filterResponse(const Plot& p,int mode,float cutoff,float resonance,float de
         else p.trace(color,sample,0.f);
         p.dot(u,level(hz),color);
     };
-    curve(sweep.peak,p.colors.displayText,true);
-    curve(sweep.base,p.colors.accent,false);
+    curve(sweep.peak,p.colors.accent,true);
+    curve(sweep.base,p.colors.pointer,false);
 }
 
 void filter(const Plot& p,std::array<float,8> values)

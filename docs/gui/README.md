@@ -131,6 +131,19 @@ live audio analysis. Noise and random patterns use repeatable examples. The
 delay preview illustrates spacing at 120 BPM, scaled to fit eight repeats.
 Use the separate tap readout for actual playback times.
 
+**Modulation ranges** appear on Cutoff, OSC2 Pitch, FM and Pulse width in
+the section tabs, **All** and **Full Panel**. The pointer stays at the base
+value. The **ENV** arc uses the accent color (red by default) and runs from
+that value to the envelope peak. The blue **LFO** arc shows the combined
+range of the enabled LFOs. When both arcs appear, ENV sits inside LFO.
+
+Each arc starts from the unmodulated setting and stops at the limits of the
+dial. The ranges describe possible movement. LFO peaks may occur at different
+times. Key tracking, velocity and live MIDI input are excluded. Pitch includes
+both OSC2 and OSC1 + 2 routing. Noise hides the OSC2 pitch range, Ring hides
+the FM range and Pulse width needs a pulse on either main oscillator.
+Amp and Pan LFOs act on gains separately from the knob settings.
+
 On **OSC**, the left display groups OSC1 and OSC2 with a smaller Sub
 waveform below them. In short windows Sub moves alongside the pair.
 The larger display on the right shows **MIX (C4)** in both orientations.
