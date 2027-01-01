@@ -814,12 +814,80 @@ TEST(OscillatorRead, FineFramesPreserveBaseTrajectoryAcrossWaveformsAndControlCh
             std::array<float,16> actual{};
             fine.processFrame(actual.data(),factor,input);
             const bool fineTonalSync=factor>1 && sync && !ring && second!=4 && depth==0;
-            if(!fineTonalSync)ASSERT_EQ(actual[0],expected);
+            const bool integratedFm=factor>1 && !sync && !ring && second!=4 && depth!=0;
+            if(!fineTonalSync && !integratedFm)ASSERT_EQ(actual[0],expected);
             ASSERT_EQ(fine.readPhaseWords(),base.readPhaseWords());
             ASSERT_EQ(fine.subSharedPhase,base.subSharedPhase);
             ASSERT_EQ(fine.stackPhases,base.stackPhases);
             for(int i=0;i<factor;++i)ASSERT_TRUE(std::isfinite(actual[i]));
         }
+    }
+}
+
+TEST(OscillatorRead, FineFmIntegratesASampledTriangleAndRetainsTheNativeClock)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection native,fine;
+        for(auto* osc:{&native,&fine})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,2};
+        }
+        OscillatorSection::Input input{.firstFrequency=3000,.secondFrequency=12000,
+            .fmDepth=16777216,.bank=&bank,.correctFmPhase=true};
+        // At these exact table knots the carrier advances 1/16 cycle per
+        // host frame, plus 1/8 cycle times the instantaneous triangle.
+        double phase=0;
+        std::array<float,16> samples{};
+        for(int frame=0;frame<24;++frame)
+        {
+            if(frame==5)input.fmDepth=0;
+            if(frame==7)input.fmDepth=16777216;
+            if(frame==14)
+            {
+                native.resetPhase(0);fine.resetPhase(0);
+                phase=0;
+            }
+            native.processSample(input);
+            fine.processFrame(samples.data(),factor,input);
+            for(int step=0;step<factor;++step)
+            {
+                EXPECT_NEAR(samples[step],std::sin(2*std::acos(-1.)*phase),2e-6);
+                const double position=(frame<14 ? frame : frame-14)%4+double(step)/factor;
+                const double triangle=1-std::abs(2-position);
+                phase+=(1./16+(input.fmDepth ? triangle/8 : 0))/factor;
+            }
+            EXPECT_EQ(fine.readPhaseWords(),native.readPhaseWords());
+            EXPECT_EQ(fine.getSyncPhase(),native.getSyncPhase());
+        }
+    }
+}
+
+TEST(OscillatorRead, FineFmWithSyncBendsWithinTheFrameAndRejoinsTheMaster)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={3,2};
+        OscillatorSection::Input input{.firstFrequency=9000,.secondFrequency=12000,
+            .fmDepth=16777216,.sync=true,.bank=&bank,.correctFmPhase=true};
+        std::array<float,16> samples{};
+        osc.processFrame(samples.data(),factor,input);
+        // The slave rises from -1 to 0 in this frame. The integral of its
+        // centered samples adds t*(t-1)/16 cycles to the native trajectory.
+        for(int step=0;step<factor;++step)
+        {
+            const double t=double(step)/factor;
+            EXPECT_NEAR(samples[step],std::sin(2*std::acos(-1.)*t*t/16),2e-6);
+        }
+        osc.processFrame(samples.data(),factor,input);
+        EXPECT_NEAR(samples[0],std::sin(2*std::acos(-1.)/16),2e-6);
     }
 }
 
@@ -860,6 +928,11 @@ TEST(OscillatorRead, NegativeFmOffsetsTruncateTowardZero)
     ramp.data.resize(2048);
     ramp.data[1]=1.f;
     bank.setShapeTables(3,std::move(ramp));
+    // Hold the source constant so only signed increment rounding is visible.
+    synth1x::ShapeTables negative;
+    negative.infos.push_back({0,2048,100000});
+    negative.data.assign(2048,-1.f);
+    bank.setShapeTables(0,std::move(negative));
     for(int factor:{2,4,8,16})
     {
         synth1x::dsp::OscillatorSection oscillator;
@@ -867,7 +940,7 @@ TEST(OscillatorRead, NegativeFmOffsetsTruncateTowardZero)
         oscillator.params={3,0};
         oscillator.osc1.setPhaseFixed27(32);
         oscillator.osc2.setPhaseFixed27(0);
-        // 375 Hz advances 2^20 phase units. The saw starts at -1, giving a net advance of -17.
+        // 375 Hz advances 2^20 phase units. The modulator stays at -1, giving a net advance of -17.
         std::array<float,16> samples{};
         oscillator.processFrame(samples.data(),factor,{.firstFrequency=375,.secondFrequency=440,
             .fmDepth=1048593,.bank=&bank});

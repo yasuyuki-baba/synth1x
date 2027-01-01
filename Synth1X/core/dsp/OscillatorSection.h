@@ -51,12 +51,13 @@ namespace synth1x::dsp {
             osc2.reset();
             stackPhases.fill(0);
             subSharedPhase=0;
-            fmPhase.reset();
+            resetFmPhase();
             oversampledSlave.reset();
         }
-        void resetFmPhase() noexcept { fmPhase.reset(); }
+        void resetFmPhase() noexcept { fmPhase.reset(); fineFmOffset=0; }
+        void resetFineFm() noexcept { fineFmOffset=0; }
         void resetPhase(float phase01) {
-            fmPhase.reset();
+            resetFmPhase();
             oversampledSlave.reset();
             osc1.resetPhase(phase01);
             osc2.resetPhase(phase01);
@@ -89,7 +90,11 @@ namespace synth1x::dsp {
 
         void processFrame(float* output,int factor,const Input& input)
         {
-            renderPreparedFrame<true>(output,factor,input,prepareFrame(input));
+            const auto reads=prepareFrame(input);
+            if(factor>1 && (fineFmOffset || (input.fmDepth!=0.f && !input.ring && params.osc2Wave!=4)))
+                renderPreparedFrame<true,true>(output,factor,input,reads);
+            else
+                renderPreparedFrame<true>(output,factor,input,reads);
         }
 
         // The caller supplies constant frequencies and width, with zero FM
@@ -419,7 +424,7 @@ namespace synth1x::dsp {
             else osc2.advancePhase();
         }
 
-        template<bool oversampled>
+        template<bool oversampled,bool fineFm=false>
         void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads)
         {
             const int sampleCount=oversampled ? factor : 1;
@@ -484,24 +489,47 @@ namespace synth1x::dsp {
             // Oversampling factors are powers of two. Bias negative FM offsets so
             // the arithmetic shift rounds toward zero, as signed division does.
             const int shift=std::countr_zero(static_cast<unsigned>(sampleCount));
+            const auto readSecond=[&](int step) {
+                if constexpr(!oversampled)return fmSource;
+                const auto phase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
+                if(step==0)return phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
+                return scaleSecond(secondRead.fineAt(fineSecond,phase));
+            };
+
+            // Reuse the frame buffer so each OSC2 sample is read once. The
+            // physical increment already accounts for the first sample. With
+            // Sync, subtract the mean instead to meet the native reset clock
+            // at every frame boundary, without accumulating a tuning error.
+            double center=fmSource;
+            if constexpr(fineFm)
+            {
+                double sum=0;
+                for(int step=0;step<sampleCount;++step)
+                {
+                    output[step]=readSecond(step);
+                    sum+=output[step];
+                }
+                if(input.sync)center=sum/sampleCount;
+            }
+            // Unsigned fixed-point wraps preserve the extra octave bit of Sub.
+            constexpr int fractionBits=24;
+            const double fineDepth=fineFm && !input.ring && params.osc2Wave!=4
+                ? double(input.fmDepth)*(1u<<(fractionBits-shift)) : 0.;
+            uint64_t correction=fineFm ? fineFmOffset : 0;
             for(int step=0;step<sampleCount;++step)
             {
                 const auto offset=[&](int64_t delta) {
                     const auto product=delta*step;
                     return static_cast<uint32_t>((product+(product<0 ? sampleCount-1 : 0))>>shift);
                 };
-                const uint32_t firstOffset=offset(firstAdvance);
+                const uint32_t fmOffset=static_cast<uint32_t>(correction>>fractionBits);
+                const uint32_t firstOffset=offset(firstAdvance)+fmOffset;
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
                 const uint32_t subPhase=subSharedPhase+firstOffset;
 
-                float second;
-                if constexpr(oversampled)
-                {
-                    const auto phase=slaveFrame.phaseAt(step,offset(slaveIncrement));
-                    if(step==0)second=phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
-                    else second=scaleSecond(secondRead.fineAt(fineSecond,phase));
-                }
-                else second=fmSource;
+                const float second=fineFm ? output[step] : readSecond(step);
+                if constexpr(fineFm)
+                    correction+=static_cast<int64_t>((double(second)-center)*fineDepth);
 
                 float first;
                 float sub=0.0f;
@@ -513,7 +541,7 @@ namespace synth1x::dsp {
                     // Share the signed FM offsets between the main and Sub reads.
                     std::array<uint32_t,8> phases;
                     for(size_t lane=0;lane<phases.size();++lane)
-                        phases[lane]=stackPhases[lane]+offset(laneAdvance[lane]);
+                        phases[lane]=stackPhases[lane]+offset(laneAdvance[lane])+fmOffset;
                     const auto lanePhase=[&](size_t lane) {return phases[lane];};
                     const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
                         firstPhase,subPhase,down,lanePhase);
@@ -541,6 +569,8 @@ namespace synth1x::dsp {
             }
 
             // Commit phase state once, after all intermediate samples.
+            if constexpr(fineFm)
+                if(!input.sync)fineFmOffset=correction;
             if(stackTable)
                 for(size_t lane=0;lane<stackPhases.size();++lane)
                     stackPhases[lane]+=static_cast<uint32_t>(laneAdvance[lane]);
@@ -549,6 +579,7 @@ namespace synth1x::dsp {
         }
 
         FmPhaseCorrection fmPhase;
+        uint64_t fineFmOffset{};
         OscillatorSync::OversampledSlave oversampledSlave;
         std::array<uint32_t,8> stackIncrements {};
         float stackIncrementRate {},stackIncrementPitch {};
