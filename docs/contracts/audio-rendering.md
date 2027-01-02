@@ -53,6 +53,12 @@ frequency ceiling. Shared noise/RNG and MIDI, ARP, LFO, portamento and all
 FM/cutoff/envelope receivers retain the host cadence. Hold resolved controls
 within each host frame except for the audible refinements described here.
 
+Above 1x, use the [projected pitch LFO](modulation.md#input-coordinates-and-consumption)
+at the midpoint of each host frame to set the phase advance for that frame.
+Use the same pitch for the intermediate oscillator reads. Preserve the native
+control boundaries for FM, glide and envelopes. Removing the held pitch steps
+can make shallow vibrato more pronounced than at 1x.
+
 Above 1x, interpolate each core's changing cutoff across the internal samples
 of each host frame. Use the [shared filter LFO projection](modulation.md#input-coordinates-and-consumption)
 when the cutoff receiver has reached its target. With a steady envelope,

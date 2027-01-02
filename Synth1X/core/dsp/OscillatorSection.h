@@ -263,11 +263,10 @@ namespace synth1x::dsp {
         {
             if(stackIncrementRate!=sampleRate || stackIncrementPitch!=pitch)
             {
+                const ModulationEnvelope::Pitch curve(pitch);
                 for(size_t lane=0;lane<stackPhases.size();++lane)
                 {
-                    const float frequency=pitch!=0
-                        ? ModulationEnvelope::pitchFrequency(stackFrequencies[lane],pitch)
-                        : std::min(stackFrequencies[lane],22000.0f);
+                    const float frequency=curve.frequency(stackFrequencies[lane]);
                     stackIncrements[lane]=compatiblePhaseIncrement(frequency,sampleRate);
                 }
                 stackIncrementRate=sampleRate;

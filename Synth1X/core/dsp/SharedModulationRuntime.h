@@ -54,7 +54,7 @@ namespace synth1x::dsp
         bool initial {true},reload {},loadAlreadyApplied {};
         int oversamplingFactor {1};
         void preparePulseWidths(float width,int offset,int count) noexcept;
-        void addEndpoints(size_t slot,const SharedModulationSettings&,int offset,int count) noexcept;
+        void projectLfo(size_t slot,const SharedModulationSettings&,int offset,int count,float depth) noexcept;
         void updateRate(size_t slot,float dial,float bpm) noexcept;
         void applyLoadedRate(size_t slot,float dial,bool tempoSync,int routingRateCalls,float bpm) noexcept;
     };

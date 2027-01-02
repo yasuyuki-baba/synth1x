@@ -117,9 +117,10 @@ namespace synth1x::dsp {
                 cachedRevision=revision;
                 cachedPulse=waveIndex==1 && bank->hasShape(5);
                 if(cachedPulse || waveIndex==0 || waveIndex==2)
-                    cachedTable=bank->getNativeTableFor(cachedPulse ? 5 : waveIndex,frequencyHz).first;
+                    cachedTable=bank->getNativeTableFor(cachedPulse ? 5 : waveIndex,frequencyHz,&cachedBand).first;
                 else
                 {
+                    cachedBand={};
                     const float frequency=phaseIncFixed27*sampleRate/kPhaseScale27;
                     cachedTable=bank->getTableFor(waveIndex,frequency).first;
                 }
@@ -144,7 +145,7 @@ namespace synth1x::dsp {
 
         void updatePhaseIncrement(float freqHz) noexcept {
             if(incrementReady && frequencyHz==freqHz)return;
-            cachedBank=nullptr;
+            if(!cachedBand.contains(freqHz))cachedBank=nullptr;
             frequencyHz = freqHz;
             phaseIncFixed27=compatiblePhaseIncrement(freqHz,sampleRate);
             if (phaseIncFixed27 == 0) phaseIncFixed27 = 1;
@@ -166,6 +167,7 @@ namespace synth1x::dsp {
         const WaveTableBank* cachedBank {};
         const float* cachedTable {};
         uint64_t cachedRevision {};
+        WaveTableBank::FrequencyBand cachedBand {};
         int cachedWave {};
         bool cachedPulse {};
     };

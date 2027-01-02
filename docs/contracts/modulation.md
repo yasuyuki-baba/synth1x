@@ -91,8 +91,11 @@ common pitch curve, and pulse composes with the physical oscillator envelope.
 
 Above 1x, project sine, triangle and saw modulation from the shared phase
 and period before advancing each clock. Sum the slots separately for
-unipolar filter cutoff and bipolar pulse width. Use the projected values for
-[audible interpolation](audio-rendering.md#optional-audio-oversampling).
+unipolar filter cutoff and bipolar pulse width. For pitch, evaluate a
+bipolar midpoint per slot and host frame so OSC2 can receive both pitch
+routes while OSC1, Stack and Sub follow only the shared route. Keep the
+original depth knots and apply the pitch curve after combining the controls.
+Use the projected values for [audible interpolation](audio-rendering.md#optional-audio-oversampling).
 Preserve the high side of a saw reset on the first internal sample.
 Keep square and both random waveforms at their native held values. Use the
 held sine value when the period would wrap the 32-bit phase word. These

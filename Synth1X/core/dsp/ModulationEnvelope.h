@@ -48,19 +48,32 @@ namespace synth1x::dsp
             const float width=control>0 ? base+(2.0f-base)*modulation : base*(1.0f+modulation);
             return static_cast<int>(std::clamp(static_cast<float>(width),.01f,1.99f)*1024.0f);
         }
+        static constexpr int pitchLimit=10*128;
+        // A Stack shares pitch, but each lane reaches the frequency ceiling
+        // independently. Clamp each knot before interpolating in Hz.
+        struct Pitch
+        {
+            explicit Pitch(float control) noexcept
+            {
+                control=std::clamp<float>(control,-pitchLimit,pitchLimit);
+                const int low=static_cast<int>(std::floor(control));
+                fraction=control-low;
+                first=pitchRatios[low+pitchLimit];
+                second=fraction==0.f ? first : pitchRatios[low+pitchLimit+1];
+            }
+            float frequency(float base) const noexcept
+            {
+                const float a=std::min(base*first,22000.f);
+                if(fraction==0.f)return a;
+                const float b=std::min(base*second,22000.f);
+                return a+(b-a)*fraction;
+            }
+        private:
+            float first,second,fraction;
+        };
         static float pitchFrequency(float frequency,float control) noexcept
         {
-            control=std::clamp(control,-1280.0f,1280.0f);
-            return compatibleControlCurve(control,[&](int value) {
-                const int quotient=value/128;
-                // MSVC 19.44 /O2 can miscompile % 128 at negative multiples of 128 here.
-                const int remainder=value-quotient*128;
-                // The clamped receiver spans ten octaves in either direction.
-                // Form 2^quotient exactly using an integer shift and binary scale.
-                const float octaveScale=static_cast<float>(1u<<(quotient+10))*0x1p-10f;
-                const float ratio=fineTable()[static_cast<std::size_t>(remainder+128)]*octaveScale;
-                return std::min(frequency*ratio,22000.0f);
-            });
+            return Pitch(control).frequency(frequency);
         }
         static float pulseWidthBins(float base,float control) noexcept
         {return compatibleControlCurve(control,[&](int value){return pulseWidthBins(base,value);});}
@@ -73,11 +86,19 @@ namespace synth1x::dsp
                 return pulseWidthBins(static_cast<float>(source)*(1.0f/127.0f),control);
             });
         }
-        static void prepare() noexcept { (void)fineTable(); }
     private:
-        static const std::array<float,257>& fineTable() noexcept
-        {
-            return pitchRatioWords;
-        }
+        // Expand the compatible integer knots at compile time. Preserve the
+        // signed remainder and exact power-of-two scale across ten octaves.
+        inline static constexpr auto pitchRatios=[] {
+            std::array<float,2*pitchLimit+1> ratios {};
+            for(int value=-pitchLimit;value<=pitchLimit;++value)
+            {
+                const int octave=value/128;
+                const int remainder=value-octave*128;
+                const float scale=static_cast<float>(1u<<(octave+10))*0x1p-10f;
+                ratios[value+pitchLimit]=pitchRatioWords[remainder+128]*scale;
+            }
+            return ratios;
+        }();
     };
 }

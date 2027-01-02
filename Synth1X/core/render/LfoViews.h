@@ -15,7 +15,8 @@ namespace synth1x::render
             for(size_t slot=0;slot<2;++slot)
             {
                 view.sineAmplitudeMute[slot]=block->sineAmplitudeMute[slot].data()+offset;
-                view.values[slot]=block->controls[slot].data()+offset;
+                const auto& values=block->pitchProjected[slot] ? block->pitchMidpoints[slot] : block->controls[slot];
+                view.values[slot]=values.data()+offset;
                 view.remaining[slot]=block->controlRemaining[slot].data()+offset;
             }
             if(block->pulseProjectionActive)view.pulseEndpoints=block->pulseEndpoints.data()+2*offset;

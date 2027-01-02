@@ -135,17 +135,35 @@ namespace synth1x
             return { shape.sampleData() + info.offset, info.length };
         }
 
+        // A moving oscillator can keep the same waveform until it crosses
+        // a table border or the native alias threshold.
+        struct FrequencyBand
+        {
+            float lower {},upper {};
+            bool contains(float hz) const noexcept { return lower<hz && hz<upper; }
+        };
+
         // Win64 shape-3 selector (RVA 0x3cad0). Search first strictly greater
         // border, then step back only below the fixed 1575 Hz alias boundary.
-        std::pair<const float*, std::size_t> getNativeTableFor (int shapeIndex,float frequency) const
+        std::pair<const float*, std::size_t> getNativeTableFor (int shapeIndex,float frequency,
+            FrequencyBand* band=nullptr) const
         {
+            if(band)*band={};
             if (shapeIndex < 0 || static_cast<std::size_t>(shapeIndex) >= shapes.size() || shapes[shapeIndex].infos.empty()) return {nullptr,0};
             const auto& shape = shapes[shapeIndex];
             auto upper = std::upper_bound (shape.infos.begin(),shape.infos.end(),frequency,
                 [](float value,const WaveTableInfo& info) { return value < info.freqBorderHz; });
             std::size_t index = upper == shape.infos.end() ? shape.infos.size()-1
                                                          : static_cast<std::size_t> (upper-shape.infos.begin());
-            if (frequency != shape.infos[index].freqBorderHz && frequency <= 1575.0f && index > 0) --index;
+            constexpr float aliasBoundary=1575.0f;
+            if(band && upper!=shape.infos.end())
+            {
+                band->lower=index ? shape.infos[index-1].freqBorderHz : 0.0f;
+                band->upper=upper->freqBorderHz;
+                if(frequency<=aliasBoundary)band->upper=std::min(band->upper,aliasBoundary);
+                else band->lower=std::max(band->lower,aliasBoundary);
+            }
+            if (frequency != shape.infos[index].freqBorderHz && frequency <= aliasBoundary && index > 0) --index;
             const auto& info = shape.infos[index];
             if (info.offset+info.length > shape.sampleCount()) return {nullptr,0};
             return {shape.sampleData()+info.offset,info.length};

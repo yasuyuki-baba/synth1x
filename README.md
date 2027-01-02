@@ -181,7 +181,8 @@ output rate, reducing that foldback.
 The difference can be easier to hear on high notes with hard sync or
 strong FM, which can generate substantial high-frequency energy. Mellow
 low notes or patches with a low filter cutoff may sound similar across
-settings.
+settings. Above 1×, smoother pitch modulation can make subtle vibrato
+more noticeable. Choose 1× to keep the original pitch movement.
 
 Higher oversampling settings increase CPU load because the synth processes
 more samples. Try playing the same phrase at 1× and 4×, then choose the

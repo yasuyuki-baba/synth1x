@@ -4,6 +4,7 @@
 #include "dsp/ModulationEnvelope.h"
 #include "dsp/LfoShape.h"
 #include "dsp/AmplitudeBlockRenderer.h"
+#include "dsp/OscillatorAudioRenderer.h"
 #include "dsp/OscillatorControlRenderer.h"
 #include "dsp/FilterControlRenderer.h"
 #include "render/VoiceConfiguration.h"
@@ -81,6 +82,89 @@ TEST(ModulationBehavior, FilterAndPulseFollowTheSharedClockAcrossSawResets)
             if(wave==2 && counter==0)EXPECT_NEAR(start+(end-start)/8,1024,.0002);
             else if(i>0)EXPECT_EQ(start,block.filterEndpoints[offset-1]);
         }
+    }
+}
+
+TEST(ModulationBehavior, PitchUsesFrameMidpointsAcrossSawResetsAndKeepsTheNativeQueries)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pitchReceiver=true;
+    auto& both=settings.lfos[0];
+    auto& second=settings.lfos[1];
+    both.dest=synth1x::LfoDestination::BothOscillators;
+    both.amount=both.speed=second.speed=1.f;
+    second.dest=synth1x::LfoDestination::Oscillator2;
+    second.wave=2;
+    second.amount=1.5f/127; // Halfway between the one- and two-unit pitch knots.
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    for(int i=0;i<128;++i)advance(runtime,settings);
+    const auto& clock=runtime.clock(0);
+    ASSERT_EQ(clock.currentHz,clock.targetHz);
+    runtime.trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
+    const int period=clock.period;
+    for(int wave:{0,1})
+    for(int factor:{2,4,8,16,1})
+    {
+        SCOPED_TRACE(wave);
+        SCOPED_TRACE(factor);
+        both.wave=wave;
+        runtime.setOversamplingFactor(factor);
+        runtime.beginChunk(0);
+        for(int left=period-3-clock.counter;left>0;left-=64)runtime.renderSpan(0,std::min(left,64),settings);
+        runtime.beginChunk(120);
+        runtime.renderSpan(123,9,settings);
+        EXPECT_EQ(clock.counter,6);
+        const auto& block=runtime.block();
+        const auto view=synth1x::render::receiverLfos(&block,123,both,second);
+        for(int i=0;i<9;++i)
+        {
+            const auto pitch=OscillatorAudioRenderer::pitchAt(view,i);
+            EXPECT_EQ(block.controls[0][3+i],block.controls[0][3]);
+            EXPECT_EQ(block.controls[1][3+i],block.controls[1][3]);
+            if(factor==1)
+            {
+                EXPECT_EQ(pitch[0],block.controls[0][3]);
+                EXPECT_EQ(pitch[1],pitch[0]+block.controls[1][3]);
+                continue;
+            }
+            const double cycle=((period-3+i)%period+0.5)/period;
+            const double shape=wave==0 ? std::sin(2*std::numbers::pi*cycle)
+                : 1-4*std::abs(cycle-.5);
+            EXPECT_NEAR(pitch[0],640*shape,.002);
+            EXPECT_NEAR(pitch[1]-pitch[0],1.5*(1-2*cycle),.0001);
+        }
+    }
+}
+
+TEST(ModulationBehavior, PitchRevertsToHeldValuesAfterChangingWaveOrDepth)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pitchReceiver=true;
+    settings.lfos[0].on=false;
+    auto& lfo=settings.lfos[1];
+    lfo.amount=64.f/127;
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    runtime.applyHistory({LfoHistoryEvent::Kind::RandomEdit,49,64},120);
+    runtime.setOversamplingFactor(8);
+    for(int wave:{3,4,5,0})
+    {
+        SCOPED_TRACE(wave);
+        lfo.wave=1;
+        advance(runtime,settings);
+        lfo.wave=wave;
+        if(wave==0)lfo.amount=0.f;
+        else runtime.applyHistory({LfoHistoryEvent::Kind::RandomEdit,47,wave-1},120);
+        const auto random=runtime.randomState().random.state;
+        advance(runtime,settings);
+        EXPECT_EQ(runtime.randomState().random.state,random);
+        const auto& block=runtime.block();
+        const auto view=synth1x::render::receiverLfos(&block,0,settings.lfos[0],lfo);
+        for(int i=0;i<64;++i)
+            EXPECT_EQ(OscillatorAudioRenderer::pitchAt(view,i)[1],block.controls[1][i]);
     }
 }
 
@@ -224,6 +308,9 @@ TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSp
     lfo.dest=synth1x::LfoDestination::Filter;
     lfo.tempoSync=true;
     lfo.speed=0.f;
+    settings.pitchReceiver=true;
+    settings.lfos[0]=lfo;
+    settings.lfos[0].dest=synth1x::LfoDestination::Oscillator2;
     SharedModulationRuntime runtime;
     prepare(runtime,settings);
     runtime.setOversamplingFactor(16);
@@ -231,6 +318,7 @@ TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSp
     ASSERT_GT(runtime.clock(1).period,1<<21);
     advance(runtime,settings);
     const auto& block=runtime.block();
+    EXPECT_FALSE(block.pitchProjected[0]);
     ASSERT_TRUE(block.filterProjectionActive);
     for(int i=0;i<64;++i)
     {

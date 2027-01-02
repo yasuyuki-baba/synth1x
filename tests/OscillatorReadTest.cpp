@@ -109,6 +109,36 @@ TEST(OscillatorRead, ReplacingTablesOrAliasBorderInvalidatesSelection)
     EXPECT_EQ(osc.readSample(3,.5f,0,&bank),4.0f);
 }
 
+TEST(OscillatorRead, MovingPitchKeepsNativeTableBoundariesForMainAndSub)
+{
+    using namespace synth1x::dsp;
+    synth1x::WaveTableBank bank;
+    bank.loadNative(48000.f);
+    Oscillator osc;
+    SubOscillator::TableCache sub;
+    const auto check=[&](int wave,float hz) {
+        osc.updatePhaseIncrement(hz);
+        const int shape=wave==1 ? 5 : wave;
+        const float* expected=bank.getNativeTableFor(shape,hz).first;
+        EXPECT_EQ(osc.prepareRead(wave,.5f,&bank,512.f).table,expected);
+        EXPECT_EQ(sub.select(bank,shape,hz,true),expected);
+    };
+    for(int wave:{0,1,2})
+        for(float border:oscillatorBorders)
+        {
+            const float below=std::nextafter(border,0.f);
+            const float above=std::nextafter(border,24000.f);
+            for(float hz:{below,border,above,below})check(wave,hz);
+        }
+
+    // Put the alias threshold inside a band, then cross in both directions.
+    synth1x::ShapeTables tables;
+    tables.infos={{0,2048,1000.f},{2048,2048,2000.f}};
+    tables.data.resize(4096);
+    bank.setShapeTables(0,std::move(tables));
+    for(float hz:{1500.f,1575.f,1600.f,1550.f,1600.f,1575.f})check(0,hz);
+}
+
 TEST(OscillatorRead, DefaultVoiceAdapterAndDirectOscillatorUseTheSameReader)
 {
     const auto bank=generatedBank();
