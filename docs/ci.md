@@ -18,8 +18,9 @@ the native wrappers and optional tools.
 
 After the portable matrix passes, [native jobs](../.github/workflows/native.yml)
 build VST3, CLAP and standalone on all three platforms. On macOS, Ninja builds
-VST3 and CLAP. The [staging script](../tools/stage_macos_app.sh) builds the
-app with its AUv3 instrument in Xcode and runs the Mac host check. See the
+VST3 and CLAP. The combined `AU;APP` selection adds the `NativeMacApp` test.
+Its [staging script](../tools/stage_macos_app.sh) builds the app with its AUv3
+instrument in Xcode and runs the Mac host check. See the
 [desktop guide](desktop-build.md) for toolchains and SDK setup.
 
 [Apple AUv3](apple-auv3.md) checks unsigned Xcode archives separately.
@@ -30,7 +31,7 @@ The [audio smoke tests](../tests/native/README.md) exercise state recall, MIDI
 and rendering through built VST3 and CLAP plug-ins at 1x and 8x without
 opening an editor.
 The same CTest label also runs Linux parameter checks and Mac Cocoa view
-alignment tests. The separate [Mac host check](../tests/native/README.md#macos-auv3)
+alignment tests. The [Mac host check](../tests/native/README.md#macos-auv3)
 runs `auval` and exercises the embedded AUv3, including state recall from an
 AUv2-format dictionary. Windows and Linux separately check
 [VST3 host notifications](../tests/README.md#vst3-patch-host-check).

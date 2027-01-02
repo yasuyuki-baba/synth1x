@@ -27,6 +27,12 @@ if(APPLE)
     set_target_properties(Synth1XAudioSmoke PROPERTIES OBJCXX_STANDARD 20)
     target_link_libraries(Synth1XAudioSmoke PRIVATE "-framework AudioToolbox" "-framework AVFoundation"
         "-framework Cocoa" "-framework CoreAudioKit" "-framework CoreFoundation")
+    if(synth1x_check_mac_app)
+        add_test(NAME NativeMacApp COMMAND bash tools/stage_macos_app.sh "${CMAKE_BINARY_DIR}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(NativeMacApp PROPERTIES LABELS "native;smoke;gui"
+            ENVIRONMENT "SYNTH1X_RELEASE_TAG=${SYNTH1X_RELEASE_TAG}" TIMEOUT 1200 RUN_SERIAL TRUE)
+    endif()
 endif()
 foreach(format vst3 clap)
     if(TARGET Synth1X-${format})

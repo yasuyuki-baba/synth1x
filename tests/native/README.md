@@ -71,10 +71,9 @@ Synth1X Audio Unit. After [preparing the native SDKs](../../docs/desktop-build.m
 run the following from the repository root with Ninja and Xcode installed.
 
 ```sh
-cmake --preset macos-ci -DSYNTH1X_BUILD_NATIVE_SMOKE=ON
-cmake --build build/macos-ci --target Synth1XAudioSmoke --parallel 4
-bash tools/build_auv3.sh macos
-bash tools/check_macos_auv3.sh build/iplug-auv3-macos/Synth1X/Release/Synth1X.app build/macos-ci/Synth1XAudioSmoke
+cmake --preset macos-ci -DSYNTH1X_BUILD_NATIVE_SMOKE=ON '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP'
+cmake --build build/macos-ci --parallel 4
+ctest --test-dir build/macos-ci -L native --output-on-failure --no-tests=error
 ```
 
 The [Mac check](../../tools/check_macos_auv3.sh) runs the [standalone tests](MacStandalone.swift)
@@ -86,7 +85,8 @@ the v0.2.8 AUv2 state dictionary format, then runs the tone, mute, note
 release and A/B checks above. This checks state recall in the test host.
 A DAW still needs to recognize the replacement when opening an old project.
 The editor check requires a graphical session.
-CI stages the app and runs these checks with [one script](../../tools/stage_macos_app.sh).
-Its host executable defaults to `build/Synth1XAudioSmoke`. Use the
+The combined `AU;APP` selection adds a single `NativeMacApp` test. It
+[builds and checks the embedded instrument](../../tools/stage_macos_app.sh)
+and stages the application next to VST3 and CLAP in the build tree. Use the
 [manual checks](../../docs/validation/manual-platform.md) for DAW sessions
 and physical devices.

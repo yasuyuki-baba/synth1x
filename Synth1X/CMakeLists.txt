@@ -17,6 +17,14 @@ endif()
 # The macOS standalone is the AUv3 container built in its dedicated Xcode tree.
 set(SYNTH1X_IPLUG2_FORMATS "VST3;CLAP" CACHE STRING "Native formats (APP for Windows/Linux, AUV3 for Apple)")
 set(synth1x_iplug_formats ${SYNTH1X_IPLUG2_FORMATS})
+if(APPLE AND NOT IOS AND SYNTH1X_BUILD_NATIVE_SMOKE AND CMAKE_GENERATOR STREQUAL "Ninja"
+   AND "AU" IN_LIST synth1x_iplug_formats AND "APP" IN_LIST synth1x_iplug_formats
+   AND "VST3" IN_LIST synth1x_iplug_formats AND "CLAP" IN_LIST synth1x_iplug_formats)
+    # The complete desktop build requests AU and APP together. They share
+    # one Xcode build, staged and tested by NativeMacApp after Ninja finishes.
+    list(REMOVE_ITEM synth1x_iplug_formats AU APP)
+    set(synth1x_check_mac_app ON PARENT_SCOPE)
+endif()
 if(APPLE AND ("APP" IN_LIST synth1x_iplug_formats OR "AU" IN_LIST synth1x_iplug_formats))
     message(FATAL_ERROR "Use the macos preset for VST3/CLAP and macos-app for the standalone app with AUv3")
 endif()
