@@ -3,6 +3,7 @@
 #include "dsp/AudioOversampler.h"
 #include "dsp/OscillatorTables.h"
 #include "dsp/StackTableData.h"
+#include "render/VoiceAudioConfiguration.h"
 #include <bit>
 #include <cmath>
 
@@ -792,6 +793,76 @@ TEST(OscillatorRead, AudiblePulseAttackDoesNotRetuneTheFmCarrier)
             EXPECT_EQ(mix.readPhaseWords(),carrier.readPhaseWords());
             EXPECT_EQ(mix.getSyncPhase(),carrier.getSyncPhase());
         }
+    }
+}
+
+TEST(OscillatorRead, PitchAttackBendsTheSlaveReadWithoutCarryingExtraFmPhase)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    synth1x::RenderControls controls;
+    controls.modEnv.on=true;
+    controls.modEnv.dest=0;
+    const auto settings=synth1x::render::oscillatorAudio(controls,false);
+    const FilterEnvelope::Attack attack{0,1,128.f};
+    for(int factor:{1,2,4,8,16})
+    {
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        auto held=osc;
+        OscillatorAudioInput input{.firstFrequency=1500,.secondFrequency=375,.mix=1.f,
+            .envelope=128.f,.fm={1048576.f,true}};
+        std::array<float,16> actual{},reference{};
+        OscillatorAudioRenderer::process(osc,settings,input,{},0,&bank,actual.data(),factor,&attack);
+        OscillatorAudioRenderer::process(held,settings,input,{},0,&bank,reference.data(),factor);
+        for(int step=0;step<factor;++step)
+        {
+            // An octave adds 375 Hz. Center that slope on the held 750 Hz
+            // and integrate it over the frame. The saw reads 2 * phase - 1.
+            const float t=float(step)/factor;
+            EXPECT_FLOAT_EQ(actual[step],t*(3.f+t)/128.f-1.f);
+        }
+        EXPECT_EQ(osc.readPhaseWords(),held.readPhaseWords());
+        EXPECT_EQ(osc.getSyncPhase(),held.getSyncPhase());
+        // Listen to the carrier alone once the attack has ended.
+        input.mix=0.f;
+        OscillatorAudioRenderer::process(osc,settings,input,{},1,&bank,actual.data(),factor,&attack);
+        OscillatorAudioRenderer::process(held,settings,input,{},1,&bank,reference.data(),factor);
+        EXPECT_EQ(actual,reference);
+    }
+}
+
+TEST(OscillatorRead, FmAttackIsCenteredOnTheSlewedDepthAndBoundedAtZero)
+{
+    using namespace synth1x::dsp;
+    auto bank=generatedBank();
+    synth1x::ShapeTables constant;
+    constant.infos.push_back({0,2048,100000});
+    constant.data.assign(2048,.5f);
+    bank.setShapeTables(2,std::move(constant));
+    for(float sign:{-1.f,1.f})for(int factor:{1,2,4,8,16})
+    {
+        synth1x::RenderControls controls;
+        controls.modEnv.on=true;
+        controls.modEnv.dest=2;
+        controls.osc1FmAmount=sign>0 ? 0.f : 1.f;
+        const auto settings=synth1x::render::oscillatorAudio(controls,false);
+        const FilterEnvelope::Attack attack{0,1,sign*512.f};
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={0,2};
+        OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.fm={1048576.f,true}};
+        std::array<float,16> samples{};
+        OscillatorAudioRenderer::process(osc,settings,input,{},0,&bank,samples.data(),factor,&attack);
+        // The full-range target is limited to a ramp between zero and twice
+        // the current depth. A constant +0.5 source adds 1/256 cycle on average.
+        for(int step=0;step<factor;++step)
+        {
+            const float t=float(step)/factor;
+            EXPECT_FLOAT_EQ(samples[step],t*(3.f+sign*(t-1.f))/128.f-1.f);
+        }
+        EXPECT_EQ(osc.getOsc1Phase(),3u<<19);
+        EXPECT_EQ(osc.getSyncPhase(),osc.getOsc1Phase());
     }
 }
 

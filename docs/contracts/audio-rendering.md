@@ -55,7 +55,7 @@ within each host frame except for the audible refinements described here.
 
 Above 1x, use the [projected pitch LFO](modulation.md#input-coordinates-and-consumption)
 at the midpoint of each host frame to set the phase advance for that frame.
-Use the same pitch for the intermediate oscillator reads. Preserve the native
+Use the same LFO pitch for the intermediate oscillator reads. Preserve the native
 control boundaries for FM, glide and envelopes. Removing the held pitch steps
 can make shallow vibrato more pronounced than at 1x.
 
@@ -71,6 +71,18 @@ interpolate the pole, gain and feedback targets before the existing smoothing.
 For Diode, interpolate the cutoff index before computing coefficients.
 Reach the frame's endpoint on the last internal sample in both scalar and
 paired processing.
+
+Above 1x, when a Mod Env attack advances every host frame, use its start
+and end levels for tonal OSC2 pitch and FM amount. Keep longer strides,
+decay and release on the native clock. For OSC2 pitch, integrate the
+frequency slope around the frame's existing advance. Skip this bend on
+frames containing a Sync reset.
+For FM amount, evaluate the depth curve at both endpoints with the held FM
+LFO input. Center the slope on the slewed depth and limit it to keep the
+ramp nonnegative. Subtract the mean of the additional FM drive in either
+case. The extra phase affects intermediate reads only, so the original
+phase, FM carry and Sync history are preserved at the next frame boundary.
+Ring continues to bypass FM.
 
 For audible pulse waves above 1x, combine the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
 with the modulation envelope at both ends of each host frame. Only a linear

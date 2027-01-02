@@ -10,6 +10,7 @@ namespace synth1x::dsp
         float pulseWidth {};
         int subWave {},subOctave {-1};
         bool correctFmPhase {};
+        float fmEnvelopeDial {-1.f};
     };
     struct OscillatorAudioInput
     {
@@ -118,20 +119,21 @@ namespace synth1x::dsp
             return oscillator.processSample(oscillatorInput);
         }
 
-        static void processPulseRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
+        static void processRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
-            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack);
+            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack,
+            bool movePulse);
 
         static float process(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
             const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack)
         {
             const bool envelope=attack && attack->active(position);
-            const bool projected=config.pulseReceiver && lfos.pulseEndpoints;
-            if(!frame || factor<=1 || (!envelope && !projected) ||
-               (oscillator.params.osc1Wave!=1 && oscillator.params.osc2Wave!=1))
+            const bool movePulse=((config.pulseEnvelope && envelope) || (config.pulseReceiver && lfos.pulseEndpoints))
+                && (oscillator.params.osc1Wave==1 || oscillator.params.osc2Wave==1);
+            if(!frame || factor<=1 || (!movePulse && (!envelope || config.pulseEnvelope)))
                 return process(oscillator,config,input,lfos,position,bank,frame,factor);
-            processPulseRamp(oscillator,config,input,lfos,position,bank,frame,factor,envelope ? attack : nullptr);
+            processRamp(oscillator,config,input,lfos,position,bank,frame,factor,envelope ? attack : nullptr,movePulse);
             return frame[0];
         }
     };

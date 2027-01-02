@@ -51,14 +51,19 @@ namespace synth1x
         std::array<dsp::VoiceTuning::Core,8> coreTuning;
         std::array<dsp::StereoBalance,8> coreBalances;
         std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
-        std::array<dsp::FilterEnvelope::Attack,8> pwmAttack;
+        std::array<dsp::FilterEnvelope::Attack,8> modAttack;
         std::array<dsp::VoiceControlBuffer,8> cutoffStarts;
 
-        void capturePulseAttack()
+        bool hasAttack {};
+        void captureModAttack()
         {
-            if(audioFactor==1 || !oscillatorAudio.pulseEnvelope)return;
+            if(audioFactor==1)return;
+            hasAttack=oscillatorAudio.pulseEnvelope ||
+                (mapWave(params.osc2WaveIndex)!=4 && (oscillatorAudio.pitchEnvelope ||
+                 (oscillatorAudio.fmEnvelopeDial>=0.f && !ringEnabled)));
+            if(!hasAttack)return;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
-                pwmAttack[v]=voice.cores[v]->modulationEnvelope.attackRamp();
+                modAttack[v]=voice.cores[v]->modulationEnvelope.attackRamp();
         }
 
         RenderSpan(SynthVoice& owner,audio::AudioBuffer<float>& output,int start,int count,
@@ -343,7 +348,7 @@ namespace synth1x
                     {
                         dsp::OscillatorAudioRenderer::process(voice.cores[0]->oscillator,
                             oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,
-                            deferred->highRate+i*factor,factor,oscillatorAudio.pulseEnvelope ? &pwmAttack[0] : nullptr);
+                            deferred->highRate+i*factor,factor,hasAttack ? &modAttack[0] : nullptr);
                         continue;
                     }
 #endif
@@ -355,7 +360,7 @@ namespace synth1x
                     const auto render=[&](int slot,float* samples) {
                         dsp::OscillatorAudioRenderer::process(voice.cores[slot]->oscillator,
                             oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,
-                            samples,factor,oscillatorAudio.pulseEnvelope ? &pwmAttack[slot] : nullptr);
+                            samples,factor,hasAttack ? &modAttack[slot] : nullptr);
                     };
                     const auto mix=[&](int slot,const float* samples) {
                         const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
@@ -467,7 +472,7 @@ namespace synth1x
         if(bypassEnv)renderedSignal=effectClockActive=true;
 
         RenderSpan span(*this,outputBuffer,startSample,numSamples,renderCore,bypassEnv);
-        span.capturePulseAttack();
+        span.captureModAttack();
         span.renderControls();
         span.renderAmplitude();
         span.configureCores();

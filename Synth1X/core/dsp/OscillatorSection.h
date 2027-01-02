@@ -102,14 +102,24 @@ namespace synth1x::dsp {
                 renderPreparedFrame<true>(output,factor,input,reads);
         }
 
+        void processAttackFrame(float* output,int factor,const Input& input,
+            const PulseWidthRead::Coordinate* widths,double pitchSlope,double depthSlope)
+        {
+            const auto reads=prepareFrame(input);
+            if(usesFineFm(input))
+                renderPreparedFrame<true,true,Ramp::attack>(output,factor,input,reads,widths,pitchSlope,depthSlope);
+            else
+                renderPreparedFrame<true,false,Ramp::attack>(output,factor,input,reads,widths,pitchSlope,depthSlope);
+        }
+
         void processPulseRamp(float* output,int factor,const Input& input,const PulseWidthRead::Coordinate* widths)
         {
             const auto reads=prepareFrame(input);
             // The FM drive is the original OSC2 sequence. Its depth can be zero.
             if(usesFineFm(input))
-                renderPreparedFrame<true,true,true>(output,factor,input,reads,widths);
+                renderPreparedFrame<true,true,Ramp::pulse>(output,factor,input,reads,widths);
             else
-                renderPreparedFrame<true,false,true>(output,factor,input,reads,widths);
+                renderPreparedFrame<true,false,Ramp::pulse>(output,factor,input,reads,widths);
         }
 
         // The caller supplies constant frequencies and width, with zero FM
@@ -456,9 +466,15 @@ namespace synth1x::dsp {
             else osc2.advancePhase();
         }
 
-        template<bool oversampled,bool fineFm=false,bool ramp=false>
-        void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads,const PulseWidthRead::Coordinate* widths=nullptr)
+        enum class Ramp { none, pulse, attack };
+
+        template<bool oversampled,bool fineFm=false,Ramp mode=Ramp::none>
+        void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads,const PulseWidthRead::Coordinate* widths=nullptr,
+                                double pitchSlope=0.,double depthSlope=0.)
         {
+            constexpr bool attack=mode==Ramp::attack;
+            constexpr bool ramp=mode!=Ramp::none;
+            const bool movePulse=mode==Ramp::pulse || (attack && widths);
             const int sampleCount=oversampled ? factor : 1;
             const uint32_t firstStart=osc1.getPhaseFixed27();
             const auto& secondRead=reads.second;
@@ -477,7 +493,7 @@ namespace synth1x::dsp {
                 return value;
             };
             const uint32_t secondStart=osc2.getPhaseFixed27();
-            const bool moveSecond=ramp && secondRead.pulseOffset && input.mix!=0.f;
+            const bool moveSecond=movePulse && secondRead.pulseOffset && input.mix!=0.f;
             // A moving audible pulse cannot reuse the held first sample.
             // Without FM nothing else consumes it.
             const float fmSource=moveSecond && !fineFm ? 0.f : scaleSecond(secondRead.at(secondStart));
@@ -534,9 +550,17 @@ namespace synth1x::dsp {
             // at the same phase. Keep both only when both signals are needed.
             std::array<float,OversamplingSettings::factors.back()> native;
             float* const drive=ramp && fineFm ? native.data() : output;
+            std::array<double,OversamplingSettings::factors.back()> attackDelta;
             const auto readSecond=[&](int step) {
                 if constexpr(!oversampled)return fmSource;
-                const auto phase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
+                auto phase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
+                if constexpr(attack)
+                {
+                    const double t=double(step)/sampleCount;
+                    // Integral of a linear frequency ramp about its mean. Respect sync resets.
+                    if(slaveFrame.resetStep==sampleCount)
+                        phase+=static_cast<int32_t>(0.5*pitchSlope*t*(t-1.));
+                }
                 if(moveSecond)
                 {
                     const float pulse=secondRead.pulseAt(step ? fineSecond : nullptr,phase,widths[step],
@@ -552,30 +576,57 @@ namespace synth1x::dsp {
             double center=fmSource;
             if constexpr(fineFm || ramp)
             {
-                double sum=0.;
+                double sum=0.,change=0.;
                 for(int step=0;step<sampleCount;++step)
                 {
                     output[step]=readSecond(step);
                     if constexpr(fineFm)
                     {
                         if(ramp && !moveSecond)drive[step]=output[step];
+                        if constexpr(attack)
+                        {
+                            const double t=(step+0.5)/sampleCount;
+                            attackDelta[step]=drive[step]*depthSlope*(t-0.5);
+                            if(pitchSlope!=0. && step!=0 && !input.ring && input.fmDepth!=0.f)
+                            {
+                                // Keep the old FM drive integral, even for a modulated pulse.
+                                const auto heldPhase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
+                                const float held=scaleSecond(secondRead.fineAt(fineSecond,heldPhase));
+                                attackDelta[step]+=input.fmDepth*(double(drive[step])-held);
+                                drive[step]=held;
+                            }
+                            change+=attackDelta[step];
+                        }
                         sum+=drive[step];
                     }
                 }
                 if(fineFm && input.sync)center=sum/sampleCount;
+                if constexpr(attack && fineFm)
+                {
+                    // Center the extra modulation so the next frame inherits
+                    // exactly the same FM phase as the held control.
+                    const double mean=change/sampleCount;
+                    for(int i=0;i<sampleCount;++i)attackDelta[i]=(attackDelta[i]-mean)/sampleCount;
+                }
             }
             // Unsigned fixed-point wraps preserve the extra octave bit of Sub.
             constexpr int fractionBits=24;
             const double fineDepth=fineFm && !input.ring && params.osc2Wave!=4
                 ? double(input.fmDepth)*(1u<<(fractionBits-shift)) : 0.;
             uint64_t correction=fineFm ? fineFmOffset : 0;
+            double attackOffset=0.;
             for(int step=0;step<sampleCount;++step)
             {
                 const auto offset=[&](int64_t delta) {
                     const auto product=delta*step;
                     return static_cast<uint32_t>((product+(product<0 ? sampleCount-1 : 0))>>shift);
                 };
-                const uint32_t fmOffset=static_cast<uint32_t>(correction>>fractionBits);
+                uint32_t fmOffset=static_cast<uint32_t>(correction>>fractionBits);
+                if constexpr(attack && fineFm)
+                {
+                    fmOffset+=static_cast<int32_t>(attackOffset);
+                    attackOffset+=attackDelta[step];
+                }
                 const uint32_t firstOffset=offset(firstAdvance)+fmOffset;
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
                 const uint32_t subPhase=subSharedPhase+firstOffset;
@@ -602,7 +653,7 @@ namespace synth1x::dsp {
                     if(!input.ring && vol1==0.f && second!=0.f)first=0.f;
                     else
                     {
-                        const auto width=ramp && firstRead.pulseOffset ? widths[step] : firstRead.widthCoordinate();
+                        const auto width=movePulse && firstRead.pulseOffset ? widths[step] : firstRead.widthCoordinate();
                         const auto& phases=oversampled ? substepPhases : stackPhases;
                         const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
                             firstPhase,subPhase,down,phases,width);
@@ -611,7 +662,7 @@ namespace synth1x::dsp {
                     }
                 }
                 else if constexpr(oversampled)
-                    first=ramp && firstRead.pulseOffset
+                    first=movePulse && firstRead.pulseOffset
                         ? firstRead.pulseAt(step ? fineFirst : nullptr,firstPhase,widths[step])
                         : step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
                 else first=firstRead.at(firstPhase);
