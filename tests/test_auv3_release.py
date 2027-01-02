@@ -77,6 +77,11 @@ class StoreRelease(unittest.TestCase):
             with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as temp:
                 self.exercise_export(Path(temp), "ios", False, wrong_version=bundle)
 
+    def test_wrong_platform_subtype_stops_before_export(self):
+        for platform in ("ios", "macos"):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as temp:
+                self.exercise_export(Path(temp), platform, False, wrong_subtype=True)
+
     def test_wrong_host_audio_signature_stops_before_export(self):
         for claims in ((), (".app", ".appex")):
             with self.subTest(claims=claims), tempfile.TemporaryDirectory() as temp:
@@ -87,7 +92,8 @@ class StoreRelease(unittest.TestCase):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as temp:
                 self.exercise_export(Path(temp), "macos", False, missing_permission=key)
 
-    def exercise_export(self, home, platform, fail, wrong_version=None, audio_claims=(".app",), missing_permission=None):
+    def exercise_export(self, home, platform, fail, wrong_version=None, audio_claims=(".app",),
+                        missing_permission=None, wrong_subtype=False):
         app = profile(platform, APP)
         unit = profile(platform, APP + ".AUv3")
         wrong_audio = platform == "ios" and audio_claims != (".app",)
@@ -125,14 +131,19 @@ class StoreRelease(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, args)
                 contents = "Contents" if platform == "macos" else ""
                 products = home / f"build/iplug-auv3-{platform}-store/Synth1X.xcarchive/Products/Applications"
-                bundle = products / ("Synth1X AUv3.app" if platform == "macos" else "Synth1X.app")
+                bundle = products / "Synth1X.app"
                 for identifier in (APP, APP + ".AUv3"):
                     folder = bundle / contents
                     folder.mkdir(parents=True)
-                    (folder / "Info.plist").write_bytes(plistlib.dumps({
+                    info = {
                         "CFBundleIdentifier": identifier, "CFBundleVersion": "42",
                         "CFBundleShortVersionString": "9.9.9" if identifier == wrong_version else "1.2.3",
-                    }))
+                    }
+                    if identifier != APP:
+                        subtype = "Sy1X" if (platform == "macos") != wrong_subtype else "S1X3"
+                        component = {"type": "aumu", "manufacturer": "BABA", "subtype": subtype}
+                        info["NSExtension"] = {"NSExtensionAttributes": {"AudioComponents": [component]}}
+                    (folder / "Info.plist").write_bytes(plistlib.dumps(info))
                     bundle = folder / "PlugIns/Synth1XUnit.appex"
             elif args[0] == "xcodebuild":
                 options = plistlib.loads(args[-1].read_bytes())
@@ -143,7 +154,7 @@ class StoreRelease(unittest.TestCase):
                 self.assertEqual("installerSigningCertificate" in options, platform == "macos")
                 folder = args[args.index("-exportPath") + 1]
                 folder.mkdir(parents=True)
-                (folder / ("Synth1X.ipa" if platform == "ios" else "Synth1X AUv3.pkg")).write_bytes(b"test")
+                (folder / ("Synth1X.ipa" if platform == "ios" else "Synth1X.pkg")).write_bytes(b"test")
             return subprocess.CompletedProcess(args, 0)
 
         credentials = {"STORE_P12_BASE64": "ZmFrZQ==", "STORE_P12_PASSWORD": "fake",
@@ -158,6 +169,9 @@ class StoreRelease(unittest.TestCase):
             elif wrong_version:
                 with self.assertRaisesRegex(SystemExit, "Unexpected bundle ID or version"):
                     release.export(platform, "1.2.3", "42")
+            elif wrong_subtype:
+                with self.assertRaisesRegex(SystemExit, "Incorrect Audio Unit identity"):
+                    release.export(platform, "1.2.3", "42")
             elif wrong_audio:
                 with self.assertRaisesRegex(SystemExit, "inter-app-audio"):
                     release.export(platform, "1.2.3", "42")
@@ -169,7 +183,7 @@ class StoreRelease(unittest.TestCase):
                 self.assertEqual(result.suffix, ".ipa" if platform == "ios" else ".pkg")
         self.assertEqual(calls[-2:], [["security", "list-keychains"], ["security", "delete-keychain"]])
         self.assertEqual(["xcodebuild", "-exportArchive"] in calls,
-                         not (fail or wrong_version or wrong_audio or missing_permission))
+                         not (fail or wrong_version or wrong_subtype or wrong_audio or missing_permission))
         self.assertEqual(list(home.rglob("*.mobileprovision")) + list(home.rglob("*.provisionprofile")), [])
 
 

@@ -281,9 +281,10 @@ status messages on the left and groups **Palette...**, **Oversampling** and
 
 Click or tap the **Synth1X** logo or its subtitle at the upper left of Synth,
 MIDI or Library to open **About** and check the version, format and credits.
-Plug-ins display the logo for the current format. The standalone app shows
-its version without a format logo. Its About menu
-item opens the same panel. The panel links to the product website and GitHub.
+Plug-ins display the logo for the current format. The Mac app hosts the AUv3
+editor and shows its Audio Units logo. On Windows and Linux the standalone
+app shows its version without a format logo. Its About menu item opens the
+same panel. The panel links to the product website and GitHub.
 On iOS the addresses are visible even if the host restricts opening links.
 
 Opening the panel releases notes held on the computer or on-screen keyboard.
@@ -296,7 +297,7 @@ existing 1x/2x/4x/8x/16x quality menu on click; it does not accept text entry.
 Quality remains available
 in every view; moving it does not change processing, latency or session recall.
 
-**Scale** is an editable percentage with a dropdown arrow. The arrow offers
+Outside AUv3, **Scale** is an editable percentage. Its dropdown arrow offers
 50/75/100/125/150/175/200%; clicking the numeric value accepts direct input from
 50 to 400%, including decimals and an optional percent sign. Enter commits and
 Escape cancels; invalid or out-of-range input preserves the current view.

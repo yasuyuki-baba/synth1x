@@ -14,24 +14,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     message(FATAL_ERROR "Linux requires the pinned iPlug2 fork; see dependencies.lock.json and docs/desktop-build.md")
 endif()
 
-# APP is selected explicitly; the default formats are the platform plugins.
-set(synth1x_iplug_default_formats VST3 CLAP)
-if(APPLE)
-    list(APPEND synth1x_iplug_default_formats AU)
-endif()
-set(SYNTH1X_IPLUG2_FORMATS "${synth1x_iplug_default_formats}" CACHE STRING "iPlug2 formats (APP for standalone UI validation)")
+# The macOS standalone is the AUv3 container built in its dedicated Xcode tree.
+set(SYNTH1X_IPLUG2_FORMATS "VST3;CLAP" CACHE STRING "Native formats (APP for Windows/Linux, AUV3 for Apple)")
 set(synth1x_iplug_formats ${SYNTH1X_IPLUG2_FORMATS})
-if(APPLE AND "APP" IN_LIST synth1x_iplug_formats)
-    # The SDK includes the SWELL resources and compiles the XIB into the bundle.
-    # A missing XIB otherwise produces an app that cannot initialize its menu.
-    foreach(resource Synth1X-macOS-Info.plist.in Synth1X-macOS-MainMenu.xib main.rc_mac_dlg main.rc_mac_menu)
-        if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/${resource}")
-            message(FATAL_ERROR "The macOS standalone requires resources/${resource}")
-        endif()
-    endforeach()
-    set(CMAKE_OBJCXX_STANDARD 20)
-    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
-    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+if(APPLE AND ("APP" IN_LIST synth1x_iplug_formats OR "AU" IN_LIST synth1x_iplug_formats))
+    message(FATAL_ERROR "Use the macos preset for VST3/CLAP and macos-app for the standalone app with AUv3")
 endif()
 if(NOT synth1x_iplug_formats)
     message(FATAL_ERROR "Select at least one iPlug2 format")
@@ -76,14 +63,6 @@ foreach(format IN LISTS synth1x_iplug_formats)
     endif()
 endforeach()
 
-if(APPLE AND "AU" IN_LIST synth1x_iplug_formats)
-    # Keep the SDK checkout intact while owning the AU view lifetime boundary.
-    include("${IPLUG2_DIR}/Scripts/cmake/AUv2.cmake")
-    get_target_property(synth1x_au_sources iPlug2::AUv2 INTERFACE_SOURCES)
-    list(REMOVE_ITEM synth1x_au_sources "${IPLUG2_DIR}/IPlug/AUv2/IPlugAU_view_factory.mm")
-    set_property(TARGET iPlug2::AUv2 PROPERTY INTERFACE_SOURCES "${synth1x_au_sources}")
-endif()
-
 if("AUV3" IN_LIST synth1x_iplug_formats OR IOS)
     if(NOT XCODE OR NOT synth1x_iplug_formats STREQUAL "AUV3")
         message(FATAL_ERROR "Use a dedicated Xcode tree with SYNTH1X_IPLUG2_FORMATS=AUV3")
@@ -99,10 +78,6 @@ iplug_add_plugin(Synth1X
     DEFINES _USE_MATH_DEFINES
     LINK Synth1XCore Synth1XEditorFonts ${synth1x_download_library}
 )
-
-if(TARGET Synth1X-au)
-    target_sources(Synth1X-au PRIVATE editor/EditorAuViewFactory.mm)
-endif()
 
 if(TARGET Synth1X-vst3)
     target_sources(Synth1X-vst3 PRIVATE Synth1XVst3.cpp)
@@ -124,7 +99,7 @@ endif()
 # Keep Xcode's per-configuration bundle paths aligned with the SDK resource
 # hooks and the candidate packager, which both consume build/out directly.
 if(APPLE)
-    foreach(target Synth1X-vst3 Synth1X-clap Synth1X-au Synth1X-app)
+    foreach(target Synth1X-vst3 Synth1X-clap)
         if(TARGET ${target})
             foreach(configuration DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
                 set_target_properties(${target} PROPERTIES
@@ -136,7 +111,7 @@ if(APPLE)
 endif()
 
 if(APPLE)
-    foreach(pair "vst3|VST3" "clap|CLAP" "au|AU" "app|macOS")
+    foreach(pair "vst3|VST3" "clap|CLAP")
         string(REPLACE "|" ";" fields "${pair}")
         list(GET fields 0 suffix)
         list(GET fields 1 format)

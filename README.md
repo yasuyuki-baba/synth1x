@@ -44,7 +44,7 @@ for the full range of results and what accounts for the largest differences.
   work offline. Choose **Refresh** to check for updates.
 - Search by name, filter by tags, and mark favorites.
 - Runs on Windows, macOS (Apple Silicon), and Linux (experimental) as VST3,
-  CLAP, or standalone. AUv2 is available on macOS.
+  CLAP, or standalone. The Mac app includes an AUv3 instrument.
 - Free and open source under [GPL-3.0-or-later](LICENSE).
 
 Synth1X starts with Init and an empty library. No patches are bundled.
@@ -103,11 +103,13 @@ Choose a download from the **Assets** section of the
 | Platform | Download | Plug-in formats |
 | --- | --- | --- |
 | [Windows x64](INSTALL.md#windows) | Setup EXE or ZIP | VST3, CLAP |
-| [macOS 13+ on Apple Silicon](INSTALL.md#macos) | Signed and notarized DMG | VST3, CLAP, AUv2 |
+| [macOS 13+ on Apple Silicon](INSTALL.md#macos) | Signed and notarized DMG | VST3, CLAP, AUv3 |
 | [Linux x86_64](INSTALL.md#linux) (experimental) | tar.gz | VST3, CLAP |
 
-The standalone app is available on all three platforms. On Windows and macOS,
-select it during installation if you want to play without a DAW.
+The standalone app is available on all three platforms. On Windows, select it
+during installation. On macOS, open `Synth1X.app` once to register AUv3, then
+keep the app installed. If you use the AUv2 from v0.2.8 or tested an earlier
+Mac AUv3 build, [check the upgrade steps](INSTALL.md#macos) first.
 
 See the [installation guide](INSTALL.md) for setup, plug-in locations and
 rescanning, and the [verification scope](docs/README.md#verification-scope)

@@ -41,7 +41,9 @@ class BuildVersion(unittest.TestCase):
         self.assertIn(f'"{display}"', header)
         word = re.search(r'SYNTH1X_VERSION_HEX (0x[0-9a-f]+)', header).group(1)
         self.assertEqual(int(word, 16), packed)
-        bundle_formats = {'AU': 'audiounit', 'CLAP': 'clap', 'VST3': 'vst3', 'macOS': 'app'}
+        bundle_formats = {'CLAP': 'clap', 'VST3': 'vst3'}
+        self.assertEqual({p.name for p in output.glob('*.plist')},
+                         {f'Synth1X-{name}-Info.plist' for name in bundle_formats})
         for format, identifier in bundle_formats.items():
             data = plistlib.loads((output / f'Synth1X-{format}-Info.plist').read_bytes())
             self.assertEqual(data['CFBundleExecutable'], 'Synth1X')
@@ -50,15 +52,6 @@ class BuildVersion(unittest.TestCase):
             self.assertEqual(data['CFBundleShortVersionString'], numeric)
             self.assertIn(display, data['CFBundleGetInfoString'])
             self.assertEqual(data['CFBundleSignature'], 'Sy1X')
-            if format == 'AU':
-                component = data['AudioComponents'][0]
-                self.assertEqual(component['version'], packed)
-                self.assertEqual(component['manufacturer'], 'BABA')
-                self.assertEqual(component['subtype'], 'Sy1X')
-                self.assertEqual(component['factoryFunction'], 'Synth1X_Factory')
-                self.assertEqual(data['NSPrincipalClass'], 'Synth1X_View')
-            if format == 'macOS':
-                self.assertEqual(data['NSMainNibFile'], 'Synth1X-macOS-MainMenu')
 
     def test_release_and_github_tag_use_the_same_metadata(self):
         for github in (False, True):

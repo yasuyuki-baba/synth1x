@@ -70,7 +70,7 @@ ctest --test-dir build/vst3-test -C Release --output-on-failure
 ## Built-plugin audio smoke
 
 Follow the [native smoke test instructions](native/README.md) to exercise the
-built VST3, CLAP and macOS AUv2 modules.
+built VST3 and CLAP modules and the AUv3 extension in the Mac app.
 
 ## Callback heap checks
 

@@ -17,18 +17,23 @@ and UndefinedBehaviorSanitizer. This job instruments C++ code and excludes
 the native wrappers and optional tools.
 
 After the portable matrix passes, [native jobs](../.github/workflows/native.yml)
-build VST3, CLAP and standalone on all three platforms, plus AUv2 on macOS.
-See the [desktop guide](desktop-build.md) for toolchains and SDK setup.
+build VST3, CLAP and standalone on all three platforms. On macOS, Ninja builds
+VST3 and CLAP. The [staging script](../tools/stage_macos_app.sh) builds the
+app with its AUv3 instrument in Xcode and runs the Mac host check. See the
+[desktop guide](desktop-build.md) for toolchains and SDK setup.
 
 [Apple AUv3](apple-auv3.md) checks unsigned Xcode archives separately.
 The [TestFlight and App Store workflow](apple-store.md) runs only on
 manual dispatch from `main`. Desktop release tags do not trigger it.
 
 The [audio smoke tests](../tests/native/README.md) exercise state recall, MIDI
-and rendering through built plugins at 1x and 8x without opening an editor.
-The same CTest label also runs Linux parameter checks and macOS GUI tests for
-AU editor lifetime and Cocoa view alignment. Windows and Linux separately
-check [VST3 host notifications](../tests/README.md#vst3-patch-host-check).
+and rendering through built VST3 and CLAP plug-ins at 1x and 8x without
+opening an editor.
+The same CTest label also runs Linux parameter checks and Mac Cocoa view
+alignment tests. The separate [Mac host check](../tests/native/README.md#macos-auv3)
+runs `auval` and exercises the embedded AUv3, including state recall from an
+AUv2-format dictionary. Windows and Linux separately check
+[VST3 host notifications](../tests/README.md#vst3-patch-host-check).
 
 Each native job also runs [pluginval](https://github.com/Tracktion/pluginval)
 on the built VST3 at strictness level 5 with GUI tests disabled, and
@@ -69,8 +74,10 @@ PKG. Both use the same staged binaries and notices as the manual archives.
 Run `package_native.py` with `--installer` on Windows or macOS to build both
 outputs. Windows requires Inno Setup 6, installed in its default location or
 with `ISCC.exe` on `PATH`. macOS uses the system packaging tools.
-Before packaging, macOS checks every product with `lipo` and requires exactly
-arm64 code. GitHub keeps ordinary build packages and diagnostics for 3 days.
+The Mac job stages `Synth1X.app` alongside VST3 and CLAP in `build/out`.
+The app uses ad hoc signing for CI. Each product, including the nested extension,
+must contain only arm64 code. GitHub keeps ordinary build packages and diagnostics
+for 3 days.
 [Release candidate packages](../.github/workflows/release.yml) keeps its artifacts
 for 14 days so publication can be retried. These limits leave published release
 assets and the separate signing workflow unchanged.
@@ -85,11 +92,11 @@ commit is in `main` history. It builds the Apple Silicon installer again at
 that exact commit with the tag's version, using the reusable Developer ID
 workflow. Publishing waits for notarization and stapled-ticket validation,
 then verifies the DMG's SHA-256 against the signing job's output. It never
-uses the unsigned macOS artifacts from the native candidate build.
+uses the macOS artifacts from the native candidate build.
 
 The release contains the notarized macOS DMG, the Windows installer and ZIP,
-the Linux archive, and `SHA256SUMS`. The unsigned macOS manual archive remains
-in candidate builds only. The publisher does not replace existing releases.
+the Linux archive, and `SHA256SUMS`. The macOS manual archive remains in
+candidate builds only. The publisher does not replace existing releases.
 
 To test the whole path without publishing, push a new tag ending exactly in
 `-signing-test` at a commit on `main` (for example, `v0.2.8-signing-test`).
@@ -114,10 +121,11 @@ behavior, use the [manual platform guide](validation/manual-platform.md).
 
 [macOS signing and notarization candidate](../.github/workflows/macos-signing.yml)
 can run manually as a preview or be called by the release publisher. It always
-runs in the context of this repository's main branch and cannot publish a GitHub Release. It signs
-the four installer components, the distribution PKG and the DMG, submits the
-DMG to Apple, and validates the stapled ticket. The separate manual archive
-remains unsigned and is not uploaded by this workflow.
+runs in the context of this repository's main branch and cannot publish a
+GitHub Release. It signs the AUv3 extension before its containing app, signs
+VST3 and CLAP, then signs the distribution PKG and the DMG. It submits the DMG
+to Apple and validates the stapled ticket. The workflow omits the manual archive
+from signing and upload.
 
 Before the first run, create a GitHub Actions environment named
 `macos-signing`. Restrict deployments to the `main` branch (not tags). Do not

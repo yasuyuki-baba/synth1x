@@ -81,14 +81,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          cmake --preset macos-ci -B build '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP' \
+          cmake --preset macos-ci -B build '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP' \
             -DSYNTH1X_BUILD_TOOLS=OFF -DSYNTH1X_BUILD_TESTS=OFF -DSYNTH1X_BUILD_NATIVE_SMOKE=ON \
             "-DSYNTH1X_RELEASE_TAG=$RELEASE_TAG" -DIGRAPHICS_BACKEND=NANOVG "-DPython3_EXECUTABLE=$BUILD_PYTHON"
           cmake --build build --config Release --parallel 4
           ctest --test-dir build -C Release -L native --verbose --no-tests=error
-          for format in vst3 clap component app; do
-            test "$(lipo -archs "build/out/Synth1X.$format/Contents/MacOS/Synth1X")" = arm64
-          done
+          SYNTH1X_RELEASE_TAG="$RELEASE_TAG" bash tools/stage_macos_app.sh
           python tools/validate_native_plugins.py --build build --platform macos
       - name: Sign the installer in a temporary keychain
         shell: bash

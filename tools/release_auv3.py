@@ -81,12 +81,17 @@ def export_options(team, profiles, platform):
 
 def check_archive(archive, platform, app_id, version, build):
     contents = "Contents" if platform == "macos" else ""
-    app = archive / "Products/Applications" / ("Synth1X AUv3.app" if platform == "macos" else "Synth1X.app")
+    app = archive / "Products/Applications/Synth1X.app"
     unit = app / contents / "PlugIns/Synth1XUnit.appex"
     for path, identifier in ((app, app_id), (unit, app_id + ".AUv3")):
         info = plistlib.loads((path / contents / "Info.plist").read_bytes())
         require(info["CFBundleIdentifier"] == identifier and info["CFBundleShortVersionString"] == version
                 and info["CFBundleVersion"] == build, f"Unexpected bundle ID or version in {path.name}")
+        if path == unit:
+            components = info["NSExtension"]["NSExtensionAttributes"]["AudioComponents"]
+            expected = {"type": "aumu", "manufacturer": "BABA", "subtype": "Sy1X" if platform == "macos" else "S1X3"}
+            require(len(components) == 1 and all(components[0].get(k) == v for k, v in expected.items()),
+                    f"Incorrect Audio Unit identity for {platform}")
         subprocess.run(["codesign", "--verify", "--strict", path], check=True)
         signed = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", path]))
         if platform == "ios":

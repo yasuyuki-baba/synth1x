@@ -62,7 +62,7 @@ the [installation guide](INSTALL.md).
 | Product behavior and architecture | [Product contracts](docs/README.md) |
 | Portable tests and focused checks | [Testing](tests/README.md) |
 | Plugin and standalone builds | [Desktop build guide](docs/desktop-build.md) |
-| Experimental macOS and iOS instrument | [Apple AUv3](docs/apple-auv3.md) |
+| macOS and iOS instrument and standalone app | [Apple AUv3](docs/apple-auv3.md) |
 | Editor behavior and layout | [GUI guide](docs/gui/README.md) |
 | Rendering, inspection and diagnostics | [Development tools](tools/README.md) |
 | Test inputs and evidence | [Evidence](docs/contracts/validation.md) |

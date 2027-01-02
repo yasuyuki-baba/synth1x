@@ -132,9 +132,10 @@ jobs:
           source "$RUNNER_TEMP/pr-venv/bin/activate"
           python -m pip install --disable-pip-version-check ninja==1.13.2
           python tools/prepare_native_sdks.py --output build/dependencies.json
-          cmake --preset macos-ci -B build '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP;AU;APP' -DSYNTH1X_BUILD_TOOLS=OFF -DSYNTH1X_BUILD_TESTS=OFF -DSYNTH1X_BUILD_NATIVE_SMOKE=ON "-DPython3_EXECUTABLE=$(command -v python)" -DIGRAPHICS_BACKEND=NANOVG
+          cmake --preset macos-ci -B build '-DSYNTH1X_IPLUG2_FORMATS=VST3;CLAP' -DSYNTH1X_BUILD_TOOLS=OFF -DSYNTH1X_BUILD_TESTS=OFF -DSYNTH1X_BUILD_NATIVE_SMOKE=ON "-DPython3_EXECUTABLE=$(command -v python)" -DIGRAPHICS_BACKEND=NANOVG
           cmake --build build --config Release --parallel 4
           ctest --test-dir build -C Release -L native --output-on-failure --no-tests=error
+          bash tools/stage_macos_app.sh
 
   report:
     if: always() && !cancelled() && needs.route.result != 'skipped'

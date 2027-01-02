@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PRODUCTS = {
     'linux': ['Synth1X.vst3', 'Synth1X.clap', 'Synth1X'],
     'windows': ['Synth1X.vst3', 'Synth1X.clap', 'Synth1X.exe'],
-    'macos': ['Synth1X.vst3', 'Synth1X.clap', 'Synth1X.component', 'Synth1X.app'],
+    'macos': ['Synth1X.vst3', 'Synth1X.clap', 'Synth1X.app'],
 }
 
 
@@ -28,17 +28,12 @@ def package(root, build, platform, manifest, output, *, installer=False, mac_sig
         if installer_path.exists():
             raise ValueError('Refusing to replace an existing native installer')
     products = [build / 'out' / name for name in PRODUCTS[platform]]
-    for path in products:
-        binary = path
-        if path.is_dir():
-            if platform == 'linux':
-                binary = path / 'Contents' / 'x86_64-linux' / 'Synth1X.so'
-            elif platform == 'windows':
-                binary = path / 'Contents' / 'x86_64-win' / 'Synth1X.vst3'
-            else:
-                binary = path / 'Contents' / 'MacOS' / 'Synth1X'
-        if not binary.is_file() or binary.stat().st_size == 0:
-            raise ValueError(f'Missing native product: {path}')
+    if platform != 'macos':
+        bundle_binary = 'x86_64-linux/Synth1X.so' if platform == 'linux' else 'x86_64-win/Synth1X.vst3'
+        for path in products:
+            binary = path / 'Contents' / bundle_binary if path.is_dir() else path
+            if not binary.is_file() or binary.stat().st_size == 0:
+                raise ValueError(f'Missing native product: {path}')
     metadata = json.loads(manifest.read_text())
     if not metadata.get('product_commit') or not metadata.get('iplug2'):
         raise ValueError('Dependency manifest lacks product/SDK identities')
@@ -74,12 +69,10 @@ def package(root, build, platform, manifest, output, *, installer=False, mac_sig
             ('third_party/xz/COPYING.0BSD', 'notices/xz-COPYING.0BSD'),
             ('third_party/tinyxml2/LICENSE', 'notices/tinyxml2-LICENSE'),
             ('Synth1X/resources/IPLUG2-LICENSE.txt', 'notices/iPlug2-LICENSE.txt'),
-            ('Synth1X/resources/RTMIDI-LICENSE.txt', 'notices/RtMidi-LICENSE.txt'),
             ('Synth1X/resources/fonts/LICENSE.txt', 'notices/fonts-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IPlug/VST3_SDK/LICENSE.txt', 'notices/VST3-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IPlug/CLAP_SDK/LICENSE', 'notices/CLAP-LICENSE'),
             ('modules/iPlug2/Dependencies/IPlug/CLAP_HELPERS/LICENSE', 'notices/CLAP-helpers-LICENSE'),
-            ('modules/iPlug2/Dependencies/IPlug/RTAudio/LICENSE', 'notices/RtAudio-LICENSE'),
             ('modules/iPlug2/Dependencies/IGraphics/NanoVG/LICENSE.txt', 'notices/NanoVG-LICENSE.txt'),
             ('modules/iPlug2/Dependencies/IGraphics/NanoSVG/LICENSE.txt', 'notices/NanoSVG-LICENSE.txt'),
         ]
@@ -87,17 +80,25 @@ def package(root, build, platform, manifest, output, *, installer=False, mac_sig
             notices.extend([
                 ('modules/iPlug2/Dependencies/IGraphics/MetalNanoVG/LICENSE', 'notices/MetalNanoVG-LICENSE'),
                 ('Synth1X/resources/RED-SWEATER-LICENSE.txt', 'notices/Red-Sweater-LICENSE.txt'),
-                ('Synth1X/resources/DESTROY-FX-LICENSE.txt', 'notices/Destroy-FX-LICENSE.txt'),
+            ])
+        else:
+            notices.extend([
+                ('Synth1X/resources/RTMIDI-LICENSE.txt', 'notices/RtMidi-LICENSE.txt'),
+                ('modules/iPlug2/Dependencies/IPlug/RTAudio/LICENSE', 'notices/RtAudio-LICENSE'),
             ])
         (staging / 'notices').mkdir()
         for source, destination in notices:
             shutil.copy2(root / source, staging / destination)
         # Keep the source link and attributions in both the DMG and the archive.
-        instructions = (
-            'Open Synth1X.pkg on the signed disk image to choose the formats to install.\n'
-            'The separate .tar.gz archive contains unsigned binaries.\n'
-            if mac_signing else
-            'These unsigned binaries have not been certified for DAW or device use.\n')
+        if platform == 'macos':
+            instructions = (
+                'Open Synth1X.pkg on the signed disk image to choose the formats to install.\n'
+                'The separate .tar.gz archive has no Developer ID signature.\n'
+                if mac_signing else 'This development package has no Developer ID signature.\n')
+            instructions += ('Upgrading from AUv2? Read MIGRATION.md before registering AUv3.\n'
+                             'Open Synth1X.app once and keep it installed to use its AUv3 instrument.\n')
+        else:
+            instructions = 'These unsigned binaries have not been certified for DAW or device use.\n'
         (staging / 'README.txt').write_text(
             'Synth1X native package\n\n'
             f'{instructions}'
@@ -110,6 +111,15 @@ def package(root, build, platform, manifest, output, *, installer=False, mac_sig
             'Synth1X uses iPlug2 and the WDL library from Cockos Incorporated.\n'
             'Liberation Sans and Liberation Mono use the SIL Open Font License 1.1.\n'
             'See notices/fonts-LICENSE.txt for the font copyrights and license.\n')
+        if platform == 'macos':
+            from native_installers import check_macos_products
+            # The build and signing shell may use a private umask. Set public
+            # modes only on the distribution copies and never follow symlinks.
+            staging.chmod(0o755)
+            for item in staging.rglob('*'):
+                if not item.is_symlink():
+                    item.chmod(0o755 if item.is_dir() or item.stat().st_mode & 0o100 else 0o644)
+            check_macos_products(staging, build)
         if installer:
             candidate = build_installer(root, build, platform, staging, Path(temporary),
                                         mac_signing=mac_signing)

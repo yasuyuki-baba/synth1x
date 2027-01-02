@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 import zipfile
 
 SPEC = importlib.util.spec_from_file_location(
@@ -31,7 +33,6 @@ INSTALLER_SPEC.loader.exec_module(installers)
 
 MAC_NOTICES = {
     'Red-Sweater-LICENSE.txt': 'Synth1X/resources/RED-SWEATER-LICENSE.txt',
-    'Destroy-FX-LICENSE.txt': 'Synth1X/resources/DESTROY-FX-LICENSE.txt',
 }
 LIBARCHIVE_NOTICES = 'third_party/libarchive/NOTICES'
 
@@ -56,6 +57,7 @@ class MacInstallerSigning(unittest.TestCase):
                 payload.mkdir()
                 for suffix, _, _ in installers.MAC_PRODUCTS:
                     (payload / f'Synth1X.{suffix}').mkdir()
+                (payload / 'Synth1X.app/Contents/PlugIns/Synth1XUnit.appex').mkdir(parents=True)
                 for filename in ('LICENSE', 'INSTALL.md', 'MIGRATION.md',
                                  'migrate-synth2.sh', 'dependencies.json'):
                     (payload / filename).write_text('fixture', encoding='utf-8')
@@ -81,7 +83,7 @@ class MacInstallerSigning(unittest.TestCase):
                     if args[:2] == ['pkgbuild', '--analyze']:
                         if os.name != 'nt':
                             self.assertEqual(args[3].stat().st_mode & 0o777, 0o755)
-                        args[-1].write_bytes(b'<?xml version="1.0"?><plist version="1.0"><array/></plist>')
+                        args[-1].write_bytes(plistlib.dumps([{'BundleHasStrictIdentifier': True}]))
 
                 dmg = root / 'Synth1X-macos.dmg'
                 previous_umask = os.umask(0o077)
@@ -95,6 +97,24 @@ class MacInstallerSigning(unittest.TestCase):
                     os.umask(previous_umask)
                 bundle_signatures = [a for a in calls if a[:2] == ['codesign', '--force']]
                 productbuild = next(a for a in calls if a[0] == 'productbuild')
+                distribution = ElementTree.parse(productbuild[2])
+                choices = {c.get('id'): c for c in distribution.findall('choice')}
+                locations = {'app': '/Applications', 'vst3': '/Library/Audio/Plug-Ins/VST3',
+                             'clap': '/Library/Audio/Plug-Ins/CLAP'}
+                self.assertEqual(set(choices), set(locations))
+                self.assertEqual(choices['app'].get('title'), 'Standalone app and AUv3')
+                for key, choice in choices.items():
+                    self.assertEqual(choice.get('start_selected'), 'true')
+                    self.assertEqual(choice.find('pkg-ref').get('id'),
+                                     f'io.github.yasuyuki-baba.synth1x.installer.{key}')
+                packages = [a for a in calls if a[:2] == ['pkgbuild', '--root']]
+                self.assertEqual({a[-1].stem: a[a.index('--install-location') + 1] for a in packages},
+                                 locations)
+                for package in packages:
+                    settings, = plistlib.loads(package[4].read_bytes())
+                    self.assertFalse(settings['BundleIsRelocatable'])
+                    self.assertEqual(settings['BundleOverwriteAction'], 'upgrade')
+                    self.assertEqual(settings['BundleHasStrictIdentifier'], package[-1].stem != 'app')
                 create = next(a for a in calls if a[:2] == ['hdiutil', 'create'])
                 image = create[3]
                 self.assertIn(source_url, (image / 'README.txt').read_bytes())
@@ -102,7 +122,17 @@ class MacInstallerSigning(unittest.TestCase):
                     self.assertEqual((image / 'notices' / name).read_bytes(),
                                      (packager.ROOT / source).read_bytes())
                 if signed:
-                    self.assertEqual(len(bundle_signatures), 4)
+                    self.assertEqual([a[-1].name for a in bundle_signatures], [
+                        'Synth1XUnit.appex', 'Synth1X.app', 'Synth1X.vst3', 'Synth1X.clap'])
+                    self.assertEqual(bundle_signatures[0][-1], bundle_signatures[1][-1]
+                                     / 'Contents/PlugIns/Synth1XUnit.appex')
+                    for sign, entitlements in zip(bundle_signatures, ['Synth1XUnit.entitlements',
+                                                                     'Sandbox.entitlements']):
+                        path = sign[sign.index('--entitlements') + 1]
+                        self.assertEqual(path, packager.ROOT / 'Synth1X/apple' / entitlements)
+                        self.assertTrue(plistlib.loads(path.read_bytes())['com.apple.security.app-sandbox'])
+                    for plugin in bundle_signatures[2:]:
+                        self.assertNotIn('--entitlements', plugin)
                     for sign in bundle_signatures:
                         self.assertIn('runtime', sign)
                         self.assertIn(keychain, sign)
@@ -226,6 +256,30 @@ class CandidatePackages(unittest.TestCase):
         path.chmod(0o755)
         return path
 
+    def macos_products(self):
+        header = self.build / 'generated/version/BuildVersion.h'
+        header.parent.mkdir(parents=True)
+        header.write_text('#define SYNTH1X_VERSION_STR "1.2.3-rc.1"\n'
+                          '#define SYNTH1X_FILE_VERSION 1,2,3,0\n')
+        for suffix in ('vst3', 'clap', 'app'):
+            binary = self.binary(f'Synth1X.{suffix}/Contents/MacOS/Synth1X')
+            app = suffix == 'app'
+            identifier = 'io.github.yasuyuki-baba.' + ('' if app else suffix + '.') + 'Synth1X'
+            info = dict(CFBundleExecutable='Synth1X', CFBundleShortVersionString='1.2.3',
+                        CFBundleVersion='1.2.3', CFBundleIdentifier=identifier,
+                        CFBundlePackageType='APPL' if app else 'BNDL')
+            (binary.parents[1] / 'Info.plist').write_bytes(plistlib.dumps(info))
+        unit = self.binary('Synth1X.app/Contents/PlugIns/Synth1XUnit.appex/Contents/MacOS/Synth1XUnit')
+        component = dict(type='aumu', subtype='Sy1X', manufacturer='BABA', version=0x010203)
+        extension = dict(NSExtensionPrincipalClass='Synth1XViewController',
+                         NSExtensionPointIdentifier='com.apple.AudioUnit-UI',
+                         NSExtensionAttributes=dict(AudioComponents=[component]))
+        info = dict(CFBundleExecutable='Synth1XUnit', CFBundleShortVersionString='1.2.3',
+                    CFBundleVersion='1.2.3', CFBundleIdentifier='io.github.yasuyuki-baba.Synth1X.AUv3',
+                    CFBundlePackageType='XPC!', NSExtension=extension)
+        (unit.parents[1] / 'Info.plist').write_bytes(plistlib.dumps(info))
+        return unit
+
     def test_windows_requires_all_products_and_excludes_unrelated_files(self):
         self.binary('Synth1X.vst3/Contents/x86_64-win/Synth1X.vst3')
         self.binary('Synth1X.clap')
@@ -274,12 +328,25 @@ class CandidatePackages(unittest.TestCase):
 
     @unittest.skipIf(os.name == 'nt', 'Symlink creation requires Windows developer privileges')
     def test_macos_preserves_executable_modes_and_bundle_symlinks(self):
-        for suffix in ['vst3', 'clap', 'component', 'app']:
-            self.binary(f'Synth1X.{suffix}/Contents/MacOS/Synth1X')
+        unit = self.macos_products()
+        unit.chmod(0o700)
+        plugins = unit.parents[3]
+        plugins.chmod(0o700)
+        self.binary('Synth1X.component/Contents/MacOS/Synth1X')  # Stale AUv2 in an old build tree.
         (self.build / 'out/Synth1X.app/Contents/current').symlink_to('MacOS/Synth1X')
         result = packager.package(self.root, self.build, 'macos',
                                   self.manifest, self.output)
         with tarfile.open(result) as archive:
+            self.assertNotIn('Synth1X/Synth1X.component', archive.getnames())
+            for name in ('Destroy-FX-LICENSE.txt', 'RtAudio-LICENSE', 'RtMidi-LICENSE.txt'):
+                self.assertNotIn('Synth1X/notices/' + name, archive.getnames())
+            self.assertIn(b'Synth1X.app', archive.extractfile('Synth1X/README.txt').read())
+            executable = archive.getmember('Synth1X/' + unit.relative_to(self.build / 'out').as_posix())
+            self.assertEqual(executable.mode, 0o755)
+            self.assertEqual(archive.getmember('Synth1X/Synth1X.app/Contents/PlugIns').mode, 0o755)
+            self.assertEqual(archive.getmember('Synth1X/README.txt').mode, 0o644)
+            self.assertEqual(plugins.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(unit.stat().st_mode & 0o777, 0o700)
             self.assertIn('Synth1X/notices/MetalNanoVG-LICENSE', archive.getnames())
             self.assertIn(b'https://github.com/yasuyuki-baba/synth1x/tree/' + b'a' * 40,
                           archive.extractfile('Synth1X/README.txt').read())
@@ -300,6 +367,35 @@ class CandidatePackages(unittest.TestCase):
                              (self.root / 'MIGRATION.md').read_bytes())
             self.assertEqual(archive.extractfile('Synth1X/migrate-synth2.sh').read(),
                              (self.root / 'tools/migrate-synth2.sh').read_bytes())
+
+    @unittest.skipIf(os.name == 'nt', 'Unix executable modes require Unix')
+    def test_macos_rejects_missing_or_inaccessible_extension(self):
+        unit = self.macos_products()
+        unit.chmod(0o644)
+        for missing in (False, True):
+            with self.subTest(missing=missing):
+                if missing:
+                    unit.unlink()
+                with self.assertRaisesRegex(ValueError, 'inaccessible executable'):
+                    packager.package(self.root, self.build, 'macos', self.manifest, self.output)
+                self.assertFalse(any(self.output.iterdir()))
+
+    def test_macos_rejects_stale_identities_or_versions(self):
+        unit = self.macos_products()
+        plist = unit.parents[1] / 'Info.plist'
+        original = plistlib.loads(plist.read_bytes())
+        for key, stale in [('CFBundleIdentifier', 'io.github.yasuyuki-baba.audiounit.Synth1X'),
+                           ('CFBundleVersion', '1'), ('CFBundleShortVersionString', '0.2.8')]:
+            with self.subTest(key=key):
+                plist.write_bytes(plistlib.dumps({**original, key: stale}))
+                with self.assertRaisesRegex(ValueError, key):
+                    packager.package(self.root, self.build, 'macos', self.manifest, self.output)
+        component, = original['NSExtension']['NSExtensionAttributes']['AudioComponents']
+        component['subtype'] = 'S1X3'
+        plist.write_bytes(plistlib.dumps(original))
+        with self.assertRaisesRegex(ValueError, 'AUv3 instrument'):
+            packager.package(self.root, self.build, 'macos', self.manifest, self.output)
+        self.assertFalse(any(self.output.iterdir()))
 
     @unittest.skipIf(os.name == 'nt', 'Unix archive modes and symlinks require Unix')
     def test_linux_preserves_products_resources_modes_and_symlinks(self):

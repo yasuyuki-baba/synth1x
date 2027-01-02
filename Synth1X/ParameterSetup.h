@@ -23,7 +23,7 @@ inline void initializeHostParameter(iplug::IParam& target,int index,const Parame
     const auto choices=editor::editorChoices(index);
     if (index!=40 && (index<86 || index>89) && (editor::editorToggle(index) || !choices.empty()))
     {
-        // AUv2 reads display strings by consecutive source value. A sparse
+        // Keep display strings indexed by consecutive source values. A sparse
         // display table (e.g. chorus 1/2/4) would mislabel or omit those values.
         for(int value=static_cast<int>(info.minimum);value<=static_cast<int>(info.maximum);++value)
         {

@@ -4,10 +4,10 @@
 #include "BuildVersion.h"
 #define PLUG_VERSION_HEX SYNTH1X_VERSION_HEX
 #define PLUG_VERSION_STR SYNTH1X_VERSION_STR
-#ifdef AUv3_API
+#if defined(AUv3_API) && defined(OS_IOS)
 #define PLUG_UNIQUE_ID 'S1X3'
 #else
-// Used by the AUv2 subtype and by iPlug2 to derive the VST3 class ID.
+// Preserve the shipped macOS Audio Unit subtype and the VST3 class ID.
 #define PLUG_UNIQUE_ID 'Sy1X'
 #endif
 #define PLUG_MFR_ID 'BABA'
@@ -32,11 +32,6 @@
 #define PLUG_FPS 30
 #define PLUG_HOST_RESIZE 1
 #define PLUG_SHARED_RESOURCES 0
-#define AUV2_ENTRY Synth1X_Entry
-#define AUV2_ENTRY_STR "Synth1X_Entry"
-#define AUV2_FACTORY Synth1X_Factory
-#define AUV2_VIEW_CLASS Synth1X_View
-#define AUV2_VIEW_CLASS_STR "Synth1X_View"
 #define VST3_SUBCATEGORY "Instrument|Synth"
 #define CLAP_MANUAL_URL ""
 #define CLAP_SUPPORT_URL ""

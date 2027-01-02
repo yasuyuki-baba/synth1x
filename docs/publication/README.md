@@ -34,9 +34,9 @@ permissions before distributing additional material.
   uses [Red Sweater Software code](../../Synth1X/resources/RED-SWEATER-LICENSE.txt).
   Include its MIT terms in the desktop macOS distribution and macOS AUv3 app.
   The iOS view uses a different implementation.
-- The desktop macOS package also ships AUv2. Include
-  [Sophia Poirier's Destroy FX terms](../../Synth1X/resources/DESTROY-FX-LICENSE.txt)
-  from `IPlug/AUv2/dfx-au-utilities.c` with that package.
+- The Mac app embeds an AUv3 extension. Only older AUv2 packages need the
+  Destroy FX terms from `IPlug/AUv2/dfx-au-utilities.c`. The Windows and Linux
+  standalone apps still require RtAudio and RtMidi notices.
 - All formats ship the [libarchive source notices](../../third_party/libarchive/NOTICES).
   Preserve secondary blocks, including UC Berkeley's file flag handling in
   `archive_entry.c` and the PostgreSQL error table in `archive_windows.c`.

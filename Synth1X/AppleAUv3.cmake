@@ -4,10 +4,12 @@ enable_language(OBJC Swift)
 set(SYNTH1X_APP_ID "io.github.yasuyuki-baba.Synth1X" CACHE STRING "Apple app bundle identifier")
 set(SYNTH1X_APP_BUILD "1" CACHE STRING "App Store build number")
 if(IOS)
+    set(SYNTH1X_AUV3_SUBTYPE S1X3)
     set(au_sdk iPlug2::AUv3iOS)
     set_source_files_properties("${IPLUG2_DIR}/IGraphics/Platforms/IGraphicsIOS_view.mm"
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
+    set(SYNTH1X_AUV3_SUBTYPE Sy1X)
     set(au_sdk iPlug2::AUv3)
 endif()
 get_target_property(au_sources ${au_sdk} INTERFACE_SOURCES)
@@ -56,11 +58,20 @@ set_target_properties(Synth1X PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1X.plist.in")
 add_dependencies(Synth1X Synth1XUnit)
 if(NOT IOS)
+    target_sources(Synth1X PRIVATE apple/MacMidi.swift apple/MacSession.swift)
+    target_link_libraries(Synth1X PRIVATE "-framework CoreMIDI")
     target_sources(Synth1XUnit PRIVATE apple/MacLibraryAccess.mm)
     set_source_files_properties(apple/MacLibraryAccess.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    # The desktop installer already owns /Applications/Synth1X.app.
+    # Desktop updates compare the same numeric release as VST3 and CLAP.
+    # Store uploads keep their independently assigned build number.
+    if(NOT SYNTH1X_STORE_TEAM)
+        set(SYNTH1X_APP_BUILD "${SYNTH1X_NUMERIC_VERSION}")
+        if(NOT DEFINED CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY)
+            set_target_properties(Synth1X Synth1XUnit PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-")
+        endif()
+    endif()
     set_target_properties(Synth1X PROPERTIES
-        OUTPUT_NAME "Synth1X AUv3"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/Release"
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/apple/Sandbox.entitlements")
     set_target_properties(Synth1XUnit PROPERTIES XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
         "${CMAKE_CURRENT_SOURCE_DIR}/apple/Synth1XUnit.entitlements")
