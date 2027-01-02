@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
+#include "dsp/FilterEnvelope.h"
 #include "dsp/OscillatorAudioRenderer.h"
+#include <array>
+#include <bit>
 #include <cmath>
 
 namespace {
@@ -14,6 +17,48 @@ synth1x::WaveTableBank pulseBank()
     }
     return bank;
 }
+}
+
+TEST(PwmPrecision, MovingPulseAndHeldFmMatchIndependentReadsAcrossWrap)
+{
+    using namespace synth1x::dsp;
+    std::array<float,2048*synth1x::WaveTableBank::fineDensity> table;
+    for(size_t i=0;i<table.size();++i)table[i]=(int(i*73%251)-125)/128.f;
+    const auto held=PulseWidthRead::prepare(1011.25f);
+    const Oscillator::WaveRead read{table.data(),0.f,held.low*WaveTableRead::phaseStep,held.fraction};
+    const auto bits=[](float x){return std::bit_cast<uint32_t>(x);};
+    for(bool fine:{false,true})
+    for(uint32_t phase:{0u,1u,0xffffu,0x426ab12u,kPhaseMask27,0xffffffffu})
+    {
+        const auto linear=[&](uint32_t offset) {
+            const auto p=phase+offset*WaveTableRead::phaseStep;
+            return fine ? WaveTableRead::linear<WaveTableRead::FractionScale::beforeMultiply,
+                synth1x::WaveTableBank::fineBits>(table.data(),p) : WaveTableRead::linear(table.data(),p);
+        };
+        const auto* wave=fine ? table.data() : nullptr;
+        const float expectedDrive=held.fromSaw<true>(linear(0),linear);
+        EXPECT_EQ(bits(read.fineAt(wave,phase)),bits(expectedDrive));
+        for(float bins:{10.f,10.125f,10.3125f,1024.f,2036.875f,2036.9375f,2037.f})
+        {
+            const auto width=PulseWidthRead::prepare(bins);
+            const auto step=fine ? WaveTableRead::phaseStep/synth1x::WaveTableBank::fineDensity
+                                 : WaveTableRead::phaseStep;
+            const auto sample=[&](int offset) {
+                const auto p=phase+offset*step;
+                const auto i=(p/step)%(kPhaseScale27/step);
+                const auto next=(i+1)%(kPhaseScale27/step);
+                return table[i]+(table[next]-table[i])*(float(p%step)/step);
+            };
+            const float offset=fine ? bins*synth1x::WaveTableBank::fineDensity : bins;
+            const int lo=static_cast<int>(offset);
+            const float a=.5f*(sample(0)-sample(lo)),b=.5f*(sample(0)-sample(lo+1));
+            const float expected=a+(b-a)*(offset-lo);
+            float drive=0.f;
+            EXPECT_EQ(bits(read.pulseAt(wave,phase,width,&drive)),bits(expected));
+            EXPECT_EQ(bits(read.pulseAt(wave,phase,width)),bits(expected));
+            EXPECT_EQ(bits(drive),bits(expectedDrive));
+        }
+    }
 }
 
 TEST(PwmPrecision, SourceKnotsKeepCompatibleWidthAndModulationValues)
@@ -53,6 +98,217 @@ TEST(PwmPrecision, BothCoordinatesRemainContinuousAtCompatibleKnots)
             EXPECT_NEAR(M::pulseWidthForDial(dial+epsilon,control),exact,.001f);
             EXPECT_NEAR(M::pulseWidthForDial(dial,control+epsilon),exact,.001f);
         }
+    }
+}
+
+TEST(PwmPrecision, FastDecayFollowsTheSignedCurveThroughHeldStepsAndEarlyZero)
+{
+    using namespace synth1x::dsp;
+    for(bool negative:{false,true})
+    {
+        FilterEnvelope envelope;
+        envelope.configure(24,512,64.f,0.f,0,negative);
+        envelope.noteOn();
+        int offset=0;
+        for(int count:{64,64,192,192,64})
+        {
+            // The native receiver slows down and reaches zero before the sweep ends.
+            if(offset==128)ASSERT_GT(envelope.getStep(),1);
+            if(offset==320)ASSERT_EQ(envelope.getPhase(),FilterEnvelope::Phase::Sustain);
+            const auto ramp=envelope.modulationRamp();
+            for(int i=0;i<count;++i)
+            {
+                const int elapsed=offset+i-24;
+                ASSERT_EQ(ramp.active(i),elapsed<512);
+                if(elapsed>=512)continue;
+                if(elapsed<0)continue;
+                for(double edge:{0.,.125,.5,1.})
+                {
+                    const double t=(elapsed+edge)/512.0;
+                    const double expected=(negative ? -64.0 : 64.0)*(1.0-t)*std::exp(-8.0*t);
+                    EXPECT_NEAR(ramp.levelAt(i+edge),expected,1.e-5);
+                }
+            }
+            envelope.render(count,[](float,int){});
+            offset+=count;
+        }
+    }
+}
+
+TEST(PwmPrecision, DirectPulseWidthsFollowTheSignedDecayInsideOneControlKnot)
+{
+    using namespace synth1x::dsp;
+    const auto bank=pulseBank();
+    for(bool negative:{false,true})for(int factor:{2,4,8,16})
+    {
+        FilterEnvelope envelope;
+        envelope.configure(24,512,40.f,0.f,0,negative);
+        envelope.noteOn();
+        envelope.render(24,[](float,int){});
+        const auto ramp=envelope.modulationRamp();
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={1,1};
+        const OscillatorAudioSettings config{.pulseEnvelope=true,.pulseWidth=1.f};
+        const OscillatorAudioInput input{.firstFrequency=220.f,.secondFrequency=330.f,.mix=.5f};
+        OscillatorAudioRenderer::ModulationFrame shared;
+        std::array<float,16> samples{};
+        OscillatorAudioRenderer::process(osc,config,input,{},0,&bank,samples.data(),factor,&ramp,&shared);
+        ASSERT_EQ(shared.position,0);
+        for(int k=0;k<factor;++k)
+        {
+            // At maximum base width, each signed control unit moves the saw by eight bins.
+            const double t=(k+1.)/(factor*512.);
+            const double level=(negative ? -40. : 40.)*(1.-t)*std::exp(-8.*t);
+            const auto width=shared.widths[k];
+            EXPECT_NEAR(width.low+width.fraction,1024.+8.*level,1.25e-4);
+        }
+    }
+}
+
+TEST(PwmPrecision, RetriggerResumesTheFractionalTailAcrossTheNextPeak)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelope envelope;
+    envelope.configure(24,512,64.f,0.f,0);
+    envelope.noteOn();
+    envelope.render(320,[](float,int){});
+    ASSERT_EQ(envelope.getLevel(),0.f);
+    const double t=(320-24)/512.0;
+    const double tail=64.0*(1.0-t)*std::exp(-8.0*t);
+    ASSERT_NEAR(envelope.modulationRamp().levelAt(0),tail,1.e-5);
+    envelope.noteOn();
+    EXPECT_EQ(envelope.getCounter(),0);
+    const auto restarted=envelope.modulationRamp();
+    ASSERT_TRUE(restarted.active(0));
+    EXPECT_NEAR(restarted.levelAt(0),tail,1.e-5);
+    // The fractional restart places the peak between two host samples.
+    const double peakTime=24.*(1.-tail/64.);
+    EXPECT_NEAR(restarted.levelAt(peakTime-.0625),64.*(1.-.0625/24.),1.e-5);
+    EXPECT_FLOAT_EQ(restarted.levelAt(peakTime),64.f);
+    const double elapsed=(24.-peakTime)/512.;
+    EXPECT_NEAR(restarted.levelAt(24),64.*(1.-elapsed)*std::exp(-8.*elapsed),1.e-5);
+    envelope.reset();
+    EXPECT_FALSE(envelope.modulationRamp().active(0));
+}
+
+TEST(PwmPrecision, SlowPulseKeepsItsPositionAcrossAttackAndDecayTimeEdits)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelope envelope;
+    envelope.configure(2048,4096,2.f,0.f,0,true);
+    envelope.noteOn();
+    envelope.render(512,[](float,int){});
+    ASSERT_EQ(envelope.getLevel(),0.f);
+    ASSERT_TRUE(envelope.modulationRamp().active(0));
+    EXPECT_FLOAT_EQ(envelope.modulationRamp().levelAt(0),-.5f);
+    envelope.configure(4096,4096,2.f,0.f,0,true);
+    const auto attack=envelope.modulationRamp();
+    EXPECT_FLOAT_EQ(attack.levelAt(0),-.5f);
+    EXPECT_FLOAT_EQ(attack.levelAt(128),-.5625f);
+
+    // The audible attack now has 3072 frames left. The native one has 3584.
+    envelope.render(3584,[](float,int){});
+    ASSERT_GT(envelope.getStep(),1);
+    EXPECT_NEAR(envelope.modulationRamp().levelAt(0),-1.75*std::exp(-1.),1.e-6);
+    envelope.render(512,[](float,int){});
+    ASSERT_EQ(envelope.getPhase(),FilterEnvelope::Phase::Sustain);
+    envelope.configure(4096,8192,2.f,0.f,0,true);
+    const auto decay=envelope.modulationRamp();
+    ASSERT_TRUE(decay.active(0));
+    EXPECT_NEAR(decay.levelAt(0),-1.5*std::exp(-2.0),1.e-6);
+    envelope.render(2048,[](float,int){});
+    EXPECT_NEAR(envelope.modulationRamp().levelAt(0),-std::exp(-4.0),1.e-6);
+    envelope.noteOff();
+    EXPECT_FALSE(envelope.modulationRamp().active(0));
+}
+
+TEST(PwmPrecision, RepeatedNotesDoNotExposeTheHeldLevelAfterThePulseSweepEnds)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelope envelope;
+    envelope.configure(4096,512,2.f,0.f,0);
+    envelope.noteOn();
+    envelope.render(3072,[](float,int){});
+    for(float expected:{1.5f,1.75f})
+    {
+        envelope.noteOn();
+        EXPECT_EQ(envelope.getCounter(),2048);
+        const auto ramp=envelope.modulationRamp();
+        ASSERT_TRUE(ramp.active(0));
+        EXPECT_FLOAT_EQ(ramp.levelAt(0),expected);
+        envelope.render(512,[](float,int){});
+    }
+    envelope.render(512,[](float,int){});
+    ASSERT_EQ(envelope.getLevel(),1.f);
+    const auto finished=envelope.modulationRamp();
+    ASSERT_TRUE(finished.active(0));
+    EXPECT_EQ(finished.levelAt(0),0.f);
+    envelope.configure(24,512,2.f,0.f,0);
+    const auto shorter=envelope.modulationRamp();
+    ASSERT_TRUE(shorter.active(0));
+    EXPECT_EQ(shorter.levelAt(0),0.f);
+}
+
+TEST(PwmPrecision, SwitchingFromLinearFmToPulseUsesTheCurrentStage)
+{
+    using namespace synth1x::dsp;
+    for(int frames:{50,220})
+    {
+        FilterEnvelope envelope;
+        envelope.configure(100,480,64,0,0,false,true);
+        envelope.noteOn();
+        envelope.render(frames,[](float,int){});
+        envelope.configure(100,480,64,0,0);
+        const auto pulse=envelope.modulationRamp();
+        ASSERT_TRUE(pulse.active(0));
+        EXPECT_FLOAT_EQ(pulse.levelAt(0),frames==50 ? 32.f : 48.f*std::exp(-2.f));
+    }
+}
+
+TEST(PwmPrecision, SwitchingToLinearFmAfterNativeZeroDiscardsThePulseTail)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelope envelope;
+    envelope.configure(24,512,64.f,0.f,0);
+    envelope.noteOn();
+    envelope.render(320,[](float,int){});
+    ASSERT_EQ(envelope.getPhase(),FilterEnvelope::Phase::Sustain);
+    ASSERT_GT(envelope.modulationRamp().levelAt(0),0.f);
+    envelope.configure(24,512,64.f,0.f,0,false,true);
+    EXPECT_FALSE(envelope.modulationRamp().active(0));
+    envelope.noteOn();
+    EXPECT_EQ(envelope.modulationRamp().levelAt(0),0.f);
+}
+
+TEST(PwmPrecision, SharedUnisonWidthsKeepPerCorePhaseAndFmDrive)
+{
+    using namespace synth1x::dsp;
+    const auto bank=pulseBank();
+    FilterEnvelope envelope;
+    envelope.configure(32,2048,2,0,0);
+    envelope.noteOn();
+    const auto ramp=envelope.modulationRamp();
+    const OscillatorAudioSettings config{.pulseEnvelope=true,.pulseWidth=64.f/127.f,.correctFmPhase=true};
+    OscillatorAudioRenderer::ModulationFrame shared;
+    std::array<OscillatorSection,2> separate,cached;
+    for(auto* pair:{&separate,&cached})
+        for(auto& osc:*pair)
+        {
+            osc.prepare({48000,64,2});
+            osc.params={1,1};
+        }
+    for(int frame=0;frame<96;++frame)for(int slot:{0,1})
+    {
+        const OscillatorAudioInput input{.firstFrequency=220.f+slot,.secondFrequency=330.f-slot,
+            .mix=.3f,.envelope=float(slot+1),.fm={1048576.f,true},
+            .pulseControl=slot && frame>=64 ? .25f : 0.f};
+        std::array<float,8> a,b;
+        OscillatorAudioRenderer::process(separate[slot],config,input,{},frame,&bank,a.data(),8,&ramp);
+        OscillatorAudioRenderer::process(cached[slot],config,input,{},frame,&bank,b.data(),8,&ramp,&shared);
+        ASSERT_EQ(a,b);
+        ASSERT_EQ(separate[slot].readPhaseWords(),cached[slot].readPhaseWords());
+        ASSERT_EQ(separate[slot].getSyncPhase(),cached[slot].getSyncPhase());
     }
 }
 

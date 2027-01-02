@@ -34,6 +34,7 @@ namespace synth1x
         audio::AudioBuffer<float>& outputBuffer;
         const int startSample,numSamples,audioFactor,bend;
         const bool bypassEnv,syncEnabled,ringEnabled;
+        bool projectCutoff {};
         const std::array<bool,8>& renderCore;
         const dsp::ReceiverLfoView lfoView;
         const dsp::OscillatorAudioSettings oscillatorAudio;
@@ -47,8 +48,31 @@ namespace synth1x
         std::array<dsp::FmControlBuffer,8> fmControls;
         std::array<dsp::OscillatorControlRenderer::FmSpan,8> fmSpans;
         alignas(16) std::array<std::array<float,260>,8> amplitudeGains;
+        std::array<dsp::VoiceControlBuffer,8> gainIncrements;
         std::array<dsp::VoiceTuning::Core,8> coreTuning;
         std::array<dsp::StereoBalance,8> coreBalances;
+        std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
+        std::array<dsp::FilterEnvelope::ModulationRamp,8> modRamps;
+        std::array<dsp::VoiceControlBuffer,8> cutoffStarts;
+
+        bool projectModulation {},shareModulation {};
+        void captureModulation()
+        {
+            if(audioFactor==1)return;
+            projectModulation=oscillatorAudio.pulseEnvelope ||
+                (mapWave(params.osc2WaveIndex)!=4 && (oscillatorAudio.pitchEnvelope ||
+                 (oscillatorAudio.fmEnvelopeDial>=0.f && !ringEnabled)));
+            if(!projectModulation)return;
+            shareModulation=oscillatorAudio.pulseEnvelope || voice.activeCoreCount()>1;
+            const dsp::FilterEnvelope::ModulationRamp* first=nullptr;
+            for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
+            {
+                auto& ramp=modRamps[v];
+                ramp=voice.cores[v]->modulationEnvelope.modulationRamp();
+                if(!first)first=&ramp;
+                else if(shareModulation && *first!=ramp)shareModulation=false;
+            }
+        }
 
         RenderSpan(SynthVoice& owner,audio::AudioBuffer<float>& output,int start,int count,
                    const std::array<bool,8>& active,bool bypass)
@@ -65,7 +89,6 @@ namespace synth1x
         {
             const auto oscillatorControl=render::oscillatorControls(params,voice.sampleRate,bypassEnv);
             const auto filterControl=render::filterControls(params,bypassEnv);
-            std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
             // Preserve the native stage order across all cores. Child controllers
             // retain separate oscillator-envelope/glide/FM and filter partitions.
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
@@ -73,14 +96,33 @@ namespace synth1x
                     numSamples,envelopeOrAudio[v],envelopeRemaining[v]);
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
                 dsp::OscillatorControlRenderer::glide(oscillatorControl,lfoView,voice.cores[v]->portamento,
-                    numSamples,envelopeRemaining[v],glidePitch[v]);
+                    numSamples,envelopeRemaining[v],glidePitch[v],audioFactor>1);
+            dsp::OscillatorControlRenderer::FmTargets targets;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
                 fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,voice.cores[v]->fm,
                     numSamples,envelopeOrAudio[v],envelopeRemaining[v],fmControls[v],
-                    &voice.cores[v]->coarse,&coarsePitch[v]);
+                    &voice.cores[v]->coarse,&coarsePitch[v],
+                    projectModulation && oscillatorControl.envelopeFm ? &modRamps[v] : nullptr,
+                    shareModulation && oscillatorControl.envelopeFm ? &targets : nullptr);
+            const auto* block=voice.globalLfoBlock;
+            projectCutoff=audioFactor>1 && filterControl.enabled;
+            const auto* endpoints=projectCutoff && filterControl.filterLfo && block && block->filterProjectionActive
+                ? block->filterEndpoints.data()+2*(startSample-block->startSample) : nullptr;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
-                dsp::FilterControlRenderer::render(filterControl,lfoView,voice.cores[v]->filterEnvelope,voice.cores[v]->cutoff,
-                    voice.cores[v]->keyboardOffset,voice.cores[v]->unisonOffset,numSamples,cutoffIndices[v]);
+            {
+                auto& core=*voice.cores[v];
+                if(projectCutoff)
+                    dsp::FilterControlRenderer::renderProjected(filterControl,lfoView,core.filterEnvelope,core.cutoff,
+                        core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v],cutoffStarts[v],endpoints);
+                else
+                    dsp::FilterControlRenderer::render(filterControl,lfoView,core.filterEnvelope,core.cutoff,
+                        core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v]);
+            }
+        }
+
+        dsp::Filter::Cutoff cutoffAt(int slot,int frame) const noexcept
+        {
+            return {cutoffIndices[slot][frame],projectCutoff ? cutoffStarts[slot][frame] : -1.f};
         }
 
         void renderAmplitude()
@@ -95,7 +137,8 @@ namespace synth1x
                 {
                     const auto dispatch=dsp::AmplitudeBlockRenderer::render(
                         {gainOffset},lfoView,
-                        voice.cores[v]->amplitude,numSamples,amplitudeGains[v].data());
+                        voice.cores[v]->amplitude,numSamples,amplitudeGains[v].data(),
+                        audioFactor>1 ? gainIncrements[v].data() : nullptr,audioFactor);
                     voice.renderedSignal=voice.renderedSignal || dispatch.signalDispatched;
                     voice.effectClockActive=voice.effectClockActive || dispatch.advanceEffectClock;
                 }
@@ -145,7 +188,7 @@ namespace synth1x
                 dsp::OscillatorAudioRenderer::renderFixedRuns(core.oscillator,oscillatorAudio,input,lfoView,
                     glidePitch[v],bend,voice.waveTableBankPtr,oscillatorSamples[v].data(),numSamples,
                     path==RenderPath::coupledRun ? fmControls[v].data() : nullptr,
-                    usesOscillatorEnvelope ? envelopeOrAudio[v].data() : nullptr);
+                    usesOscillatorEnvelope ? envelopeOrAudio[v].data() : nullptr,envelopeRemaining[v].data());
                 fixedSpan[v]=true;
             }
         }
@@ -179,6 +222,10 @@ namespace synth1x
                     std::copy_n(envelopeOrAudio[0].data(),numSamples,deferred.samples.data());
                     return true;
                 }
+                // Oversampled oscillators use highRate, leaving the native sample buffer free.
+                std::copy_n(gainIncrements[0].data(),numSamples,deferred.gainIncrements.data());
+                if(projectCutoff)std::copy_n(cutoffStarts[0].data(),numSamples,deferred.samples.data());
+                else std::fill_n(deferred.samples.data(),numSamples,-1.f);
             }
             return false;
         }
@@ -305,6 +352,8 @@ namespace synth1x
             }
 
             const int factor=audioFactor;
+            dsp::OscillatorAudioRenderer::ModulationFrame modulation;
+            auto* const shared=shareModulation ? &modulation : nullptr;
             for(int i=0;i<numSamples;++i)
             {
                 const auto pitch=dsp::OscillatorAudioRenderer::pitchAt(lfoView,i);
@@ -313,7 +362,8 @@ namespace synth1x
                     if(deferred->voice)
                     {
                         dsp::OscillatorAudioRenderer::process(voice.cores[0]->oscillator,
-                            oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,deferred->highRate+i*audioFactor,audioFactor);
+                            oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,
+                            deferred->highRate+i*factor,factor,projectModulation ? &modRamps[0] : nullptr,shared);
                         continue;
                     }
 #endif
@@ -324,15 +374,16 @@ namespace synth1x
                 {
                     const auto render=[&](int slot,float* samples) {
                         dsp::OscillatorAudioRenderer::process(voice.cores[slot]->oscillator,
-                            oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,samples,factor);
+                            oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,
+                            samples,factor,projectModulation ? &modRamps[slot] : nullptr,shared);
                     };
-                    const auto mix=[&](int slot,const float* samples,bool filtered) {
+                    const auto mix=[&](int slot,const float* samples) {
                         const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
+                        const float increment=bypassEnv ? 0.f : gainIncrements[slot][i];
                         for(int step=0;step<factor;++step)
                         {
-                            const float signal=filtered ? samples[step] : dsp::FilterAudioRenderer::process(
-                                voice.cores[slot]->filter,filterAudio,{samples[step],cutoffIndices[slot][i]});
-                            float left,right;voice.amplifier.processSample(signal*gain,1.f,coreBalances[slot],left,right);
+                            float left,right;
+                            voice.amplifier.processSample(samples[step]*(gain+step*increment),1.f,coreBalances[slot],left,right);
                             highLeft[step]+=left;highRight[step]+=right;
                         }
                     };
@@ -343,11 +394,11 @@ namespace synth1x
                     {
                         if(pending->voice)
                         {
-                            pending->core->filter.renderPairRun(voice.cores[v]->filter,pending->highRate+i*factor,
-                                first.data(),factor,pending->cutoff[i],cutoffIndices[v][i]);
+                            pending->core->filter.renderOversampledPair(voice.cores[v]->filter,pending->highRate+i*factor,
+                                first.data(),factor,pending->cutoffAt(i),cutoffAt(v,i));
                             // Accumulate each note separately to preserve the output rounding order.
                             pending->mixOversampledFrame(i,startSample);
-                            mix(v,first.data(),true);
+                            mix(v,first.data());
                             continue;
                         }
                     }
@@ -358,16 +409,18 @@ namespace synth1x
                         {
                             std::array<float,16> second;
                             render(v+1,second.data());
-                            voice.cores[v]->filter.renderPairRun(voice.cores[v+1]->filter,first.data(),second.data(),factor,
-                                cutoffIndices[v][i],cutoffIndices[v+1][i]);
-                            mix(v,first.data(),true);
-                            mix(v+1,second.data(),true);
+                            voice.cores[v]->filter.renderOversampledPair(voice.cores[v+1]->filter,first.data(),second.data(),factor,
+                                cutoffAt(v,i),cutoffAt(v+1,i));
+                            mix(v,first.data());
+                            mix(v+1,second.data());
                             ++v;
                             continue;
                         }
                     }
 #endif
-                    mix(v,first.data(),false);
+                    if(!filterAudio.bypass)
+                        voice.cores[v]->filter.renderOversampled(first.data(),factor,cutoffAt(v,i));
+                    mix(v,first.data());
                 }
                 const int offset=(startSample+i-voice.audioChunkStart)*factor;
                 for(int step=0;step<factor;++step)
@@ -435,6 +488,7 @@ namespace synth1x
         if(bypassEnv)renderedSignal=effectClockActive=true;
 
         RenderSpan span(*this,outputBuffer,startSample,numSamples,renderCore,bypassEnv);
+        span.captureModulation();
         span.renderControls();
         span.renderAmplitude();
         span.configureCores();

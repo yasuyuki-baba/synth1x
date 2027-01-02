@@ -1,13 +1,21 @@
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utility>
-#include <optional>
 
 namespace synth1x::dsp
 {
     struct OscillatorSync
     {
         static constexpr uint32_t phaseMask=0x07ffffffu;
+
+        // The native reset uses only the low 32 bits of the product, even with FM.
+        static uint32_t nativeReset(uint32_t masterPhase,uint32_t masterIncrement,
+                                    uint32_t slaveIncrement) noexcept
+        {
+            return ((masterPhase&phaseMask)*slaveIncrement)/masterIncrement;
+        }
 
         struct SlaveFrame
         {
@@ -23,18 +31,58 @@ namespace synth1x::dsp
         class OversampledSlave
         {
         public:
-            void reset() noexcept { nextPhase.reset(); }
+            void reset() noexcept { mode=Mode::off; pendingStep=0; }
+            void resetFm() noexcept { if(mode==Mode::fm)reset(); }
+
+            SlaveFrame prepareFm(int steps,uint32_t masterStart,uint32_t masterEnd,
+                                 uint32_t masterIncrement,int32_t fmOffset,float depth,
+                                 uint32_t slaveStart,uint32_t slaveIncrement) noexcept
+            {
+                const int64_t advance=int64_t(masterIncrement)+fmOffset;
+                if(!masterIncrement || advance<=0 || advance>phaseMask)
+                    return nativeFrame(steps,slaveStart);
+
+                // A late crossing can put the audible reset in the first half of this frame.
+                SlaveFrame frame{mode==Mode::fm ? nextPhase : slaveStart,pendingOrigin,
+                                 pendingStep ? pendingStep : steps};
+                mode=Mode::fm;
+                nextPhase=(pendingStep ? pendingOrigin : frame.start)+slaveIncrement;
+                pendingStep=0;
+                if(masterEnd>=masterStart)return frame;
+
+                // Center the timing error around the host boundary. Fade back to
+                // native timing as the FM depth approaches the master increment.
+                const double weight=std::clamp(2.0-2.0*std::abs(double(depth))/masterIncrement,0.0,1.0);
+                const double shift=weight*(double(masterEnd)/advance-0.5);
+                const int step=static_cast<int>(std::ceil((1.0-shift)*steps));
+                const auto native=nativeReset(masterStart,masterIncrement,slaveIncrement);
+                // A delayed reset has a negative phase origin relative to the next boundary.
+                const auto end=static_cast<uint32_t>(static_cast<int64_t>(
+                    shift*slaveIncrement+(1.0-weight)*native));
+                if(step>steps)
+                {
+                    pendingStep=step-steps;
+                    pendingOrigin=end;
+                }
+                else
+                {
+                    if(step<steps)
+                    {
+                        frame.resetStep=step;
+                        frame.resetOrigin=end-slaveIncrement;
+                    }
+                    nextPhase=end;
+                }
+                return frame;
+            }
 
             SlaveFrame prepare(bool enabled,int steps,uint32_t masterStart,uint32_t masterEnd,
                                uint32_t masterIncrement,uint32_t slaveStart,uint32_t slaveIncrement) noexcept
             {
-                SlaveFrame frame{slaveStart,0,steps};
-                if(!enabled || masterIncrement==0)
-                {
-                    reset();
-                    return frame;
-                }
-                frame.start=nextPhase.value_or(slaveStart);
+                if(!enabled || !masterIncrement)return nativeFrame(steps,slaveStart);
+                SlaveFrame frame{mode==Mode::ordinary ? nextPhase : slaveStart,0,steps};
+                mode=Mode::ordinary;
+                pendingStep=0;
                 if(masterEnd<masterStart)
                 {
                     const auto distance=(phaseMask+1u)-masterStart;
@@ -48,7 +96,17 @@ namespace synth1x::dsp
                 return frame;
             }
         private:
-            std::optional<uint32_t> nextPhase;
+            SlaveFrame nativeFrame(int steps,uint32_t slaveStart) noexcept
+            {
+                reset();
+                return {slaveStart,0,steps};
+            }
+
+            enum class Mode { off, ordinary, fm };
+            Mode mode{Mode::off};
+            uint32_t nextPhase{};
+            uint32_t pendingOrigin{};
+            int pendingStep{};
         };
 
         // Native ordinary Sync advances the master before testing its masked
@@ -62,7 +120,7 @@ namespace synth1x::dsp
             // reset division retains the unmodulated master increment.
             const uint32_t next=master+masterIncrement+fmOffset;
             if((next&phaseMask)<(master&phaseMask))
-                slave=static_cast<uint32_t>((master&phaseMask)*slaveIncrement)/masterIncrement;
+                slave=nativeReset(master,masterIncrement,slaveIncrement);
             else
                 slave+=slaveIncrement;
             return {next,slave};

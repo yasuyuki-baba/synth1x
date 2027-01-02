@@ -1,5 +1,6 @@
 #pragma once
 #include "ModulationSettings.h"
+#include "PulseWidthRead.h"
 #include <algorithm>
 #include <array>
 
@@ -19,8 +20,11 @@ namespace synth1x::dsp
         std::array<Receiver,2> receivers {};
         std::array<const ControlSignal*,2> values {};
         std::array<const int*,2> remaining {};
-        bool available {};
+        bool available {},fmMidpoints {};
         std::array<const bool*,2> sineAmplitudeMute {};
+        std::array<const float*,2> ampEndpoints {};
+        const float* pulseEndpoints {};
+        const PulseWidthRead::Coordinate* pulseWidths {};
         static bool reachesOscillator(const Receiver& receiver) noexcept
         {
             return receiver.enabled && (receiver.destination==LfoDestination::Oscillator2 || receiver.destination==LfoDestination::BothOscillators

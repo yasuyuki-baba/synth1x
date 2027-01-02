@@ -220,6 +220,11 @@ namespace synth1x::dsp
                 fraction=dial-low;first=knot(destination,low);
                 second=fraction==0 ? first : knot(destination,low+1);
             }
+            // Reuse the same depth knots when projecting smooth modulation.
+            float projectedDepth() const noexcept
+            {
+                return first.depth+(second.depth-first.depth)*fraction;
+            }
             // At full depth the held sine-table endpoint also controls the wet effect clock.
             bool sineMutesAmplitude(int counter,int period) const noexcept
             {

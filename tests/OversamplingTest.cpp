@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "dsp/AudioOversampler.h"
+#include "dsp/OscillatorSection.h"
 #include "dsp/OutputPipeline.h"
 #include "host/ProcessorBridge.h"
 #include "SynthEngine.h"
@@ -260,12 +261,11 @@ TEST(Oversampling, CubicShapingSuppressesFoldedThirdHarmonicAtEveryHigherFactor)
     }
 }
 
-TEST(Oversampling, OutputRingSuppressesTheFoldedUpperSideband)
+static void checkOutputFoldback(synth1x::MultiEffectType type,std::array<float,3> dials,
+    int frequency,std::array<int,2> bins,double minimumNative,double maximumOversampled)
 {
     constexpr int rate=48000, block=256;
     constexpr double pi=3.14159265358979323846;
-    // At full wet and the maximum 8 kHz setting, the 19 kHz carrier gives
-    // an 11 kHz lower sideband and a 27 kHz upper sideband folding to 21 kHz.
     for(int factor:{1,2,4,8,16})
     {
         SCOPED_TRACE(factor);
@@ -275,18 +275,17 @@ TEST(Oversampling, OutputRingSuppressesTheFoldedUpperSideband)
         pipeline->prepareProcessors(rate,false);
         pipeline->prepareEffects({rate,block,2},false,false);
         synth1x::dsp::OutputPipelineSettings settings;
-        settings.nativeMultiEffectType=synth1x::MultiEffectType::RingModulator;
-        settings.nativeMultiEffectDials={127,0,127};
+        settings.nativeMultiEffectType=type;
+        settings.nativeMultiEffectDials=dials;
         synth1x::dsp::OutputProcessContext context;
         context.sampleRate=rate;
         synth1x::audio::AudioBuffer<float> audio(2,block);
         std::array<double,2> real{},imag{};
-        constexpr std::array<int,2> bins{11000,21000};
         for(int start=0;start<rate+4096;start+=block)
         {
             for(int i=0;i<block;++i)
             {
-                const float sample=static_cast<float>(.25*std::sin(2*pi*19000*(start+i)/rate));
+                const float sample=static_cast<float>(.25*std::sin(2*pi*frequency*(start+i)/rate));
                 audio.setSample(0,i,sample);
                 audio.setSample(1,i,sample*.75f);
             }
@@ -304,9 +303,112 @@ TEST(Oversampling, OutputRingSuppressesTheFoldedUpperSideband)
         }
         const double lower=std::hypot(real[0],imag[0]),folded=std::hypot(real[1],imag[1]);
         ASSERT_GT(lower,100);
-        if(factor==1)EXPECT_GT(folded/lower,.2);
-        else EXPECT_LT(folded/lower,.02);
+        if(factor==1)EXPECT_GT(folded/lower,minimumNative);
+        else EXPECT_LT(folded/lower,maximumOversampled);
     }
+}
+
+TEST(Oversampling, OutputRingSuppressesTheFoldedUpperSideband)
+{
+    // At full wet and the maximum 8 kHz setting, the 19 kHz carrier gives
+    // an 11 kHz lower sideband and a 27 kHz upper sideband folding to 21 kHz.
+    checkOutputFoldback(synth1x::MultiEffectType::RingModulator,{127,0,127},19000,{11000,21000},.2,.02);
+}
+
+TEST(Oversampling, FastCompressorSuppressesTheFoldedThirdHarmonic)
+{
+    // An 11 kHz input produces a third harmonic at 33 kHz, folding to 15 kHz.
+    checkOutputFoldback(synth1x::MultiEffectType::Compressor,{96,0,30},11000,{11000,15000},.01,.001);
+}
+
+TEST(Oversampling, CompressorKeepsItsTimeConstantAndHistoryAcrossQualityChanges)
+{
+    synth1x::dsp::MultiEffect effect;
+    effect.prepare(48000);
+    effect.setDials(0,0,64);
+    // Constant input above the -20 dB threshold. A 0.1 ms envelope has
+    // the same value after the same elapsed time at every internal rate.
+    constexpr float input=.5f;
+    const double gain=std::pow(10.,(30.*64/127-20)/20);
+    double elapsed=0;
+    for(int factor:{1,8,2,16,4,1})
+    {
+        effect.setOversamplingFactor(factor);
+        std::array<float,16> samples;
+        samples.fill(input);
+        effect.process(synth1x::MultiEffectType::Compressor,samples.data(),nullptr,factor,false);
+        elapsed+=1./48000;
+        const double envelope=(input-.1)*(1-std::exp(-elapsed/.0001));
+        EXPECT_NEAR(samples[factor-1],gain*.1*input/(.1+envelope),2e-6);
+    }
+}
+
+TEST(Oversampling, CompressorPreservesTheHostAttackAtEveryPhase)
+{
+    using synth1x::dsp::MultiEffect;
+    constexpr auto type=synth1x::MultiEffectType::Compressor;
+    MultiEffect reference,oversampled;
+    for(auto* effect:{&reference,&oversampled})
+    {
+        effect->prepare(48000);
+        effect->setDials(96,0,30);
+    }
+    for(int factor:{1,8,2,16,4,1})
+    {
+        oversampled.setOversamplingFactor(factor);
+        for(int frame=0;frame<32;++frame)
+        {
+            // Give the other phases different transients so shared state,
+            // including stale state after a switch, would change the attack.
+            const float input=frame<3 ? .7f : -.01f;
+            std::array<float,16> left{},right{};
+            left[0]=input;
+            right.fill(input);
+            float expected=input;
+            reference.process(type,&expected,nullptr,1,false);
+            oversampled.process(type,left.data(),right.data(),factor,false);
+            EXPECT_FLOAT_EQ(left[0],expected);
+            for(int i=0;i<factor;++i)EXPECT_FLOAT_EQ(right[i],expected);
+        }
+    }
+}
+
+TEST(Oversampling, CompressorDrainsItsFirAndResetsBeforeTheNextBurst)
+{
+    using namespace synth1x::dsp;
+    constexpr int rate=48000,block=256;
+    auto pipeline=std::make_unique<OutputPipeline>();
+    pipeline->setOversamplingFactor(8);
+    pipeline->prepareGain(rate,false);
+    pipeline->prepareProcessors(rate,false);
+    pipeline->prepareEffects({rate,block,2},false,false);
+    OutputPipelineSettings settings;
+    settings.nativeMultiEffectType=synth1x::MultiEffectType::Compressor;
+    settings.nativeMultiEffectDials={96,127,16};
+    OutputProcessContext context;
+    context.sampleRate=rate;
+    synth1x::audio::AudioBuffer<float> audio(2,block);
+    auto burst=[&] {
+        // Settle the master gain. The gap is shorter than the 200 ms detector time.
+        context.inputSilent=true;
+        for(int i=0;i<10;++i)
+        {
+            audio.clear();
+            pipeline->process(audio,0,block,settings,context,{});
+        }
+        audio.clear();
+        for(int i=block-32;i<block;++i)audio.setSample(0,i,.1f);
+        context.inputSilent=false;
+        pipeline->process(audio,0,block,settings,context,{});
+        // The burst's peak arrives in the following silent block.
+        audio.clear();
+        context.inputSilent=true;
+        pipeline->process(audio,0,block,settings,context,{});
+        return audio.getMagnitude(0,block);
+    };
+    const auto first=burst();
+    ASSERT_GT(first,.01f);
+    EXPECT_NEAR(burst(),first,first*1e-4f);
 }
 
 TEST(Oversampling, OutputRingDrainsItsFirBeforePausingTheClock)
@@ -448,6 +550,75 @@ TEST(Oversampling, AllFactorsKeepTheAudibleFundamentalAndDrainNoteOff)
         ASSERT_TRUE(processor->enqueueMidi(17,0x80,69,0));
         for(int block=0;block<80;++block)ASSERT_TRUE(processor->process(left.data(),right.data(),128,120));
         for(float value:left)EXPECT_LT(std::abs(value),1e-5f);
+    }
+}
+
+TEST(Oversampling, FmSyncCentersTheAudibleResetAndReducesTheShiftAtHigherDepths)
+{
+    using synth1x::dsp::OscillatorSection;
+    synth1x::WaveTableBank bank;
+    bank.loadNative(48000);
+    const auto sine=[](double cycles){return std::sin(2*std::acos(-1.)*cycles);};
+    // OSC2 starts at +1. Place the modulated master crossing exactly 1/4
+    // frame in. The centered reset is at 3/4, halfway back to the native
+    // boundary at 7/8, and finally on the boundary for deep FM.
+    struct Case { float depthRatio; double resetTime; };
+    for(int factor:{1,2,4,8,16})
+    for(const auto [ratio,reset]:{Case{.25f,.75},Case{.5f,.75},Case{.75f,.875},Case{1.f,1.},Case{1.25f,1.}})
+    {
+        SCOPED_TRACE(factor);
+        SCOPED_TRACE(ratio);
+        const float depth=ratio/8,advance=1.f/8+depth,start=1-advance/4;
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={3,3};
+        osc.osc1.resetPhase(start);
+        osc.osc2.resetPhase(.25f);
+        const OscillatorSection::Input input{.firstFrequency=6000,.secondFrequency=12000,
+            .mix=.5f,.fmDepth=depth*synth1x::kPhaseScale27,.sync=true,.bank=&bank,.correctFmPhase=true};
+        std::array<float,16> samples{};
+        osc.processFrame(samples.data(),factor,input);
+
+        // Both the mix and the within-frame FM drive use the shifted slave.
+        const double crossing=factor==1 ? 1. : reset;
+        const auto slave=[&](double t){return sine(t<crossing ? .25+t/4 : (t-crossing)/4);};
+        double mean=0;
+        for(int i=0;i<factor;++i)mean+=slave(double(i)/factor)/factor;
+        double phase=start;
+        for(int i=0;i<factor;++i)
+        {
+            const double second=slave(double(i)/factor);
+            EXPECT_NEAR(samples[i],.5*(sine(phase)+second),2e-6);
+            phase+=(advance+depth*(second-mean))/factor;
+        }
+        // Only the slave carries its elapsed time into the next frame.
+        osc.processFrame(samples.data(),factor,input);
+        EXPECT_NEAR(samples[0],.5*(sine(start+advance)+slave(1.)),2e-6);
+    }
+}
+
+TEST(Oversampling, DeepFmSyncKeepsNativeSlaveReadsAtHostBoundaries)
+{
+    using synth1x::dsp::OscillatorSection;
+    synth1x::WaveTableBank bank;
+    bank.loadNative(48000);
+    // Non-integral periods exercise the native nonzero slave reset phase.
+    const OscillatorSection::Input input{.firstFrequency=523.25f,.secondFrequency=1571.5f,
+        .mix=1,.fmDepth=1<<22,.sync=true,.bank=&bank,.correctFmPhase=true};
+    for(int factor:{2,4,8,16})
+    {
+        OscillatorSection native,fine;
+        for(auto* osc:{&native,&fine})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,3};
+        }
+        std::array<float,16> samples{};
+        for(int frame=0;frame<512;++frame)
+        {
+            fine.processFrame(samples.data(),factor,input);
+            ASSERT_EQ(samples[0],native.processSample(input))<<factor<<" / "<<frame;
+        }
     }
 }
 

@@ -167,3 +167,28 @@ namespace synth1x::dsp
 #endif
 }
 #endif
+
+namespace synth1x::dsp
+{
+    // Four independent FIR sums. Pair symmetric taps before applying the
+    // coefficient, keeping the same order as each scalar convolution.
+    inline void addSymmetricTap(std::array<float,4>& sum,const std::array<float,4>& a,
+                                const std::array<float,4>& b,float weight) noexcept
+    {
+#if SYNTH1X_STEREO_FIR && (defined(__aarch64__) || defined(_M_ARM64))
+        const auto pair=vaddq_f32(vld1q_f32(a.data()),vld1q_f32(b.data()));
+        auto value=vld1q_f32(sum.data());
+#if SYNTH1X_STEREO_UNFUSED
+        value=vaddq_f32(value,vmulq_n_f32(pair,weight));
+#else
+        value+=pair*weight;
+#endif
+        vst1q_f32(sum.data(),value);
+#elif SYNTH1X_STEREO_FIR
+        const auto pair=_mm_add_ps(_mm_loadu_ps(a.data()),_mm_loadu_ps(b.data()));
+        _mm_storeu_ps(sum.data(),_mm_add_ps(_mm_loadu_ps(sum.data()),_mm_mul_ps(pair,_mm_set1_ps(weight))));
+#else
+        for(int i=0;i<4;++i)sum[i]+=weight*(a[i]+b[i]);
+#endif
+    }
+}

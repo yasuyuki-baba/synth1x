@@ -48,7 +48,7 @@ namespace synth1x::dsp {
                 .at(phaseAcc32+phaseOffset27);
         }
 
-        // The waveform and pulse width stay fixed throughout a host frame.
+        // The native read stays fixed while audible PWM can vary within a frame.
         struct WaveRead {
             const float* table {};
             float held {};
@@ -59,9 +59,40 @@ namespace synth1x::dsp {
                 return {pulseOffset/WaveTableRead::phaseStep,pulseFraction};
             }
 
+        private:
+            // Whole-bin offsets preserve the interpolation fraction, even
+            // across a table wrap. The FM drive keeps the original width.
+            template<unsigned bits,bool moving=false>
+            float sampleWave(const float* wave,uint32_t phase,PulseWidthRead::Coordinate width,
+                             float* drive=nullptr) const noexcept
+            {
+                constexpr auto mask=WaveTableRead::indexMask<bits>;
+                constexpr auto step=WaveTableRead::phaseStep>>bits;
+                const auto base=WaveTableRead::index<bits>(phase);
+                const float t=static_cast<float>(phase&(step-1))*(1.f/step);
+                const auto saw=[&](uint32_t offset) {
+                    const auto i=(base+offset)&mask;
+                    const float a=wave[i];
+                    return a+(wave[(i+1)&mask]-a)*t;
+                };
+                const float origin=saw(0);
+                const auto original=[&](uint32_t bin){return saw(bin<<bits);};
+                if constexpr(!moving)
+                    return pulseOffset ? width.fromSaw<true>(origin,original) : origin;
+                if(drive)*drive=widthCoordinate().fromSaw<true>(origin,original);
+                return width.onGrid<bits>().template fromSaw<true,false>(origin,saw);
+            }
+
+        public:
+            float pulseAt(const float* fine,uint32_t phase,PulseWidthRead::Coordinate width,
+                          float* drive=nullptr) const noexcept
+            {
+                return fine ? sampleWave<WaveTableBank::fineBits,true>(fine,phase,width,drive)
+                            : sampleWave<0,true>(table,phase,width,drive);
+            }
+
             float at(uint32_t phase) const noexcept {
-                if(!table)return held;
-                return sampleWave(phase,[&](uint32_t p){return WaveTableRead::linear(table,p);});
+                return table ? sampleWave<0>(table,phase,widthCoordinate()) : held;
             }
 
             const float* fineTable(const WaveTableBank* bank,int wave) const noexcept {
@@ -70,19 +101,7 @@ namespace synth1x::dsp {
             }
 
             float fineAt(const float* fine,uint32_t phase) const noexcept {
-                if(!fine)return at(phase);
-                return sampleWave(phase,[&](uint32_t p) {
-                    return WaveTableRead::linear<WaveTableRead::FractionScale::beforeMultiply,
-                        WaveTableBank::fineBits>(fine,p);
-                });
-            }
-
-            template<class Read> float sampleWave(uint32_t phase,Read read) const noexcept {
-                const float origin=read(phase);
-                if(!pulseOffset)return origin;
-                return widthCoordinate().fromSaw<true>(origin,[&](uint32_t offset) {
-                    return read(phase+offset*WaveTableRead::phaseStep);
-                });
+                return fine ? sampleWave<WaveTableBank::fineBits>(fine,phase,widthCoordinate()) : at(phase);
             }
         };
 
@@ -99,9 +118,10 @@ namespace synth1x::dsp {
                 cachedRevision=revision;
                 cachedPulse=waveIndex==1 && bank->hasShape(5);
                 if(cachedPulse || waveIndex==0 || waveIndex==2)
-                    cachedTable=bank->getNativeTableFor(cachedPulse ? 5 : waveIndex,frequencyHz).first;
+                    cachedTable=bank->getNativeTableFor(cachedPulse ? 5 : waveIndex,frequencyHz,&cachedBand).first;
                 else
                 {
+                    cachedBand={};
                     const float frequency=phaseIncFixed27*sampleRate/kPhaseScale27;
                     cachedTable=bank->getTableFor(waveIndex,frequency).first;
                 }
@@ -126,7 +146,7 @@ namespace synth1x::dsp {
 
         void updatePhaseIncrement(float freqHz) noexcept {
             if(incrementReady && frequencyHz==freqHz)return;
-            cachedBank=nullptr;
+            if(!cachedBand.contains(freqHz))cachedBank=nullptr;
             frequencyHz = freqHz;
             phaseIncFixed27=compatiblePhaseIncrement(freqHz,sampleRate);
             if (phaseIncFixed27 == 0) phaseIncFixed27 = 1;
@@ -148,6 +168,7 @@ namespace synth1x::dsp {
         const WaveTableBank* cachedBank {};
         const float* cachedTable {};
         uint64_t cachedRevision {};
+        WaveTableBank::FrequencyBand cachedBand {};
         int cachedWave {};
         bool cachedPulse {};
     };

@@ -68,11 +68,12 @@ quotient when reading the waveform. They interpolate adjacent compatible
 phase-coordinate responses, including the wrap to the first table coordinate;
 exact table coordinates keep their existing values. Fractional depth and phase
 remain independent coordinates. The clock's 32-bit phase-word wrapping, sample
-period, held-query spans and random history remain unchanged. Pitch, pulse-width,
-FM and filter sine receivers retain compatible whole table coordinates where
-phase interpolation exceeds the audio comparison bound. Native FM receivers keep
-these query positions and histories; downstream product precision and compatibility
-phase correction use a common path regardless of waveform or envelope stage.
+period, held-query spans and random history remain unchanged. Native pitch,
+pulse-width, FM and filter sine receivers retain compatible whole table
+coordinates where phase interpolation exceeds the audio comparison bound.
+Native FM receivers keep these query positions and histories. Downstream
+product precision and compatibility phase correction use a common path
+regardless of waveform or envelope stage.
 That correction does not add coefficient filtering. Its audible phase correction
 and separate compatible Sync reference are defined in
 [audio rendering](audio-rendering.md).
@@ -87,6 +88,28 @@ coordinates and compatible fractional-depth knots. Missing prepared views are
 neutral. No normalized signal projection or second per-slot consumption route
 remains. Filter/FM inputs enter before transfer/slew, pitch composes before the
 common pitch curve, and pulse composes with the physical oscillator envelope.
+
+Above 1x, project all six LFO waveforms for filter cutoff, pulse width and
+amplitude from the shared phase and period before advancing each clock.
+Sum the slots separately for unipolar cutoff and bipolar pulse width.
+For amplitude, multiply the two independent gain factors at the VCA.
+At a saw reset, the first internal sample uses the positive peak of the
+cutoff and pulse-width LFOs and zero attenuation. Square and sample-and-hold switch
+immediately at their waveform boundaries. For smoothed random, interpolate
+the retained targets in the receiver's native direction at internal sample
+times.
+
+For pitch and FM amount above 1x, evaluate all six waveforms at the midpoint of each host
+frame. Preserve the high side of the saw reset. Square waves switch at the
+half-period and wrap. Sample-and-hold keeps its value until the next draw.
+Smoothed random interpolates between retained targets. OSC2 can receive
+both pitch routes while OSC1, Stack and Sub follow only the shared route.
+Keep the original depth knots and apply the pitch curve after combining
+the controls.
+
+Use the projected values for [audible interpolation](audio-rendering.md#optional-audio-oversampling).
+Keep the held sine value when the period would wrap the 32-bit phase word.
+Preserve native receiver queries, key sync and random draws.
 
 For OSC modulation Attack and Decay, normalize integer dials in Float32 and
 compute power and scale in Float64 before rounding to Float32 seconds.

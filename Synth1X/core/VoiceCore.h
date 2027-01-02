@@ -24,6 +24,7 @@ namespace synth1x
         void setAudioFactor(float rate,int factor) noexcept
         {
             if(!dsp::OversamplingSettings::valid(factor))return;
+            if(factor==1)oscillator.resetFineFm();
             audioFactor=factor;
             oscillator.prepare({rate,512,2});
             filter.setSampleRate(rate*factor);

@@ -110,8 +110,10 @@ namespace synth1x
             VoiceCore* core{};
             dsp::StereoBalance balance;
             float gain{};
-            std::array<float,256> samples,cutoff,amplitude;
+            std::array<float,256> samples,cutoff,amplitude,gainIncrements;
             float* highRate{};
+            // At higher factors samples holds the cutoff starts for highRate.
+            dsp::Filter::Cutoff cutoffAt(int frame) const noexcept {return {cutoff[frame],samples[frame]};}
             void mixOversampledFrame(int frame,int start);
             void finish();
         };

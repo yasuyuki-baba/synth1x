@@ -189,6 +189,11 @@ namespace synth1x::dsp
             random.advance(lfo,count,clock.counter,clock.period,fractionalDial(controls[lfo]->amount));
             clock.advance(count);
         };
+        sharedBlock.ampProjected={};
+        sharedBlock.midpointActive={};
+        sharedBlock.filterProjectionActive=false;
+        sharedBlock.pulseProjectionActive=false;
+        sharedBlock.sharedPulseFactor=0;
         // Both clocks advance even when there are no enabled receivers.
         if(!controls[0]->on && !controls[1]->on)
         {
@@ -197,6 +202,9 @@ namespace synth1x::dsp
             return;
         }
         const int offset = start-sharedBlock.startSample;
+        const bool project=oversamplingFactor>1;
+        if(project && settings.pulseWidthReceiver)
+            std::fill_n(sharedBlock.pulseEndpoints.data()+2*offset,2*count,0.f);
         const bool requerySecondLfo=requerySecondLfoAtFirstBoundary(settings);
         for (int lfo = 0; lfo < 2; ++lfo)
         {
@@ -206,34 +214,28 @@ namespace synth1x::dsp
             // not the free-rate dial's threshold.
             const int step=clock->step;
             const bool followFirstSpan=lfo==1 && requerySecondLfo;
-            int remaining=0;float target=0;bool muted=false;
-            for (int i = 0; i < count; ++i)
+            const int wave=controls[lfo]->wave;
+            for(int i=0;i<count;)
             {
-                if (remaining==0)
-                {
-                    // Native queries offset the retained counter using the current
-                    // period; slew/rescaling occurs after the graph span.
-                    const auto counter=static_cast<uint32_t>((clock->counter+i)%clock->period);
-                    if(controls[lfo]->wave>=4)
-                    {
-                        const auto query=random.query(static_cast<size_t>(lfo),static_cast<int>(counter),clock->period,clock->step,fractionalDial(controls[lfo]->amount));
-                        target=query.first;remaining=query.second<0 ? count-i : query.second;
-                    }
-                    else
-                    {
-                        muted=controls[lfo]->wave==0 && depth.sineMutesAmplitude(static_cast<int>(counter),clock->period);
-                        const auto query=depth.query(controls[lfo]->wave,static_cast<int>(counter),clock->period,step);
-                        target=query.first;remaining=query.second<0 ? count-i : query.second;
-                    }
-                }
-                if(followFirstSpan)
-                    remaining=std::min(remaining,sharedBlock.controlRemaining[0][offset+i]);
-                sharedBlock.sineAmplitudeMute[lfo][offset+i]=muted;
-                sharedBlock.controls[lfo][offset+i]=target;
-                sharedBlock.controlRemaining[lfo][offset+i]=std::min(remaining,count-i);
-                --remaining;
+                // Query once per held segment. The remaining counts of the first
+                // LFO decrease together, so only the first one can limit this run.
+                const int counter=(clock->counter+i)%clock->period;
+                const bool muted=wave==0 && depth.sineMutesAmplitude(counter,clock->period);
+                const auto query=wave>=4
+                    ? random.query(static_cast<size_t>(lfo),counter,clock->period,step,fractionalDial(controls[lfo]->amount))
+                    : depth.query(wave,counter,clock->period,step);
+                int length=query.second<=0 ? count-i : std::min(query.second,count-i);
+                const int first=offset+i;
+                if(followFirstSpan)length=std::min(length,sharedBlock.controlRemaining[0][first]);
+                std::fill_n(sharedBlock.sineAmplitudeMute[lfo].data()+first,length,muted);
+                std::fill_n(sharedBlock.controls[lfo].data()+first,length,query.first);
+                for(int j=0;j<length;++j)sharedBlock.controlRemaining[lfo][first+j]=length-j;
+                i+=length;
             }
+            if(project)projectLfo(static_cast<size_t>(lfo),settings,offset,count,depth.projectedDepth());
             advanceClock(static_cast<size_t>(lfo));
         }
+        if(sharedBlock.pulseProjectionActive && settings.sharedPulseWidth>=0.f)
+            preparePulseWidths(settings.sharedPulseWidth,offset,count);
     }
 }

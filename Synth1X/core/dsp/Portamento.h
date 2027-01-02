@@ -16,6 +16,21 @@ namespace synth1x::dsp
         int duration {},elapsed {},segment {},span {},note {},threshold {};
         float offset {},delta {};
 
+        // Project the continuous trajectory independently of the compatibility
+        // receiver. Retriggers retain its fractional position, even at a native zero.
+        struct Sweep
+        {
+            float distance {};
+            int elapsed {},duration {};
+            bool active(int frame) const noexcept {return distance!=0 && elapsed+frame<duration;}
+            float at(double frame) const noexcept
+            {
+                if(elapsed+frame>=duration)return 0.f;
+                const double t=(elapsed+frame)/duration;
+                return float(distance*(1.-t)*std::exp(-4.*t));
+            }
+        } sweep;
+
         static float timeSeconds(int dial) noexcept
         {
             dial=std::clamp(dial,0,127);
@@ -38,8 +53,10 @@ namespace synth1x::dsp
                 elapsed=std::min(duration,rescale(elapsed));
                 span=std::max(32,rescale(span));
                 threshold=rescale(threshold);
+                sweep.elapsed=std::min(duration,rescale(sweep.elapsed));
             }
-            else elapsed=duration;
+            else sweep.elapsed=elapsed=duration;
+            sweep.duration=duration;
         }
 
         void setNote(int value,bool glide,int transpose=0) noexcept
@@ -47,6 +64,8 @@ namespace synth1x::dsp
             const int old=std::clamp(note+transpose,0,128)*128/12;
             note=value;
             const int target=std::clamp(note+transpose,0,128)*128/12;
+            sweep.distance=glide ? sweep.at(0.)+(old-target) : 0.f;
+            sweep.elapsed=0;
             elapsed=0;
             if(!glide) {offset=delta=0;return;}
             offset+=old-target;
@@ -59,6 +78,7 @@ namespace synth1x::dsp
         template<class Render>
         void render(int frames,Render&& consume)
         {
+            sweep.elapsed=std::min(sweep.duration,sweep.elapsed+frames);
             while(frames>0)
             {
                 if(elapsed>=duration || delta==0)

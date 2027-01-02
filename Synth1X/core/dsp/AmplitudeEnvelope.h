@@ -58,6 +58,7 @@ namespace synth1x::dsp
         void reset() noexcept
         {
             phase = Phase::Idle; level = counter = boundary = 0;
+            projectedGain=0.f;
             currentGain = targetGain = 0; rampRemaining=0; lastLevel = lastClockLevel = -1; release.reset();
         }
         bool isActive() const noexcept { return phase != Phase::Idle; }
@@ -110,11 +111,29 @@ namespace synth1x::dsp
             phase = Phase::Release;
         }
 
+        // Optional, span-local reconstruction of the physical VCA gain.
+        // The existing segment sequence owns all envelope, mute and clock state.
+        struct Projection
+        {
+            float* increments {};
+            int factor {1};
+            std::array<const float*,2> endpoints {};
+            int position {};
+
+            bool hasLfo() const noexcept { return endpoints[0] || endpoints[1]; }
+            float scale(int index) const noexcept
+            {
+                const float first=endpoints[0] ? endpoints[0][index] : 0.f;
+                const float second=endpoints[1] ? endpoints[1][index] : 0.f;
+                return attenuation(first,second);
+            }
+        };
+
         // An explicit gain horizon may outlive this buffer. Envelope stage
         // timing remains separate from the pending sustain-gain interpolation.
         // Storage must describe its real alignment: the native SSE ramp uses
         // four independent additions, with a scalar alignment prefix and tail.
-        void render (float* gains,int frames,int gainHorizon = 0) noexcept
+        void render (float* gains,int frames,int gainHorizon = 0,Projection* projection=nullptr) noexcept
         {
             silent=true;
             advanceEffectClock=false;
@@ -125,13 +144,24 @@ namespace synth1x::dsp
                 silent = false;
                 advanceEffectClock = true;
             }
+            // Keep the gain before LFO attenuation across block boundaries.
+            // A live level edit can change the target without moving the envelope.
+            if(!projection || !projection->hasLfo())projectedGain=-1.f;
+            else if(projectedGain<0.f)projectedGain=gainAtLevel(level);
             int offset = 0;
+            const auto emit=[&](int count,float target,int horizon=0) {
+                const float start=currentGain;
+                const bool settledMute=clockMuted && lastLevel==target && rampRemaining==0 && targetGain==0.f;
+                segment(gains+offset,count,target,horizon);
+                if(projection)
+                    project(*projection,gains+offset,count,horizon,start,target,settledMute);
+                offset+=count;
+            };
             if (phase == Phase::Release)
             {
                 release.advance (frames,[&] (float target,int count)
                 {
-                    segment (gains+offset,count,target,release.segmentHorizon());
-                    offset += count;
+                    emit(count,target,release.segmentHorizon());
                 },gainHorizon);
                 level = release.getLevel();
                 if (!release.isActive()) { phase = Phase::Idle; counter = release.getCounter(); currentGain = 0; }
@@ -145,8 +175,8 @@ namespace synth1x::dsp
                     {
                         const int count = std::min (available,attack-counter);
                         level = static_cast<float>(counter+count)*2048.0f/attack;
-                        segment (gains+offset,count,level);
-                        offset += count; counter += count;
+                        emit(count,level);
+                        counter += count;
                     }
                     if (counter >= attack)
                     {
@@ -163,8 +193,8 @@ namespace synth1x::dsp
                         level = compatibleControlCurve(2048-sustain,[&](int range) {
                             return exponentialEnvelopeKnot(range,decay-counter-count,decay);
                         })+sustain;
-                        segment (gains+offset,count,level);
-                        offset += count; counter += count;
+                        emit(count,level);
+                        counter += count;
                         if (counter >= boundary) advanceAmplitudeResolution(decay, boundary, step);
                     }
                     if (counter >= decay || level <= sustain)
@@ -174,15 +204,69 @@ namespace synth1x::dsp
                 }
                 else
                 {
-                    if (phase == Phase::Sustain) segment (gains+offset,available,sustain,gainHorizon);
-                    else std::fill_n (gains+offset,available,0.0f);
-                    offset = frames;
+                    if (phase == Phase::Sustain) emit(available,sustain,gainHorizon);
+                    else break;
                 }
             }
-            if (offset < frames) std::fill_n (gains+offset,frames-offset,0.0f);
+            if (offset < frames)
+            {
+                std::fill_n(gains+offset,frames-offset,0.f);
+                if(projection)
+                {
+                    std::fill_n(projection->increments+projection->position,frames-offset,0.f);
+                    projection->position+=frames-offset;
+                    projectedGain=0.f;
+                }
+            }
         }
 
     private:
+        static float attenuation(float first,float second) noexcept
+        {
+            return (2048.f-first)*(2048.f-second)*(1.f/4194304.f);
+        }
+
+        float gainAtLevel(float target) const noexcept
+        {
+            return target*gainFirst*gainScale*(1.f/2048.f);
+        }
+
+        void project(Projection& p,float* gains,int count,int horizon,float start,float target,bool settledMute) noexcept
+        {
+            const bool modulated=p.hasLfo();
+            const float from=modulated ? projectedGain : start;
+            const float to=modulated ? gainAtLevel(target)*attenuation(
+                p.endpoints[0] ? 0.f : modulation1,p.endpoints[1] ? 0.f : modulation2) : targetGain;
+            const int duration=horizon>0 ? horizon : count;
+            const float delta=(to-from)/duration;
+            const float inverse=1.f/p.factor;
+            const float half=.5f*(1.f-inverse);
+            for(int i=0;i<count;++i)
+            {
+                const int frame=p.position+i;
+                // Center the ramp on the host frame and stop at its target.
+                const float center=modulated ? (i+1==duration ? to : from+(i+1)*delta) : gains[i];
+                const float slope=i+1<duration ? delta : 0.f;
+                float first=center-half*slope;
+                float step=slope*inverse;
+                if(modulated)
+                {
+                    // The start endpoint is one internal step before the first sample.
+                    const float before=(first-step)*p.scale(2*frame);
+                    step=((center+half*slope)*p.scale(2*frame+1)-before)*inverse;
+                    first=before+step;
+                }
+                // A held zero can straddle a waveform reset. Only an actual
+                // mute may cover the new cycle. Leave the wet clock untouched.
+                if(settledMute || center==0.f)step=first=0.f;
+                if(silent && (first!=0.f || step!=0.f))silent=false;
+                gains[i]=first;
+                p.increments[frame]=step;
+            }
+            p.position+=count;
+            if(modulated)projectedGain=count==duration ? to : from+count*delta;
+        }
+
         void segment (float* output,int count,float target,int horizon = 0) noexcept
         {
             if (count <= 0) return;
@@ -217,14 +301,9 @@ namespace synth1x::dsp
 
         void startRamp(float target,int frames) noexcept
         {
-            targetGain=static_cast<float>(target)*gainFirst;
-            targetGain*=gainScale;
-            targetGain*=1.0f/2048.0f;
-            if (modulation1!=0 || modulation2!=0)
-            {
-                const float ratio=static_cast<float>((2048-modulation1)*(2048-modulation2))*(1.0f/4194304.0f);
-                targetGain=ratio*targetGain;
-            }
+            targetGain=gainAtLevel(target);
+            if(modulation1!=0 || modulation2!=0)
+                targetGain*=attenuation(modulation1,modulation2);
             rampRemaining=frames;
             rampDelta=(targetGain-currentGain)/static_cast<float>(rampRemaining);
         }
@@ -283,6 +362,7 @@ namespace synth1x::dsp
         int counter {},boundary {},step {1};
         float sustain {2048},level {},lastLevel {-1};
         float currentGain {},targetGain {};
+        float projectedGain {};
         float gainScale {1.0f},gainFirst {1.0f};
         float modulation1 {},modulation2 {};
     };

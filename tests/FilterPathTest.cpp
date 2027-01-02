@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "dsp/FilterAudioRenderer.h"
+#include "dsp/FilterControlRenderer.h"
 
 #include <bit>
 #include <cstdint>
@@ -201,6 +202,27 @@ TEST(FilterPath, PairedDiodeKeepsScalarBitsAcrossIndependentCutoffSpans)
 #endif
 
 #if SYNTH1X_STEREO_SIMD
+TEST(FilterPath, PairedLp24ClipsOnlyLanesAboveTheResonanceThreshold)
+{
+    // The first sample exceeds the clip level in both lanes before limiting.
+    const float left[]{1024.f,0.f},right[]{-1024.f,0.f};
+    for(bool clipLeft:{false,true})for(bool clipRight:{false,true})
+    {
+        synth1x::dsp::Lp24Kernel a,b;
+        a.prepare(96000);b.prepare(96000);
+        a.configure(1023.f,clipLeft ? .91f : .9f);
+        b.configure(1023.f,clipRight ? .91f : .9f);
+        std::array<float,2> first{};
+        a.processPair(b,left,right,2,[&](int frame,float l,float r) {
+            if(frame==0)first={l,r};
+        });
+        if(clipLeft)EXPECT_EQ(first[0],20.f);
+        else EXPECT_GT(first[0],20.f);
+        if(clipRight)EXPECT_EQ(first[1],-20.f);
+        else EXPECT_LT(first[1],-20.f);
+    }
+}
+
 TEST(FilterPath, PairedLp24PreservesIndependentResonanceAndSmoothing)
 {
     using synth1x::dsp::Lp24Kernel;
@@ -272,5 +294,110 @@ TEST(FilterPath, PairedSvfKeepsScalarBitsAcrossModesAndResonance)
                 }
             }
         }
+}
+#endif
+
+TEST(FilterPath, ProjectedCutoffSeparatesHeldJumpsAndPreservesNativeDispatch)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelope envelope;
+    CutoffControl cutoff;
+    cutoff.prepare(48000);
+    VoiceControlBuffer indices{},starts{};
+    const float values[]{0,0,0,0,0,0};
+    const int remaining[]{6,5,4,3,2,1};
+    ReceiverLfoView lfos;
+    lfos.available=true;
+    lfos.receivers[0]={true,synth1x::LfoDestination::Filter};
+    lfos.values[0]=values;
+    lfos.remaining[0]=remaining;
+    // With base index 512 the positive LFO range has half the dial's scale.
+    // Follow each projected endpoint, then start on the high side of the reset.
+    const float points[]{0,2, 2,4, 4,8, 8,16, 400,400, 400,400};
+    auto render=[&] {
+        FilterControlRenderer::renderProjected({true,true,512},lfos,envelope,cutoff,0,0,6,indices,starts,points);
+    };
+    render();
+    for(int i=0;i<4;++i)
+    {
+        EXPECT_EQ(starts[i],512+points[2*i]*.5f);
+        EXPECT_EQ(indices[i],512+points[2*i+1]*.5f);
+    }
+    EXPECT_EQ(starts[4],712.f);
+    EXPECT_EQ(indices[5],712.f);
+    EXPECT_EQ(cutoff.getCurrent(),512.f);
+    EXPECT_EQ(cutoff.getElapsed(),2406);
+
+    // Even a same-value live edit starts the receiver clock.
+    cutoff.restart();
+    render();
+    EXPECT_EQ(cutoff.getElapsed(),6);
+    for(int i=0;i<6;++i)
+    {
+        EXPECT_EQ(indices[i],512.f);
+        EXPECT_LT(starts[i],0.f);
+    }
+}
+
+TEST(FilterPath, OversampledSvfInterpolatesCoefficientsAndResetsItsFirstTarget)
+{
+    using namespace synth1x::dsp;
+    Filter filter;
+    filter.prepare({192000,64,2});
+    filter.configure(0,.5f);
+    StateVariableFilter start,end,reference;
+    start.configure(192000,400,.5f);
+    end.configure(192000,960,.5f);
+    std::array<float,4> zeros{};
+    filter.renderOversampled(zeros.data(),4,{400});
+    std::array<float,4> signal{.1f,.04f,-.01f,.02f};
+    const auto input=signal;
+    filter.renderOversampled(signal.data(),4,{960});
+    for(int i=0;i<4;++i)
+    {
+        const float mix=(i+1)*.25f;
+        reference.configureCoefficients((1-mix)*start.getCoefficient()+mix*end.getCoefficient(),.5f);
+        EXPECT_NEAR(signal[i],reference.process(input[i]),1e-7f);
+    }
+    filter.reset();
+    signal=input;
+    filter.renderOversampled(signal.data(),4,{400});
+    for(int i=0;i<4;++i)EXPECT_EQ(signal[i],start.process(input[i]));
+}
+
+#if SYNTH1X_DIODE_PAIR
+TEST(FilterPath, OversampledPairsFollowIndependentScalarRampsAndJumps)
+{
+    using synth1x::dsp::Filter;
+    for(int factor:{2,4,8,16})for(int mode=0;mode<5;++mode)
+    {
+        if(!Filter::supportsPairedMode(mode))continue;
+        SCOPED_TRACE(factor);
+        SCOPED_TRACE(mode);
+        Filter left,right;
+        for(auto* f:{&left,&right})
+        {
+            f->prepare({48000.f*factor,64,2});
+            f->configure(mode,f==&left ? .95f : .35f,.25f);
+        }
+        auto a=left,b=right;
+        for(int frame=0;frame<96;++frame)
+        {
+            std::array<float,16> x{},y{};
+            for(int j=0;j<factor;++j)
+            {
+                x[j]=((frame*7+j)%11-5)*.25f;
+                y[j]=((frame*3+j)%19-9)*.125f;
+            }
+            auto u=x,v=y;
+            const Filter::Cutoff first{320.25f+(frame/3%5)*128};
+            const Filter::Cutoff second{950.f-(frame%7)*63,frame%7==0 ? 960.f : -1.f};
+            left.renderOversampledPair(right,x.data(),y.data(),factor,first,second);
+            a.renderOversampled(u.data(),factor,first);
+            b.renderOversampled(v.data(),factor,second);
+            ASSERT_EQ(x,u);
+            ASSERT_EQ(y,v);
+        }
+    }
 }
 #endif

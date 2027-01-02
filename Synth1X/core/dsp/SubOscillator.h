@@ -15,13 +15,14 @@ namespace synth1x::dsp
             int shape {};
             bool native {};
             const float* table {};
+            WaveTableBank::FrequencyBand band {};
 
             const float* select(const WaveTableBank& source,int newShape,float hz,bool useNative)
             {
                 if(bank!=&source || revision!=source.tableRevision() || shape!=newShape
-                    || frequency!=hz || native!=useNative)
+                    || native!=useNative || (frequency!=hz && !(useNative && band.contains(hz))))
                 {
-                    table=useNative ? source.getNativeTableFor(newShape,hz).first
+                    table=useNative ? source.getNativeTableFor(newShape,hz,&band).first
                                     : source.getTableFor(newShape,hz).first;
                     bank=&source;revision=source.tableRevision();shape=newShape;
                     frequency=hz;native=useNative;

@@ -18,6 +18,7 @@ namespace synth1x::dsp
         SharedModulationRuntime& operator=(const SharedModulationRuntime&)=delete;
         void retimeClocks(float sampleRate);
         void prepareBlock(int capacity);
+        void setOversamplingFactor(int factor) noexcept { oversamplingFactor=OversamplingSettings::valid(factor) ? factor : 1; }
         void synchronize(const SharedModulationSettings&,float sampleRate);
         void beginChunk(int start);
         int randomBoundary(int count,const SharedModulationSettings&) const noexcept;
@@ -51,6 +52,9 @@ namespace synth1x::dsp
         std::array<std::array<bool,128>,16> heldKeys {};
         float previousBpm {120};
         bool initial {true},reload {},loadAlreadyApplied {};
+        int oversamplingFactor {1};
+        void preparePulseWidths(float width,int offset,int count) noexcept;
+        void projectLfo(size_t slot,const SharedModulationSettings&,int offset,int count,float depth) noexcept;
         void updateRate(size_t slot,float dial,float bpm) noexcept;
         void applyLoadedRate(size_t slot,float dial,bool tempoSync,int routingRateCalls,float bpm) noexcept;
     };

@@ -56,17 +56,33 @@ namespace synth1x::dsp
             targetFeedback=feedbackBase*resonance;
             if(!initialized){a=targetA;b=targetB;feedback=targetFeedback;initialized=true;}
         }
-        float process (float input) noexcept
+        template<class Sample>
+        struct Targets { Sample pole,gain,feedback; };
+        Targets<float> targets() const noexcept { return {targetA,targetB,targetFeedback}; }
+
+        float process (float input) noexcept {return processAt(input,targets());}
+        float processAt(float input,Targets<float> target) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            return step(input,stage,previous,a,b,feedback,smoothing,targetA,targetB,targetFeedback,
+            return step(input,stage,previous,a,b,feedback,smoothing,target.pole,target.gain,target.feedback,
                         [this](float value){return clipping ? std::clamp(value,-20.0f,20.0f) : value;});
         }
 #if SYNTH1X_STEREO_SIMD
+        Targets<StereoFloat> pairedTargets(const Lp24Kernel& other) const noexcept
+        {
+            return {{targetA,other.targetA},{targetB,other.targetB},{targetFeedback,other.targetFeedback}};
+        }
         template<class WriteFrame>
         void processPair(Lp24Kernel& other,const float* first,const float* second,int frames,WriteFrame write) noexcept
+        {
+            const auto target=pairedTargets(other);
+            processPairAt(other,first,second,frames,write,[target](int) {return target;});
+        }
+        template<class WriteFrame,class ReadTargets>
+        void processPairAt(Lp24Kernel& other,const float* first,const float* second,int frames,
+                           WriteFrame write,ReadTargets readTargets) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -78,14 +94,15 @@ namespace synth1x::dsp
                 inputs[i]={previous[i],other.previous[i]};
             }
             StereoFloat pole(a,other.a),gain(b,other.b),resonance(feedback,other.feedback);
-            const StereoFloat smooth(smoothing,other.smoothing),nextPole(targetA,other.targetA);
-            const StereoFloat nextGain(targetB,other.targetB),nextResonance(targetFeedback,other.targetFeedback);
+            const StereoFloat smooth(smoothing,other.smoothing);
+            const bool clipOutput=clipping || other.clipping;
             const auto clip=StereoFloat::mask(clipping,other.clipping);
             for(int frame=0;frame<frames;++frame)
             {
+                const auto target=readTargets(frame);
                 const auto output=step(StereoFloat(first[frame],second[frame]),stages,inputs,
-                    pole,gain,resonance,smooth,nextPole,nextGain,nextResonance,[clip](StereoFloat value) {
-                        return StereoFloat::select(clip,value.clamped(-20.0f,20.0f),value);
+                    pole,gain,resonance,smooth,target.pole,target.gain,target.feedback,[clip,clipOutput](StereoFloat value) {
+                        return clipOutput ? StereoFloat::select(clip,value.clamped(-20.0f,20.0f),value) : value;
                     }).read();
                 write(frame,output[0],output[1]);
             }

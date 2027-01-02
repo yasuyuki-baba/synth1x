@@ -22,6 +22,23 @@ namespace synth1x::dsp
                 std::fill_n(indices.data(),count,0);
                 return;
             }
+            renderSegments(config,lfos,envelope,cutoff,keyboardOffset,unisonOffset,count,
+                [&](int position,int samples,float index,float) {
+                    std::fill_n(indices.data()+position,samples,index);
+                });
+        }
+
+        static void renderProjected(const FilterControlSettings& config,const ReceiverLfoView& lfos,
+            FilterEnvelope& envelope,CutoffControl& cutoff,float keyboardOffset,float unisonOffset,
+            int count,VoiceControlBuffer& indices,VoiceControlBuffer& starts,const float* endpoints);
+
+    private:
+        // Both rates must dispatch identical native segments to the envelope and edit slew.
+        template<class Write>
+        static void renderSegments(const FilterControlSettings& config,const ReceiverLfoView& lfos,
+            FilterEnvelope& envelope,CutoffControl& cutoff,float keyboardOffset,float unisonOffset,
+            int count,Write write)
+        {
             int position=0;
             while(position<count)
             {
@@ -33,9 +50,11 @@ namespace synth1x::dsp
                         frames=std::min(frames,lfos.remaining[slot][position]);
                     }
                 envelope.render(frames,[&](float target,int size) {
-                    const float desired=CutoffControl::target(config.cutoffIndex,keyboardOffset,unisonOffset,target,modulation,0);
+                    const float desired=CutoffControl::target(config.cutoffIndex,keyboardOffset,
+                        unisonOffset,target,modulation,0);
                     cutoff.render(desired,size,[&](float index,int samples) {
-                        std::fill_n(indices.data()+position,samples,index);position+=samples;
+                        write(position,samples,index,target);
+                        position+=samples;
                     });
                 });
             }

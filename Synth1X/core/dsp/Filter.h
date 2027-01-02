@@ -20,7 +20,13 @@ namespace synth1x::dsp
     public:
         enum class Mode { LP12 = 0, LP24 = 1, HP12 = 2, BP12 = 3, Diode = 4 };
 
-        void setSampleRate (float sr) noexcept { sampleRate = sr; nativeLimiter.prepare(sr,true); nativeLp24.prepare(static_cast<int>(sr),true); }
+        void setSampleRate (float sr) noexcept
+        {
+            if(sr!=sampleRate)previousCutoff=-1.f;
+            sampleRate=sr;
+            nativeLimiter.prepare(sr,true);
+            nativeLp24.prepare(static_cast<int>(sr),true);
+        }
         void prepare (const ::synth1x::audio::ProcessSpec& spec)
         {
             sampleRate = spec.sampleRate;
@@ -30,6 +36,7 @@ namespace synth1x::dsp
         }
         void reset() noexcept
         {
+            previousCutoff=-1.f;
             nativeStateVariable.reset();
             nativeLp24.reset();
             nativeDiode.reset();
@@ -37,7 +44,9 @@ namespace synth1x::dsp
         }
         void configure (int type, float resonance, float drive = 0.0f) noexcept
         {
-            mode = static_cast<Mode> (std::clamp (type, 0, 4));
+            const auto nextMode=static_cast<Mode>(std::clamp(type,0,4));
+            if(nextMode!=mode)previousCutoff=-1.f;
+            mode=nextMode;
             resonanceNorm = std::clamp (resonance, 0.0f, 1.0f);
             const float newSaturation = std::clamp (drive, 0.0f, 1.0f);
             if (newSaturation != saturation)
@@ -74,7 +83,14 @@ namespace synth1x::dsp
             }
             return finishSample(filtered);
         }
+
+        // A projected LFO supplies its own start at discontinuities. Other
+        // changes ramp from the preceding endpoint, holding the first target.
+        struct Cutoff { float end,start=-1.f; };
+        void renderOversampled(float* samples,int factor,Cutoff cutoff) noexcept;
 #if SYNTH1X_DIODE_PAIR
+        void renderOversampledPair(Filter& other,float* first,float* second,int factor,
+                                   Cutoff left,Cutoff right) noexcept;
         static constexpr bool supportsPairedMode(int type) noexcept
         {
 #if SYNTH1X_STEREO_SIMD
@@ -126,6 +142,13 @@ namespace synth1x::dsp
 
 #endif
     private:
+        float beginFrame(Cutoff cutoff) noexcept
+        {
+            const float start=cutoff.start>=0.f ? cutoff.start :
+                (previousCutoff>=0.f ? previousCutoff : cutoff.end);
+            previousCutoff=cutoff.end;
+            return start;
+        }
         float finishSample(float filtered) noexcept
         {
             const float output=nativeLimiter.process(filtered);
@@ -137,6 +160,7 @@ namespace synth1x::dsp
         float saturation {0.0f}, saturationCurve {0.0f};
         StateVariableFilter nativeStateVariable;
         Lp24Kernel nativeLp24;
+        float previousCutoff {-1.f};
         DiodeKernel nativeDiode;
         FilterLimiter nativeLimiter;
     };

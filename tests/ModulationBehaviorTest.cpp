@@ -1,17 +1,23 @@
 #include <gtest/gtest.h>
 #include "dsp/SharedModulationRuntime.h"
+#include "dsp/FractionalDial.h"
+#include "dsp/ModulationEnvelope.h"
 #include "dsp/LfoShape.h"
 #include "dsp/AmplitudeBlockRenderer.h"
+#include "dsp/OscillatorAudioRenderer.h"
 #include "dsp/OscillatorControlRenderer.h"
 #include "dsp/FilterControlRenderer.h"
 #include "render/VoiceConfiguration.h"
+#include "render/LfoViews.h"
 #include "render/PanConfiguration.h"
 #include "SynthEngine.h"
 #include "../tools/host_scenarios.h"
 #include <cmath>
 #include <bit>
 #include <cstring>
+#include <numbers>
 #include <type_traits>
+#include <utility>
 #include <vector>
 namespace
 {
@@ -26,6 +32,413 @@ void prepare(synth1x::dsp::SharedModulationRuntime& runtime,const synth1x::dsp::
 { runtime.prepareBlock(64); runtime.synchronize(settings,48000); }
 void advance(synth1x::dsp::SharedModulationRuntime& runtime,const synth1x::dsp::SharedModulationSettings& settings)
 { runtime.beginChunk(0); runtime.renderSpan(0,64,settings); }
+}
+
+TEST(ModulationBehavior, FilterAndPulseFollowTheSharedClockAcrossSawResets)
+{
+    using namespace synth1x::dsp;
+    for(int wave:{0,1,2})
+    {
+        SCOPED_TRACE(wave);
+        auto settings=sharedSettings();
+        settings.filterReceiver=true;
+        auto& lfo=settings.lfos[0];
+        lfo.dest=synth1x::LfoDestination::Filter;
+        lfo.amount=lfo.speed=1.f;
+        lfo.wave=wave;
+        settings.pulseWidthReceiver=true;
+        settings.lfos[1]=lfo;
+        settings.lfos[1].dest=synth1x::LfoDestination::PulseWidth;
+        SharedModulationRuntime runtime;
+        prepare(runtime,settings);
+        for(int i=0;i<128;++i)advance(runtime,settings);
+        const auto& clock=runtime.clock(0);
+        ASSERT_EQ(clock.currentHz,clock.targetHz);
+        runtime.trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
+        runtime.setOversamplingFactor(8);
+        // Begin the test span three frames before a cycle boundary.
+        const int period=clock.period;
+        for(int left=period-3;left>0;left-=64)runtime.renderSpan(0,std::min(left,64),settings);
+        runtime.beginChunk(120);
+        runtime.renderSpan(123,9,settings);
+        const auto& block=runtime.block();
+        ASSERT_TRUE(block.filterProjectionActive);
+        const auto view=synth1x::render::receiverLfos(&block,123,settings.lfos[0],settings.lfos[1]);
+        ASSERT_NE(view.pulseEndpoints,nullptr);
+        EXPECT_EQ(view.pulseWidths,nullptr);
+        for(int i=0;i<9;++i)
+        {
+            const int counter=(period-3+i)%period;
+            const double tick=counter+7./8;
+            const double cycle=tick/period;
+            const double expected=wave==0 ? 0.5*(1+std::sin(2*std::numbers::pi*cycle))
+                : wave==1 ? (tick<period/2 ? tick/(period/2) : (period-tick)/(period-period/2))
+                : 1-cycle;
+            const int offset=2*(3+i);
+            const float start=block.filterEndpoints[offset],end=block.filterEndpoints[offset+1];
+            EXPECT_NEAR(end,1024*expected,.001);
+            EXPECT_NEAR(view.pulseEndpoints[2*i+1],128*(2*expected-1),.0003);
+            if(wave==2 && counter==0)
+                EXPECT_NEAR((7*view.pulseEndpoints[2*i]+view.pulseEndpoints[2*i+1])/8,128,.0001);
+            if(wave==2 && counter==0)EXPECT_NEAR(start+(end-start)/8,1024,.0002);
+            else if(i>0)EXPECT_EQ(start,block.filterEndpoints[offset-1]);
+        }
+    }
+}
+
+TEST(ModulationBehavior, PitchUsesFrameMidpointsAcrossSawResetsAndKeepsTheNativeQueries)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pitchReceiver=true;
+    auto& both=settings.lfos[0];
+    auto& second=settings.lfos[1];
+    both.dest=synth1x::LfoDestination::BothOscillators;
+    both.amount=both.speed=second.speed=1.f;
+    second.dest=synth1x::LfoDestination::Oscillator2;
+    second.wave=2;
+    second.amount=1.5f/127; // Halfway between the one- and two-unit pitch knots.
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    for(int i=0;i<128;++i)advance(runtime,settings);
+    const auto& clock=runtime.clock(0);
+    ASSERT_EQ(clock.currentHz,clock.targetHz);
+    runtime.trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
+    const int period=clock.period;
+    for(int wave:{0,1})
+    for(int factor:{2,4,8,16,1})
+    {
+        SCOPED_TRACE(wave);
+        SCOPED_TRACE(factor);
+        both.wave=wave;
+        runtime.setOversamplingFactor(factor);
+        runtime.beginChunk(0);
+        for(int left=period-3-clock.counter;left>0;left-=64)runtime.renderSpan(0,std::min(left,64),settings);
+        runtime.beginChunk(120);
+        runtime.renderSpan(123,9,settings);
+        EXPECT_EQ(clock.counter,6);
+        const auto& block=runtime.block();
+        const auto view=synth1x::render::receiverLfos(&block,123,both,second);
+        for(int i=0;i<9;++i)
+        {
+            const auto pitch=OscillatorAudioRenderer::pitchAt(view,i);
+            EXPECT_EQ(block.controls[0][3+i],block.controls[0][3]);
+            EXPECT_EQ(block.controls[1][3+i],block.controls[1][3]);
+            if(factor==1)
+            {
+                EXPECT_EQ(pitch[0],block.controls[0][3]);
+                EXPECT_EQ(pitch[1],pitch[0]+block.controls[1][3]);
+                continue;
+            }
+            const double cycle=((period-3+i)%period+0.5)/period;
+            const double shape=wave==0 ? std::sin(2*std::numbers::pi*cycle)
+                : 1-4*std::abs(cycle-.5);
+            EXPECT_NEAR(pitch[0],640*shape,.002);
+            EXPECT_NEAR(pitch[1]-pitch[0],1.5*(1-2*cycle),.0001);
+        }
+    }
+}
+
+TEST(ModulationBehavior, SquarePitchSwitchesInsideAHeldSpanWhileOsc2FollowsRandomTargets)
+{
+    using namespace synth1x::dsp;
+    using synth1x::LfoDestination;
+    auto settings=sharedSettings();
+    settings.pitchReceiver=true;
+    settings.lfos[0]={true,3,LfoDestination::BothOscillators,109.f/127,1.f,false,true};
+    settings.lfos[1]={true,5,LfoDestination::Oscillator2,1.f,1.f,false,true};
+    LfoHistoryEvent load;
+    load.kind=LfoHistoryEvent::Kind::Load;
+    load.randomAdmitted=true;
+    load.randomControls={{{2,2,127},{1,4,127}}};
+    SharedModulationRuntime native,projected;
+    for(auto* runtime:{&native,&projected})
+    {
+        runtime->applyHistory(load,120);
+        prepare(*runtime,settings);
+    }
+    projected.setOversamplingFactor(8);
+    const auto seed=native.randomState().random.state;
+    bool crossedHeldEdge=false;
+    for(int span=0;span<64;++span)
+    {
+        const auto square=native.clock(0),smooth=native.clock(1);
+        const auto target=native.randomState().targets[1];
+        const int n=native.randomBoundary(64,settings);
+        ASSERT_EQ(projected.randomBoundary(64,settings),n);
+        for(auto* runtime:{&native,&projected})
+        {
+            runtime->beginChunk(0);
+            runtime->renderSpan(0,n,settings);
+        }
+        ASSERT_EQ(projected.block().controls,native.block().controls);
+        ASSERT_EQ(projected.block().controlRemaining,native.block().controlRemaining);
+        ASSERT_EQ(projected.randomState().random.state,native.randomState().random.state);
+        for(int slot:{0,1})
+        {
+            ASSERT_FALSE(native.block().midpointActive[slot]);
+            ASSERT_EQ(projected.clock(slot).counter,native.clock(slot).counter);
+        }
+        const auto view=synth1x::render::receiverLfos(&projected.block(),0,settings.lfos[0],settings.lfos[1]);
+        for(int i=0;i<n;++i)
+        {
+            const int tick=(square.counter+i)%square.period;
+            const double shared=tick<square.period/2 ? 640. : -640.;
+            const double phase=(smooth.counter+i+.5)/smooth.period;
+            const double second=target.previous+(target.current-target.previous)*phase;
+            const auto pitch=OscillatorAudioRenderer::pitchAt(view,i);
+            ASSERT_EQ(pitch[0],shared);
+            ASSERT_NEAR(pitch[1],shared+second,.0002);
+            crossedHeldEdge|=native.block().controls[0][i]!=shared;
+        }
+    }
+    EXPECT_TRUE(crossedHeldEdge);
+    EXPECT_NE(native.randomState().random.state,seed);
+}
+
+TEST(ModulationBehavior, PitchFollowsTheCurrentWaveAndClearsProjectionAtZeroDepth)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pitchReceiver=true;
+    settings.lfos[0].on=false;
+    auto& lfo=settings.lfos[1];
+    lfo.amount=64.f/127;
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    runtime.applyHistory({LfoHistoryEvent::Kind::RandomEdit,49,64},120);
+    runtime.setOversamplingFactor(8);
+    for(int wave:{3,4,5,0})
+    {
+        SCOPED_TRACE(wave);
+        lfo.wave=1;
+        advance(runtime,settings);
+        lfo.wave=wave;
+        if(wave==0)lfo.amount=0.f;
+        else runtime.applyHistory({LfoHistoryEvent::Kind::RandomEdit,47,wave-1},120);
+        const auto random=runtime.randomState().random.state;
+        const auto target=runtime.randomState().targets[1];
+        const auto clock=runtime.clock(1);
+        advance(runtime,settings);
+        EXPECT_EQ(runtime.randomState().random.state,random);
+        const auto& block=runtime.block();
+        EXPECT_EQ(block.midpointActive[1],wave!=0);
+        const auto view=synth1x::render::receiverLfos(&block,0,settings.lfos[0],lfo);
+        for(int i=0;i<64;++i)
+        {
+            const double cycle=(clock.counter+i+.5)/clock.period;
+            const double expected=wave==5
+                ? target.previous+(target.current-target.previous)*cycle : block.controls[1][i];
+            EXPECT_NEAR(OscillatorAudioRenderer::pitchAt(view,i)[1],expected,.0001);
+        }
+    }
+}
+
+TEST(ModulationBehavior, SharedPulseWidthsMatchPerVoiceMappingAndRespectHeldSteps)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pulseWidthReceiver=true;
+    settings.sharedPulseWidth=1.f;
+    for(auto& lfo:settings.lfos)
+    {
+        lfo.dest=synth1x::LfoDestination::PulseWidth;
+        lfo.amount=16.f/127;
+    }
+    settings.lfos[0].wave=3;
+    settings.lfos[1].wave=1;
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    for(int factor:{2,4,8,16,1})
+    {
+        runtime.setOversamplingFactor(factor);
+        runtime.beginChunk(400);
+        runtime.renderSpan(405,18,settings);
+        const auto& block=runtime.block();
+        const auto view=synth1x::render::receiverLfos(&block,405,settings.lfos[0],settings.lfos[1]);
+        if(factor==1)
+        {
+            EXPECT_EQ(view.pulseEndpoints,nullptr);
+            EXPECT_EQ(view.pulseWidths,nullptr);
+            continue;
+        }
+        ASSERT_NE(view.pulseEndpoints,nullptr);
+        ASSERT_NE(view.pulseWidths,nullptr);
+        for(int i=0;i<18;++i)
+        {
+            // With a width dial of 127, each modulation unit maps to eight bins.
+            EXPECT_GE(view.pulseEndpoints[2*i+1],view.values[0][i]-16.f);
+            EXPECT_LE(view.pulseEndpoints[2*i+1],view.values[0][i]+16.f);
+            for(int step=0;step<factor;++step)
+            {
+                const auto width=view.pulseWidths[i*factor+step];
+                const float u=float(step+1)/factor;
+                const float value=(1-u)*view.pulseEndpoints[2*i]+u*view.pulseEndpoints[2*i+1];
+                EXPECT_NEAR(width.low+width.fraction,1024.f+8.f*value,.0003f);
+            }
+        }
+    }
+    runtime.setOversamplingFactor(8);
+    advance(runtime,settings);
+    ASSERT_TRUE(runtime.block().pulseProjectionActive);
+    settings.lfos[1].amount=0.f;
+    advance(runtime,settings);
+    EXPECT_FALSE(runtime.block().pulseProjectionActive);
+    EXPECT_EQ(runtime.block().sharedPulseFactor,0);
+}
+
+TEST(ModulationBehavior, SharedPulseWidthFollowsBothSidesOfControlKnots)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pulseWidthReceiver=true;
+    settings.lfos[1].on=false;
+    auto& lfo=settings.lfos[0];
+    lfo.dest=synth1x::LfoDestination::PulseWidth;
+    lfo.wave=1;
+    lfo.speed=1.f;
+    lfo.amount=1.f;
+    for(float dial:{0.f,39.f,65.25f,127.f})
+    {
+        settings.sharedPulseWidth=dial/127.f;
+        SharedModulationRuntime runtime;
+        prepare(runtime,settings);
+        runtime.setOversamplingFactor(8);
+        for(int chunk=0;chunk<8;++chunk)
+        {
+            advance(runtime,settings);
+            const auto& block=runtime.block();
+            ASSERT_EQ(block.sharedPulseFactor,8);
+            for(int i=0;i<64;++i)
+            {
+                const auto width=block.pulseWidths[8*i+7];
+                const float expected=ModulationEnvelope::pulseWidthForDial(
+                    fractionalDial(settings.sharedPulseWidth),block.pulseEndpoints[2*i+1]);
+                EXPECT_FLOAT_EQ(width.low+width.fraction,expected);
+            }
+        }
+    }
+}
+
+TEST(ModulationBehavior, FilterAndPulseFollowBothClocksAndKeepNativeRandomHistory)
+{
+    using namespace synth1x::dsp;
+    using synth1x::LfoDestination;
+    constexpr int factor=4;
+    for(auto dest:{LfoDestination::Filter,LfoDestination::PulseWidth})
+    for(auto [first,second]:{std::pair{3,3},std::pair{4,4},std::pair{5,5},std::pair{3,5},std::pair{5,4}})
+    {
+        SCOPED_TRACE(static_cast<int>(dest));
+        SCOPED_TRACE(first);
+        SCOPED_TRACE(second);
+        const bool filter=dest==LfoDestination::Filter;
+        auto settings=sharedSettings();
+        settings.filterReceiver=filter;
+        settings.pulseWidthReceiver=!filter;
+        settings.sharedPulseWidth=.5f;
+        settings.lfos[0]={true,first,dest,1.f,1.f,false,true};
+        settings.lfos[1]={true,second,dest,109.f/127,1.f,false,true};
+        LfoHistoryEvent load;
+        load.kind=LfoHistoryEvent::Kind::Load;
+        load.randomAdmitted=true;
+        const int route=filter ? 3 : 5;
+        load.randomControls={{{route,first-1,127},{route,second-1,127}}};
+        SharedModulationRuntime base,projected;
+        for(auto* runtime:{&base,&projected})
+        {
+            runtime->applyHistory(load,120);
+            prepare(*runtime,settings);
+        }
+        projected.setOversamplingFactor(factor);
+        for(int i=0;i<128;++i)
+        {
+            base.beginChunk(0);
+            projected.beginChunk(0);
+            for(int offset=0;offset<64;)
+            {
+                const int n=base.randomBoundary(64-offset,settings);
+                ASSERT_EQ(n,projected.randomBoundary(64-offset,settings));
+                ASSERT_GT(n,0);
+                const LfoClock clocks[]{base.clock(0),base.clock(1)};
+                const auto targets=base.randomState().targets;
+                base.renderSpan(offset,n,settings);
+                projected.renderSpan(offset,n,settings);
+                const auto& block=projected.block();
+                ASSERT_FALSE(base.block().filterProjectionActive || base.block().pulseProjectionActive);
+                ASSERT_EQ(block.filterProjectionActive,filter);
+                ASSERT_EQ(block.sharedPulseFactor,block.pulseProjectionActive ? factor : 0);
+                if(first==4 && second==4)ASSERT_FALSE(block.pulseProjectionActive);
+                ASSERT_EQ(block.controls,base.block().controls);
+                ASSERT_EQ(block.controlRemaining,base.block().controlRemaining);
+                ASSERT_EQ(projected.randomState().random.state,base.randomState().random.state);
+
+                // Evaluate each slot at the internal sample time before its next draw.
+                const auto value=[&](int slot,int frame,double fraction) {
+                    const int wave=settings.lfos[slot].wave;
+                    const int period=clocks[slot].period;
+                    const int tick=(clocks[slot].counter+frame)%period;
+                    if(wave==3)return tick<period/2 ? (filter ? 1024. : 128.) : (filter ? 0. : -128.);
+                    const auto& target=targets[slot];
+                    if(wave==4)return double(target.current);
+                    return target.previous+(target.current-target.previous)*((tick+fraction)/period);
+                };
+                const auto& ends=filter ? block.filterEndpoints : block.pulseEndpoints;
+                const bool active=filter || block.pulseProjectionActive;
+                for(int frame=0;frame<n;++frame)
+                {
+                    const int index=offset+frame;
+                    const float held=block.controls[0][index]+block.controls[1][index];
+                    const double start=active ? ends[2*index] : held;
+                    const double end=active ? ends[2*index+1] : held;
+                    for(int step=0;step<factor;++step)
+                    {
+                        const double fraction=double(step)/factor;
+                        const double expected=value(0,frame,fraction)+value(1,frame,fraction);
+                        ASSERT_NEAR(start+(end-start)*(step+1)/factor,expected,.0004);
+                    }
+                }
+                offset+=n;
+            }
+        }
+    }
+}
+
+TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSpans)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.filterReceiver=true;
+    settings.hostBpm=60;
+    auto& lfo=settings.lfos[1];
+    lfo.dest=synth1x::LfoDestination::Filter;
+    lfo.tempoSync=true;
+    lfo.speed=0.f;
+    settings.pitchReceiver=true;
+    settings.lfos[0]=lfo;
+    settings.lfos[0].dest=synth1x::LfoDestination::Oscillator2;
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    runtime.setOversamplingFactor(16);
+    advance(runtime,settings);
+    ASSERT_GT(runtime.clock(1).period,1<<21);
+    advance(runtime,settings);
+    const auto& block=runtime.block();
+    EXPECT_FALSE(block.midpointActive[0]);
+    ASSERT_TRUE(block.filterProjectionActive);
+    for(int i=0;i<64;++i)
+    {
+        EXPECT_EQ(block.filterEndpoints[2*i],block.controls[1][i]);
+        EXPECT_EQ(block.filterEndpoints[2*i+1],block.controls[1][i]);
+    }
+    lfo.amount=0.f;
+    advance(runtime,settings);
+    EXPECT_FALSE(block.filterProjectionActive);
+    lfo.amount=1.f;
+    advance(runtime,settings);
+    EXPECT_TRUE(block.filterProjectionActive);
+    runtime.setOversamplingFactor(1);
+    advance(runtime,settings);
+    EXPECT_FALSE(block.filterProjectionActive);
 }
 
 TEST(ModulationBehavior, FractionalSharedDepthChangesSignalsWithoutChangingClocksOrRandomHistory)
@@ -445,6 +858,148 @@ TEST(ModulationBehavior, SilentTailFragmentsDoNotChangeRetainedPhysicalOscillato
     }
 }
 
+TEST(AmplitudeInputs, SubstepsFollowTheWaveWithoutChangingTheNativeGainOrClock)
+{
+    using namespace synth1x::dsp;
+    constexpr int factor=8;
+    for(int wave:{0,1,2,3,4,5})
+    {
+        SCOPED_TRACE(wave);
+        SharedModulationSettings settings;
+        settings.lfos[0]={true,wave,synth1x::LfoDestination::Amplitude,64.f/127,1.f,false,true};
+        SharedModulationRuntime native,projected;
+        projected.setOversamplingFactor(factor);
+        const bool reset=wave==2 || wave==3;
+        for(auto* runtime:{&native,&projected})
+        {
+            if(wave>=4)
+            {
+                LfoHistoryEvent load;
+                load.kind=LfoHistoryEvent::Kind::Load;
+                load.randomAdmitted=true;
+                load.randomControls={{{4,wave-1,127},{1,0,0}}};
+                runtime->applyHistory(load,120);
+            }
+            prepare(*runtime,settings);
+            advance(*runtime,settings);
+            advance(*runtime,settings);
+            const auto& clock=runtime->clock(0);
+            ASSERT_EQ(clock.currentHz,clock.targetHz);
+            runtime->trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
+            // Start the held saw/square query at full attenuation, one frame before reset.
+            for(int left=reset ? clock.period-1 : 12;left>0;left-=64)
+                runtime->renderSpan(0,std::min(left,64),settings);
+            runtime->renderSpan(0,2,settings);
+        }
+        const auto base=synth1x::render::receiverLfos(&native.block(),0,settings.lfos[0],settings.lfos[1]);
+        const auto view=synth1x::render::receiverLfos(&projected.block(),0,settings.lfos[0],settings.lfos[1]);
+        EXPECT_EQ(base.ampEndpoints[0],nullptr);
+        ASSERT_NE(view.ampEndpoints[0],nullptr);
+        EXPECT_EQ(projected.clock(0).counter,native.clock(0).counter);
+        EXPECT_EQ(projected.randomState().random.state,native.randomState().random.state);
+
+        AmplitudeEnvelope env;
+        env.setParameters(0,0,2048,0);
+        env.noteOn();
+        float unity;
+        env.render(&unity,1);
+        ASSERT_EQ(unity,1.f);
+        auto oversampled=env;
+        float held[2],first[2],step[2];
+        const auto a=AmplitudeBlockRenderer::render({},base,env,2,held);
+        const auto b=AmplitudeBlockRenderer::render({},view,oversampled,2,first,step,factor);
+        EXPECT_EQ(oversampled.readGainState(),env.readGainState());
+        EXPECT_EQ(b.signalDispatched,a.signalDispatched);
+        EXPECT_EQ(b.advanceEffectClock,a.advanceEffectClock);
+        if(reset)
+        {
+            ASSERT_EQ(held[1],0.f);
+            EXPECT_NEAR(first[1],1.f,1e-6);
+        }
+        if(wave==3)
+        {
+            // A block can begin with the VCA already at zero. A square edge
+            // within that held span must still reach the decimator.
+            const auto closed=AmplitudeBlockRenderer::render({},base,env,2,held);
+            const auto edge=AmplitudeBlockRenderer::render({},view,oversampled,2,first,step,factor);
+            EXPECT_FALSE(closed.signalDispatched);
+            EXPECT_TRUE(edge.signalDispatched);
+            EXPECT_EQ(edge.advanceEffectClock,closed.advanceEffectClock);
+            EXPECT_EQ(oversampled.readGainState(),env.readGainState());
+        }
+        const int period=native.clock(0).period;
+        const auto& target=native.randomState().targets[0];
+        for(int i=0;i<2;++i)for(int sub=0;sub<factor;++sub)
+        {
+            const double t=(reset ? (period-1+i)%period : 12+i)+double(sub)/factor;
+            double gain;
+            switch(wave)
+            {
+                case 0: gain=.5*(1+std::sin(2*std::numbers::pi*t/period));break;
+                case 1: gain=t/(period/2);break;
+                case 2: gain=1-t/period;break;
+                case 3: gain=t<period/2 ? 1 : 0;break;
+                case 4: gain=target.current/2048.;break;
+                default: gain=1-(target.current+(target.previous-target.current)*t/period)/2048.;break;
+            }
+            EXPECT_NEAR(first[i]+sub*step[i],gain,2e-6)<<i<<'/'<<sub;
+        }
+    }
+}
+
+TEST(AmplitudeInputs, ASettledSineMuteKeepsTheGainAndEffectClockSilent)
+{
+    using namespace synth1x::dsp;
+    LfoBlock block;
+    block.controls[0][0]=2048;
+    block.controlRemaining[0][0]=1;
+    block.sineAmplitudeMute[0][0]=true;
+    block.ampProjected[0]=true;
+    block.ampEndpoints[0][0]=2048;
+    block.ampEndpoints[0][1]=2047.5f;
+    const auto view=synth1x::render::receiverLfos(&block,0,{true,0,synth1x::LfoDestination::Amplitude},{});
+    AmplitudeEnvelope env;
+    env.setParameters(0,0,2048,0);
+    env.noteOn();
+    float gain,step;
+    const auto ramp=AmplitudeBlockRenderer::render({},view,env,1,&gain,&step,8);
+    EXPECT_TRUE(ramp.advanceEffectClock);
+    const auto mute=AmplitudeBlockRenderer::render({},view,env,1,&gain,&step,8);
+    EXPECT_FALSE(mute.signalDispatched);
+    EXPECT_FALSE(mute.advanceEffectClock);
+    EXPECT_EQ(gain,0.f);
+    EXPECT_EQ(step,0.f);
+}
+
+TEST(AmplitudeInputs, BothProjectedSlotsFollowTheGainRampThroughALiveEdit)
+{
+    using namespace synth1x::dsp;
+    constexpr int frames=8,factor=4;
+    LfoBlock block;
+    for(int slot=0;slot<2;++slot)
+    {
+        block.ampProjected[slot]=true;
+        block.ampEndpoints[slot].fill(1024.f);
+        block.controls[slot].fill(1024.f);
+        block.controlRemaining[slot][0]=frames;
+    }
+    const synth1x::LfoSettings lfo{true,0,synth1x::LfoDestination::Amplitude};
+    const auto view=synth1x::render::receiverLfos(&block,0,lfo,lfo);
+    AmplitudeEnvelope env;
+    env.setParameters(0,0,2048,0);
+    env.noteOn();
+    float gain[frames],step[frames];
+    AmplitudeBlockRenderer::render({},view,env,frames,gain,step,factor);
+    ASSERT_EQ(gain[frames-1],.25f);
+    env.setGainFactors(1.f,0.f);
+    AmplitudeBlockRenderer::render({},view,env,frames,gain,step,factor);
+    // Both slots still halve the gain as the envelope moves to its new target.
+    EXPECT_NEAR(gain[0]+1.5f*step[0],.25f*7/8,1e-6f);
+    EXPECT_LT(step[0],0.f);
+    EXPECT_EQ(gain[frames-1],0.f);
+    EXPECT_EQ(step[frames-1],0.f);
+}
+
 TEST(AmplitudeInputs, GainHorizonRetainsProgressAndCanBeInterruptedByANewTarget)
 {
     const auto render=[](int block)
@@ -516,6 +1071,60 @@ TEST(AmplitudeInputs, RepeatedGainSpansStopAtTheDeclaredEventBoundary)
     EXPECT_EQ(actual.getLevel(),expected.getLevel());
 }
 
+TEST(ModulationInputs, UnisonSharesMidpointFmTargetsUntilTheEnvelopeEnds)
+{
+    using namespace synth1x::dsp;
+    OscillatorControlSettings config;
+    config.envelopeFm=config.fmLfo=true;
+    config.fmAmount=32.f/127.f;
+    FilterEnvelope envelope;
+    envelope.configure(2,4,64.f,0,0,false,true);
+    envelope.noteOn();
+    const auto ramp=envelope.modulationRamp();
+    VoiceControlBuffer held{},lfo{};
+    VoiceSpanBuffer spans{};
+    constexpr int frames=8;
+    for(int i=0;i<frames;++i)
+    {
+        spans[i]=frames-i;
+        lfo[i]=i<4 ? 2.f : -3.f;
+    }
+    ReceiverLfoView view;
+    view.available=true;
+    view.receivers[0]={true,synth1x::LfoDestination::Fm};
+    view.values[0]=lfo.data();
+    view.remaining[0]=spans.data();
+    OscillatorControlRenderer::FmTargets targets;
+    FrequencyModulation first;
+    FmControlBuffer output{};
+    OscillatorControlRenderer::fm(config,view,first,frames,held,spans,output,nullptr,nullptr,&ramp,&targets);
+    // Sample a two-frame linear attack and four-frame linear decay at their midpoints.
+    const std::array<int,6> expected{16,48,56,40,24,8};
+    ASSERT_EQ(targets.count,int(expected.size()));
+    for(int i=0;i<targets.count;++i)
+        EXPECT_EQ(targets.depth[i],FrequencyModulation::depth(32,expected[i]+int(lfo[i])));
+
+    FrequencyModulation second;
+    second.settle=false;
+    second.current=second.target=4096.;
+    second.elapsed=32;
+    auto isolated=second;
+    FmControlBuffer reference{};
+    // Beyond the projected segment each core still consumes its own held input.
+    held[6]=held[7]=7.f;
+    OscillatorControlRenderer::fm(config,view,second,frames,held,spans,output,nullptr,nullptr,&ramp,&targets);
+    OscillatorControlRenderer::fm(config,view,isolated,frames,held,spans,reference,nullptr,nullptr,&ramp);
+    EXPECT_EQ(output[0].depth,4096.f);
+    for(int i=0;i<frames;++i)
+    {
+        EXPECT_EQ(output[i].depth,reference[i].depth);
+        EXPECT_EQ(output[i].targetActive,reference[i].targetActive);
+    }
+    EXPECT_EQ(second.target,FrequencyModulation::depth(32,4));
+    EXPECT_EQ(second.current,isolated.current);
+    EXPECT_EQ(second.remaining,isolated.remaining);
+}
+
 TEST(ModulationInputs, RingRetainsPhysicalFmSlewAndResumesWhenDisabled)
 {
     using namespace synth1x::dsp;
@@ -580,4 +1189,31 @@ TEST(ModulationInputs, GlidePublishesNestedFmDispatchSpansWithoutChangingPitch)
     OscillatorControlRenderer::fm(config,{},fm,64,envelope,spans,actual);
     for(int i=0;i<64;++i)EXPECT_EQ(actual[i].depth,manual[i]);
     EXPECT_EQ(fm.elapsed,expectedFm.elapsed);EXPECT_EQ(fm.remaining,expectedFm.remaining);
+}
+
+TEST(ModulationBehavior, FmMidpointsFollowTheSawWithoutChangingHeldControls)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.fmReceiver=true;
+    auto& lfo=settings.lfos[0];
+    lfo.dest=synth1x::LfoDestination::Fm;
+    lfo.wave=2;
+    lfo.amount=lfo.speed=1.f;
+    SharedModulationRuntime native,projected;
+    prepare(native,settings);
+    prepare(projected,settings);
+    projected.setOversamplingFactor(8);
+    const auto clock=projected.clock(0);
+    advance(native,settings);
+    advance(projected,settings);
+    EXPECT_EQ(native.block().controls,projected.block().controls);
+    EXPECT_FALSE(native.block().midpointActive[0]);
+    ASSERT_TRUE(projected.block().midpointActive[0]);
+    const float depth=LfoShape::DepthCurve(lfo.dest,127.f).projectedDepth();
+    for(int i=0;i<64;++i)
+    {
+        const double tick=(clock.counter+i)%clock.period+.5;
+        EXPECT_FLOAT_EQ(projected.block().oscillatorMidpoints[0][i],depth*float(1.-tick/clock.period));
+    }
 }

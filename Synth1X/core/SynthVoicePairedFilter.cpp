@@ -23,7 +23,7 @@ namespace synth1x
         {
             const float sample=highRate[frame*factor+step];
             float left,right;
-            voice->amplifier.processSample(sample*amplitude[frame],1.f,balance,left,right);
+            voice->amplifier.processSample(sample*(amplitude[frame]+step*gainIncrements[frame]),1.f,balance,left,right);
             voice->audioLeft[offset+step]+=(0.f+left)*gain;
             voice->audioRight[offset+step]+=(0.f+right)*gain;
         }
@@ -46,8 +46,7 @@ namespace synth1x
             for(int i=0;i<count;++i)
             {
                 auto* frame=first.highRate+i*factor;
-                for(int j=0;j<factor;++j)
-                    frame[j]=first.core->filter.process(frame[j],first.cutoff[i]);
+                first.core->filter.renderOversampled(frame,factor,first.cutoffAt(i));
                 first.mixOversampledFrame(i,start);
             }
             first.finish();

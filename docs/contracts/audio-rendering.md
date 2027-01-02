@@ -13,14 +13,32 @@ existing 129 host controls without renumbering them.
 At higher factors, preserve the native oscillator phase words, FM feedback,
 Sync state, stack/sub and oscillator-noise updates at the host rate.
 Reconstruct intermediate waveform reads along the signed phase advance of
-each base frame. For tonal hard Sync with aligned master clocks, zero FM depth
-and Ring disabled, reset the oversampled slave read phase at the master
-crossing and carry the elapsed phase into the next frame. The native slave
-phase still follows the host clock. FM and Ring paths retain their host-boundary
-Sync behavior. Do not infer the advance from the shortest circular phase arc,
-scale the FM depth by the factor, or reset FM history on quality changes.
+each base frame. For tonal hard Sync with aligned master clocks and no active
+FM, reset the oversampled slave read phase at the master crossing and carry
+the elapsed phase into the next frame. Ring bypasses FM even at nonzero FM
+depth, so it uses the same reset unless an earlier FM phase offset remains.
+With active FM, keep the native slave reset and feedback at host boundaries.
+For a single forward wrap, use the signed FM advance to locate the crossing.
+Center the audible OSC2 reset half a host sample after that crossing. Apply
+the full correction up to half the unmodulated OSC1 phase increment in FM
+depth, then fade the timing and phase adjustment linearly to zero at one
+increment. A late reset can fall in the next frame. Discard pending resets
+on a new phase start, a factor change or leaving the FM Sync path. For
+stopped, reversed or multi-cycle motion use the native read trajectory.
+Do not infer the advance from the shortest circular phase arc,
+scale the FM depth by the factor, or reset native FM history on quality changes.
 Oscillator noise holds the base-frame sample without square-root gain scaling.
 The retained discrete FM feedback can already contain aliased components.
+
+Above 1x, use each tonal OSC2 sample to modulate the audible OSC1 phase,
+including Stack and Sub. The native advance already includes the first OSC2
+sample. Integrate the difference from that sample over the internal steps
+and carry the additional phase into the next host frame. With Sync enabled,
+subtract the frame mean instead and keep the incoming correction at the next
+boundary so the extra motion cannot accumulate against the Sync clock.
+Ring and OSC2 noise add no such modulation. Clear the additional phase on
+an explicit phase start or a return to 1x. This intentionally changes the
+sound of some oversampled FM patches while preserving 1x playback.
 
 OSC1 Stack and its sub use the native 2,048-point cycles at host sample
 boundaries. At intermediate phases they read the nearest point in a 16,384-point
@@ -29,21 +47,126 @@ Instances of the same loaded module share the read-only cycles. Pulse uses the
 same saw data as the saw oscillator.
 
 Run the complete per-core filter, limiter and saturation at the internal rate.
-Apply base-rate VCA and pan values to fine samples, sum them, then decimate
+Apply VCA gain and host-rate pan to fine samples, sum them, then decimate
 globally so tails outlive logical voice retirement. Keep the fixed 22 kHz base
 frequency ceiling. Shared noise/RNG and MIDI, ARP, LFO, portamento and all
 FM/cutoff/envelope receivers retain the host cadence. Hold resolved controls
-across each internal audio frame group.
+within each host frame except for the audible refinements described here.
+
+Above 1x, interpolate the VCA gain across each host frame using the existing
+envelope segments. Apply the [projected amplitude LFOs](modulation.md#input-coordinates-and-consumption)
+to the same gain ramp for all six waveforms. Keep square and sample-and-hold
+edges sharp and follow the smoothed random curve between targets. Preserve
+zero envelope levels, settled sine mutes and effect clock timing. Report
+an audible internal step to the output stage even when the held gain is
+still zero. A saw reset or square edge can therefore sound sharper,
+especially at full depth.
+
+Above 1x, use the [projected pitch LFO](modulation.md#input-coordinates-and-consumption)
+at the midpoint of each host frame for all six waveforms. Set the phase
+advance once per frame and use the same LFO pitch for all intermediate
+oscillator reads. Preserve the native control boundaries for FM, glide and
+envelopes. Smoother pitch modulation can make shallow vibrato more
+pronounced than at 1x.
+
+Sample the continuous portamento curve at the same midpoint. Carry its
+fractional distance through a retrigger. For FM amount, combine the projected
+unipolar LFO midpoint with the envelope before applying the usual slew.
+Ring retains the held FM control.
+
+Above 1x, interpolate each core's changing cutoff across the internal samples
+of each host frame. Use the [shared filter LFO projection](modulation.md#input-coordinates-and-consumption)
+for all six waveforms once the cutoff receiver reaches its target. With a
+settled receiver, sample the filter envelope at each host frame boundary
+through its full decay and release. Reuse the previous cutoff endpoint
+except at LFO discontinuities.
+Keep the native envelope and live-edit slew clocks unchanged.
+
+For LP12, HP12 and BP12, interpolate the frequency coefficient. For LP24,
+interpolate the pole, gain and feedback targets before the existing smoothing.
+For Diode, interpolate the cutoff index before computing coefficients.
+Reach the frame's endpoint on the last internal sample in both scalar and
+paired processing.
+
+Above 1x, evaluate the signed Mod Env attack and decay directly at internal
+sample times for tonal OSC2 pitch, FM amount and audible pulse width.
+Use the full configured duration even during long native strides and after
+the native level rounds to zero. Pitch and pulse width use exponential
+decay. FM amount uses linear decay. Keep the 1x control path unchanged.
+
+- For OSC2 pitch, sample the envelope at each internal midpoint. Combine
+  it with the frame's pitch controls, then map each value to Hz with the
+  usual frequency ceiling. Advance OSC2 by the mean frequency. Use the
+  running frequency sum for intermediate phase reads, except in a frame
+  with a Sync reset, where the reset clock determines the read positions.
+- For FM amount, use the envelope at the host frame midpoint to set the
+  target for the existing slew. Map each internal midpoint with the held FM
+  LFO input. Center the depths on the slewed value and limit the deviations
+  to its magnitude. Remove the mean of the resulting extra FM drive
+  before integration so this correction adds no phase carry. Ring bypasses
+  FM. OSC2 noise keeps its native control path.
+- For pulse width, combine the envelope at the end of each internal step
+  with the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
+  at that time, then map the combined control to width. The last step
+  reaches the host frame endpoint.
+
+A retrigger starts the projected attack at the current fractional level.
+Live attack and decay edits preserve the normalized position in the active
+stage. When switching between exponential and linear decay, use the native
+stage and elapsed frames. Once the sweep ends, keep its contribution at
+zero even if the native envelope still holds a nonzero level. Note-off and
+reset clear the projection. Preserve the native envelope clock, restart
+level, release and phase transitions.
+
+Share LFO-only widths across voices. Within one Unison voice, cores with
+identical projected envelopes may reuse envelope levels, common FM targets
+and widths with matching inputs. Reuse FM offsets only when the current
+depths also agree. Keep each core's tuning, glide, FM slew, drive, phase and
+Sync history independent. For any LFO waveform, reuse the held LFO controls
+if both projected endpoints match each slot's held value throughout the span.
+
+For OSC1 (including Stack) and audible OSC2, resolve fractional pulse offsets
+between adjacent points on the 16,384-point saw table at intermediate samples.
+This applies to both static and moving widths. Keep the 2,048-point width grid
+at host sample boundaries and for the OSC2 signal driving FM and Sync correction
+at every step. The oscillator phase interpolation and Stack phase rounding stay
+unchanged.
 
 Output drive uses interpolation/decimation at the selected factor. Run its
-overdrive kernels and tone filters at that rate. At higher factors, the output
-Ring Modulator multiplies the fine samples before decimation, while its
-oscillator state advances at the host rate. Compensate the gain phase for the
-decimator delay and drain FIR tails before pausing the Ring clock on silence.
+overdrive kernels and tone filters at that rate. In all three distortion
+modes above 1x, use Float64 coefficients, history and arithmetic for the
+fixed 100 Hz high-pass (Q 2.3) after the tone low-pass. Round the output
+back to Float32. This keeps the resonance near 105 Hz at high internal
+rates and can change low frequencies compared with earlier oversampled
+playback. Retain the Float32 recurrence at 1x.
+
+At higher factors, the output Ring Modulator multiplies the fine samples
+before decimation, while its oscillator state advances at the host rate.
+Compensate the gain phase for the decimator delay and drain FIR tails
+before pausing the Ring clock on silence.
 Dry Ring and settings near or above host Nyquist use the host-rate path.
-Intentional decimation, compressor, EQ, pan, Delay and Chorus keep their
-host-rate cadence. Keep the interpolation/decimation stage in the output path
-for consistent latency across patches.
+Compress each interpolated phase before decimation. Each phase has its own
+stereo envelope and updates once per host frame with the original attack
+coefficient. Seed all phases from phase zero when the factor changes.
+On silent input, drain the FIRs before resetting the detectors.
+Intentional decimation, Phaser, EQ, pan, Delay and the Chorus modulation clock
+keep their host-rate cadence. Keep the interpolation/decimation stage in the
+output path for consistent latency across patches.
+
+At 1x, Chorus keeps its host-rate linear taps. At higher settings, run its wet
+taps and feedback at twice the host rate, including short flanger settings
+when there is enough delay history. Project the native modulation onto both
+wet phases. Only the main stereo pair feeds back, even in four-voice mode.
+Fit the two eight-frame FIR delays inside the effect delay so the dry path
+and reported latency stay unchanged. If base delay minus 1.05 times the
+modulation extent is below 18 host frames, retain host-rate four-point taps
+where available. Use linear taps at history boundaries and when the fourth
+point would read the current input before nonzero feedback has been written.
+
+Above 1x, keep the write position continuous across Time edits. Share the
+host-frame history between both tap paths. On entry to the twice-rate path,
+hold the current wet taps while the output filter fills. Reset and re-enable
+must discard the previous wet history.
 
 Use prepared linear-phase half-band stages and phase-zero decimation. At
 44.1 kHz, the final voice decimation stage uses 97 taps, and the other stages
@@ -215,8 +338,8 @@ interpolate between those knots without narrowing the running signal. Filter
 coefficient caches include the fractional cutoff coordinate. These changes do not
 remove integer LFO clock counters/sample periods, compatible portamento
 pitch-curve knots or the oscillator phase accumulator. Sine amplitude and pan
-waveform reads retain fractional phase-table coordinates; other sine receivers
-keep their compatible table positions.
+waveform reads retain fractional phase-table coordinates. Other native sine
+receivers keep their compatible table positions.
 
 The native filter base extends the integer-dial cutoff curve for fractional
 edits. Its render adjustment is separate from the fallback cutoff coordinate;
@@ -331,8 +454,8 @@ words preserve integer event/tap boundaries. Tuning uses Float32 table words and
 FMA compensation to avoid prematurely rounding the exponential ratio before its
 frequency product; control inputs and returned frequencies remain Float32. FM source/control integer
 knots resolve through calibrated integer phase words on the exact 1/512 source
-grid before Float64 FM depth interpolation. Audio and FM/Sync use the same
-Float32 oscillator read. Control interpolation retains representable fractions
+grid before Float64 FM depth interpolation. Audio and FM/Sync share the
+native Float32 oscillator read. Control interpolation retains representable fractions
 between compatible integer-dial knots; edits finer than Float32 resolution round
 at the input boundary. There is no sub-float input interpolation or promise that
 every real-valued edit changes a sample.
@@ -408,14 +531,16 @@ downstream phase correction. It multiplies the Float32-converted slew knot delta
 by a Float64 weight before truncating to whole phase units. Fractional deltas
 interpolate between those knots in Float64.
 
-OscillatorSection reads one Float32 audio sample for audio and FM/Sync from the
-same phase and table entries. Prepared tables retain their calibrated Float32
-words. At integer depth coordinates the audible oscillator uses the measured
+At each host frame, OscillatorSection uses the same native OSC2 sample for
+audio and FM/Sync. Prepared tables retain their calibrated Float32 words.
+At integer depth coordinates the host-rate oscillator uses the measured
 phase-product word. Between coordinates it linearly interpolates the two adjacent
 words and accumulates their fractional remainder in Float64. Only the whole
 increment advances the fixed-point oscillator. For a sustained fractional depth,
-the accumulated audible increment follows that interpolated pitch to within one
-phase word. The separate Sync reference uses the original Float32 product.
+the accumulated host-rate increment follows that interpolated pitch to within
+one phase word. The separate Sync reference uses the original Float32 product.
+The additional audible phase described under [optional audio oversampling](#optional-audio-oversampling)
+leaves both of these clocks intact.
 
 OscillatorSection owns this state and a separate local compatible reference phase
 for Sync/slave/noise resets. Advance that reference online with the live compatible

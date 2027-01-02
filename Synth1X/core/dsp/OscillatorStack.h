@@ -10,18 +10,19 @@ namespace synth1x::dsp
 {
     struct OscillatorStack
     {
-        // Stack truncates native coordinates and rounds fine coordinates to the nearest bin.
-        // A native pulse width is at least ten bins; zero selects a direct table read.
         template<unsigned extraBits=0>
-        static float read(const float* table,uint32_t phase,PulseWidthRead::Coordinate width={}) noexcept
+        static float read(const float* table,uint32_t phase) noexcept
         {
-            uint32_t index;
-            if constexpr(extraBits==0)index=WaveTableRead::index(phase);
-            else index=WaveTableRead::nearestIndex<extraBits>(phase);
+            return table[tableIndex<extraBits>(phase)];
+        }
+
+        template<unsigned extraBits=0>
+        static float readPulse(const float* table,uint32_t phase,PulseWidthRead::Coordinate width) noexcept
+        {
+            const auto index=tableIndex<extraBits>(phase);
             const float origin=table[index];
-            if(width.low==0)return origin;
-            return width.fromSaw<false>(origin,[&](uint32_t offset) {
-                return table[(index+(offset<<extraBits))&WaveTableRead::indexMask<extraBits>];
+            return width.onGrid<extraBits>().template fromSaw<false>(origin,[&](uint32_t offset) {
+                return table[(index+offset)&WaveTableRead::indexMask<extraBits>];
             });
         }
 
@@ -38,6 +39,14 @@ namespace synth1x::dsp
             return result;
         }
     private:
+        // Stack truncates native coordinates and rounds fine coordinates to the nearest bin.
+        template<unsigned extraBits>
+        static uint32_t tableIndex(uint32_t phase) noexcept
+        {
+            if constexpr(extraBits==0)return WaveTableRead::index(phase);
+            else return WaveTableRead::nearestIndex<extraBits>(phase);
+        }
+
         // Compatible tuning knots are source coordinates, not audio storage.
         static float depthKnot(int dial) noexcept
         {return static_cast<float>(dial)*(1.0f/127.0f)*20.0f;}

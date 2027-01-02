@@ -3,6 +3,7 @@
 #include "DecimatorKernel.h"
 #include "EffectSettings.h"
 #include "OverdriveKernel.h"
+#include "OversamplingSettings.h"
 #include "RingModulatorKernel.h"
 #include <algorithm>
 #include <array>
@@ -20,7 +21,7 @@ namespace synth1x::dsp
         void prepare(float rate,bool preserve=false) noexcept
         {
             sampleRate=rate;
-            overdrive.prepare(static_cast<int>(rate*audioFactor),preserve);
+            overdrive.prepare(static_cast<int>(rate*audioFactor),preserve,audioFactor>1);
             if(!preserve)
             {
                 decimator.reset();
@@ -33,9 +34,10 @@ namespace synth1x::dsp
 
         void setOversamplingFactor(int factor) noexcept
         {
-            if(audioFactor==factor)return;
+            if(audioFactor==factor || !OversamplingSettings::valid(factor))return;
             audioFactor=factor;
-            overdrive.prepare(static_cast<int>(sampleRate*factor));
+            overdrive.prepare(static_cast<int>(sampleRate*factor),false,factor>1);
+            compressor.alignPhases();
         }
 
         void setDials(float first,float second,float third) noexcept
@@ -76,7 +78,7 @@ namespace synth1x::dsp
             {
                 case MultiEffectType::Decimator: decimator.process(left,right,count,mix,dry); break;
                 case MultiEffectType::RingModulator: ring.process(left,right,count,mix,dry); break;
-                case MultiEffectType::Compressor: compressor.process(left,right,count); break;
+                case MultiEffectType::Compressor: compressor.process(left,right,count,audioFactor); break;
                 default: break;
             }
             return false;
@@ -89,6 +91,7 @@ namespace synth1x::dsp
                     phase[0],phase[1],ring.phaseStep(),static_cast<float>(decimator.clock())};
         }
 
+        void resetCompressor() noexcept { compressor.reset(); }
         bool canOversampleRing() const noexcept { return mix>0 && ring.canOversample(); }
         std::array<float,2> ringPhase() const noexcept { return ring.phase(); }
         void restoreRingPhase(const std::array<float,2>& phase) noexcept { ring.restorePhase(phase); }

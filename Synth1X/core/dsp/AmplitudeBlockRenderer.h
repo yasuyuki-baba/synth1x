@@ -19,8 +19,10 @@ namespace synth1x::dsp
         // All inputs use physical VCA attenuation coordinates. Keep independent
         // slot products, caller-owned alignment and each source's held spans.
         static Result render(const AmplitudeBlockSettings& config,const ReceiverLfoView& lfos,
-            AmplitudeEnvelope& amplitude,int frames,float* gains)
+            AmplitudeEnvelope& amplitude,int frames,float* gains,float* increments=nullptr,int factor=1)
         {
+            AmplitudeEnvelope::Projection projection{increments,factor,lfos.ampEndpoints};
+            const bool oversampled=increments && factor>1;
             Result result;
             for(int offset=0;offset<frames;)
             {
@@ -44,7 +46,7 @@ namespace synth1x::dsp
                     }
                 }
                 amplitude.setModulation(control[0],control[1],clockMute);
-                amplitude.render(gains+config.gainOffset+offset,count,horizon);
+                amplitude.render(gains+config.gainOffset+offset,count,horizon,oversampled ? &projection : nullptr);
                 result.signalDispatched = result.signalDispatched || !amplitude.wasSilent();
                 result.advanceEffectClock = result.advanceEffectClock || amplitude.shouldAdvanceEffectClock();
                 offset+=count;

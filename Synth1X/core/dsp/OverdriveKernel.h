@@ -4,6 +4,7 @@
 #include <cmath>
 #include "BiasedOverdriveKernel.h"
 #include "StereoFloat.h"
+#include "DoublePair.h"
 #if defined(SYNTH1X_STEREO_STRICT_FP) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize ("fp-contract=off")
@@ -52,10 +53,52 @@ namespace synth1x::dsp
                 a1=(cosine*-2.0f)*reciprocal;a2=(1.0f-alpha)*reciprocal;
             }
         };
-    public:
-        void prepare(int rate,bool preserve=false) noexcept
+
+        // At high internal rates the poles of the 100 Hz high-pass are very
+        // close to unity. Keep both the coefficients and history in double.
+        struct HighPass
         {
-            sampleRate=rate;if(!preserve){filters={};silentFrames=0;}
+            double b0{},a1{},a2{};
+            std::array<double,2> x1{},x2{},y1{},y2{};
+            void configure(int rate) noexcept
+            {
+                const double omega=6.283185307179586*100./rate;
+                const double cosine=std::cos(omega),alpha=std::sin(omega)/(2.*2.3);
+                const double scale=1./(1.+alpha);
+                b0=(1.+cosine)*.5*scale;
+                a1=-2.*cosine*scale;
+                a2=(1.-alpha)*scale;
+            }
+            template<class T>
+            static T step(T x,T& x1,T& x2,T& y1,T& y2,T b0,T a1,T a2) noexcept
+            {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+                // Factor out b0 before applying the two zeros at DC.
+                const T y=((x-x1)+(x2-x1))*b0-a1*y1-a2*y2;
+                x2=x1;x1=x;y2=y1;y1=y;
+                return y;
+            }
+            float process(float x,int i) noexcept
+            {
+                return static_cast<float>(step(double(x),x1[i],x2[i],y1[i],y2[i],b0,a1,a2));
+            }
+        };
+        HighPass precise;
+        bool highRate=false;
+        float finish(float sample,int channel) noexcept
+        {
+            const float x=filters[0].process(sample,channel);
+            return highRate ? precise.process(x,channel) : filters[1].process(x,channel);
+        }
+    public:
+        void prepare(int rate,bool preserve=false,bool oversampled=false) noexcept
+        {
+            sampleRate=rate;highRate=oversampled;
+            if(!preserve){filters={};precise={};silentFrames=0;}
+            if(highRate)precise.configure(rate);
+            else filters[1].configure(100.0f,2.3f,sampleRate,true);
             overdriveOne.prepare(rate,preserve);configureFilters();
         }
         void setDials(float first,float second,float third) noexcept
@@ -103,12 +146,12 @@ namespace synth1x::dsp
             {
                 const float l=silent ? 0.0f : left[i];
                 const float shapedLeft=type==0 ? overdriveOne.process(l*drive,0)*(level*normalizationOne) : shape(l);
-                left[i]=filters[1].process(filters[0].process(shapedLeft,0),0);
+                left[i]=finish(shapedLeft,0);
                 if(right)
                 {
                     const float r=silent ? 0.0f : right[i];
                     const float shapedRight=type==0 ? overdriveOne.process(r*drive,1)*(level*normalizationOne) : shape(r);
-                    right[i]=filters[1].process(filters[0].process(shapedRight,1),1);
+                    right[i]=finish(shapedRight,1);
                 }
             }
             return false;
@@ -148,28 +191,56 @@ namespace synth1x::dsp
 #if SYNTH1X_STEREO_SIMD
         struct StereoBiquad
         {
+            Biquad& state;
             StereoFloat x1,x2,y1,y2,b0,b1,b2,a1,a2;
-            explicit StereoBiquad(const Biquad& filter)
-                :x1(filter.x1[0],filter.x1[1]),x2(filter.x2[0],filter.x2[1]),
+            explicit StereoBiquad(Biquad& filter)
+                :state(filter),x1(filter.x1[0],filter.x1[1]),x2(filter.x2[0],filter.x2[1]),
                  y1(filter.y1[0],filter.y1[1]),y2(filter.y2[0],filter.y2[1]),
                  b0(filter.b0),b1(filter.b1),b2(filter.b2),a1(filter.a1),a2(filter.a2) {}
             StereoFloat process(StereoFloat input)
             {
                 return Biquad::step(input,x1,x2,y1,y2,b0,b1,b2,a1,a2);
             }
-            void save(Biquad& filter) const
+            void save() const
             {
-                filter.x1=x1.read();filter.x2=x2.read();filter.y1=y1.read();filter.y2=y2.read();
+                state.x1=x1.read();state.x2=x2.read();state.y1=y1.read();state.y2=y2.read();
+            }
+        };
+
+        struct StereoHighPass
+        {
+            HighPass& state;
+            DoublePair x1,x2,y1,y2,b0,a1,a2;
+            explicit StereoHighPass(HighPass& filter)
+                :state(filter),x1(filter.x1[0],filter.x1[1]),x2(filter.x2[0],filter.x2[1]),
+                 y1(filter.y1[0],filter.y1[1]),y2(filter.y2[0],filter.y2[1]),
+                 b0(filter.b0),a1(filter.a1),a2(filter.a2) {}
+            StereoFloat process(StereoFloat input)
+            {
+                const auto samples=input.read();
+                const auto output=HighPass::step(DoublePair(samples[0],samples[1]),x1,x2,y1,y2,b0,a1,a2).read();
+                return StereoFloat(static_cast<float>(output[0]),static_cast<float>(output[1]));
+            }
+            void save() const
+            {
+                state.x1=x1.read();state.x2=x2.read();state.y1=y1.read();state.y2=y2.read();
             }
         };
 
         template<int type>
         void processStereo(float* left,float* right,int count,bool silent) noexcept
         {
+            if(highRate)processStereoBlock<type>(left,right,count,silent,StereoHighPass(precise));
+            else processStereoBlock<type>(left,right,count,silent,StereoBiquad(filters[1]));
+        }
+
+        template<int type,class Filter>
+        void processStereoBlock(float* left,float* right,int count,bool silent,Filter high) noexcept
+        {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            StereoBiquad low(filters[0]),high(filters[1]);
+            StereoBiquad low(filters[0]);
             const StereoFloat drivePair(drive),gainPair(level*normalization);
             auto state=overdriveOne.stereoState();
             const float biasedGain=level*normalizationOne;
@@ -192,7 +263,7 @@ namespace synth1x::dsp
                 right[i]=output[1];
             }
             if constexpr(type==0)overdriveOne.saveStereoState(state);
-            low.save(filters[0]);high.save(filters[1]);
+            low.save();high.save();
         }
 #endif
 
@@ -201,7 +272,6 @@ namespace synth1x::dsp
             const float frequency=static_cast<float>(std::exp(std::log(40.0)*(tone*(1.0/127.0)))*400.0);
             // Keep the resonant low-pass below Nyquist, including at 32 kHz.
             filters[0].configure(std::min(frequency,0.49f*sampleRate),3.0f,sampleRate,false);
-            filters[1].configure(100.0f,2.3f,sampleRate,true);
         }
         int sampleRate=44100,silentFrames=0;float tone=64;
         float drive=1,normalization=1,normalizationOne=1,level=1;

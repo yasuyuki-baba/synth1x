@@ -59,7 +59,6 @@ namespace synth1x
 
         if (sampleRate > 0) {
             amplifier.prepare (spec);
-            dsp::ModulationEnvelope::prepare();
             dsp::FrequencyModulation::prepare();
         }
 

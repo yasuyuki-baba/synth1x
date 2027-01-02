@@ -44,12 +44,13 @@ namespace synth1x::dsp
             f=std::min(coefficient,limit);
             gain=static_cast<float>(1.0-static_cast<double>(r)*.7);
         }
-        float process (float input,int mode=0) noexcept
+        float process (float input,int mode=0) noexcept { return processAt(input,mode,f); }
+        float processAt(float input,int mode,float frequency) noexcept
         {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            const float output=step(input,low,band,f,damping,gain,mode);
+            const float output=step(input,low,band,frequency,damping,gain,mode);
             return clipping ? std::clamp(output,-20.0f,20.0f) : output;
         }
 #if SYNTH1X_STEREO_SIMD
@@ -57,16 +58,23 @@ namespace synth1x::dsp
         void processPair(StateVariableFilter& other,const float* first,const float* second,
                          int frames,int mode,WriteFrame write) noexcept
         {
+            const StereoFloat frequency(f,other.f);
+            processPairAt(other,first,second,frames,mode,write,[frequency](int) {return frequency;});
+        }
+        template<class WriteFrame,class Frequency>
+        void processPairAt(StateVariableFilter& other,const float* first,const float* second,
+                           int frames,int mode,WriteFrame write,Frequency frequency) noexcept
+        {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
-            const StereoFloat frequency(f,other.f),decay(damping,other.damping),scale(gain,other.gain);
+            const StereoFloat decay(damping,other.damping),scale(gain,other.gain);
             StereoFloat lows(low,other.low),bands(band,other.band);
             const bool clipOutput=clipping || other.clipping;
             const auto clip=StereoFloat::mask(clipping,other.clipping);
             for(int frame=0;frame<frames;++frame)
             {
-                auto output=step(StereoFloat(first[frame],second[frame]),lows,bands,frequency,decay,scale,mode);
+                auto output=step(StereoFloat(first[frame],second[frame]),lows,bands,frequency(frame),decay,scale,mode);
                 if(clipOutput)
                     output=StereoFloat::select(clip,output.clamped(-20.0f,20.0f),output);
                 const auto samples=output.read();
