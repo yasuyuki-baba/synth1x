@@ -89,21 +89,21 @@ neutral. No normalized signal projection or second per-slot consumption route
 remains. Filter/FM inputs enter before transfer/slew, pitch composes before the
 common pitch curve, and pulse composes with the physical oscillator envelope.
 
-Above 1x, project sine, triangle and saw modulation from the shared phase
-and period before advancing each clock. Sum the slots separately for
-unipolar filter cutoff and bipolar pulse width. For pitch, evaluate a
-bipolar midpoint per slot and host frame so OSC2 can receive both pitch
+Above 1x, project all six LFO waveforms for filter cutoff, pulse width and
+amplitude from the shared phase and period before advancing each clock.
+Sum the slots separately for unipolar cutoff and bipolar pulse width.
+For amplitude, multiply the two independent gain factors at the VCA.
+At a saw reset, the first internal sample uses the positive peak of the
+cutoff and pulse-width LFOs and zero attenuation. Square and sample-and-hold switch
+immediately at their waveform boundaries. For smoothed random, interpolate
+the retained targets in the receiver's native direction at internal sample
+times.
+
+For pitch, evaluate sine, triangle and saw at the midpoint of each host
+frame. Preserve the high side of the saw reset and keep square and both
+random waveforms at their native held values. OSC2 can receive both pitch
 routes while OSC1, Stack and Sub follow only the shared route. Keep the
 original depth knots and apply the pitch curve after combining the controls.
-For filter, pitch and pulse width, preserve the high side of the saw reset
-and keep square and both random waveforms at their native held values.
-
-For amplitude, project each slot's attenuation for all six waveforms.
-Multiply the two gain factors at the VCA. A saw reset starts with zero
-attenuation on the first internal sample. Square and sample-and-hold
-switch immediately at their waveform boundaries. For smoothed random,
-interpolate the retained targets in the native attenuation direction at
-the internal sample times.
 
 Use the projected values for [audible interpolation](audio-rendering.md#optional-audio-oversampling).
 Keep the held sine value when the period would wrap the 32-bit phase word.

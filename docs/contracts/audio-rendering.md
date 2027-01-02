@@ -70,8 +70,9 @@ can make shallow vibrato more pronounced than at 1x.
 
 Above 1x, interpolate each core's changing cutoff across the internal samples
 of each host frame. Use the [shared filter LFO projection](modulation.md#input-coordinates-and-consumption)
-when the cutoff receiver has reached its target. With a steady envelope,
-interpolate between projected cutoff targets at most four host frames apart.
+for all six waveforms once the cutoff receiver reaches its target. With a
+steady envelope, interpolate between projected cutoff targets at most four
+host frames apart.
 Split at envelope changes, receiver boundaries and LFO discontinuities.
 Keep the native envelope and live-edit slew clocks unchanged.
 
@@ -99,7 +100,9 @@ attack with a native stride of one frame uses separate envelope endpoints.
 Longer strides, decay and release keep the native envelope level. Map the
 combined controls to widths before interpolating across the internal samples.
 The last sample reaches the end width. Share the resulting widths across
-voices when no envelope modulates pulse width.
+voices when no envelope modulates pulse width. For any LFO waveform, reuse
+the held LFO controls if both projected endpoints match each slot's held
+value throughout the span.
 
 Use this interpolation for OSC1 (including Stack) and audible OSC2. The
 FM signal and Sync correction keep the original OSC2 width at every step.

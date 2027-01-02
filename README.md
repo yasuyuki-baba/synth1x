@@ -182,7 +182,9 @@ The difference can be easier to hear on high notes with hard sync or
 strong FM, which can generate substantial high-frequency energy. Mellow
 low notes or patches with a low filter cutoff may sound similar across
 settings. Above 1×, smoother pitch modulation can make subtle vibrato
-more noticeable. Fast Mod Env attacks on OSC2 pitch and FM amount also
+more noticeable. Changes in square-wave LFO timing can be especially
+audible when modulating cutoff at high resonance.
+Fast Mod Env attacks on OSC2 pitch and FM amount also
 change within each sample. On patches with distortion, the more precise
 100 Hz high-pass filter can change the bass response. Choose 1× to keep
 the original sound.

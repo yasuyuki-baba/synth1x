@@ -41,7 +41,7 @@ namespace synth1x::dsp
         sharedBlock.sharedPulseFactor=oversamplingFactor;
     }
 
-    // Project smooth modulation from the clock before its native advance. The
+    // Project modulation from the clock before its native advance. The
     // other receivers keep the original held values and dispatch boundaries.
     void SharedModulationRuntime::projectLfo(size_t slot,const SharedModulationSettings& settings,
                                              int offset,int count,float depth) noexcept
@@ -69,7 +69,7 @@ namespace synth1x::dsp
         // dispatcher splits the span before the next draw. Read both endpoints
         // once, including retained targets from before a depth edit.
         float randomStart=0.f,randomDelta=0.f;
-        if(amp && wave>=4)
+        if(!pitch && wave>=4)
         {
             const float dial=fractionalDial(control.amount);
             randomStart=random.query(slot,0,period,1,dial).first;
@@ -114,9 +114,8 @@ namespace synth1x::dsp
             std::fill_n(endpoints,2*count,0.f);
             sharedBlock.filterProjectionActive=true;
         }
-        if(heldShape && !amp)
+        if(wrappedSine)
         {
-            // This includes both random modes. Never query the RNG again.
             const float* held=sharedBlock.controls[slot].data()+offset;
             for(int i=0;i<count;++i)
             {
@@ -126,18 +125,23 @@ namespace synth1x::dsp
             return;
         }
 
-        // A held-only PWM route needs no per-sample width calculation.
-        if(pulse)sharedBlock.pulseProjectionActive=true;
+        // Reuse the native widths while both projected endpoints agree
+        // with the existing control, regardless of waveform.
+        const float* held=sharedBlock.controls[slot].data()+offset;
+        bool movePulse=sharedBlock.pulseProjectionActive;
         if(amp)sharedBlock.ampProjected[slot]=true;
         // The ramp advances before each internal sample. Its first step must
         // land on the current tick, including the high side of a saw reset.
         const double step=1.0/oversamplingFactor;
         int counter=clock.counter;
         const auto sample=[&](double tick) {
-            if(!amp)return value(tick);
-            if(wave==3)return counter<half ? 0.f : depth;
+            if(wave==3)
+            {
+                if(amp)return counter<half ? 0.f : depth;
+                return counter<half ? depth : (filter ? 0.f : -depth);
+            }
             if(wave>=4)return randomStart+randomDelta*static_cast<float>(tick/period);
-            return depth-value(tick);
+            return amp ? depth-value(tick) : value(tick);
         };
         float previous=sample((counter==0 && wave<2 ? period : counter)-step);
         for(int i=0;i<count;++i)
@@ -150,6 +154,7 @@ namespace synth1x::dsp
             }
             else
             {
+                if(pulse && !movePulse)movePulse=previous!=held[i] || end!=held[i];
                 endpoints[2*i]+=previous;
                 endpoints[2*i+1]+=end;
             }
@@ -159,5 +164,6 @@ namespace synth1x::dsp
             if((counter==0 && wave>=2) || (wave==3 && counter==half))
                 previous=sample(counter-step);
         }
+        if(pulse)sharedBlock.pulseProjectionActive=movePulse;
     }
 }

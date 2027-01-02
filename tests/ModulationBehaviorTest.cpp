@@ -17,6 +17,7 @@
 #include <cstring>
 #include <numbers>
 #include <type_traits>
+#include <utility>
 #include <vector>
 namespace
 {
@@ -254,45 +255,84 @@ TEST(ModulationBehavior, SharedPulseWidthFollowsBothSidesOfControlKnots)
     }
 }
 
-TEST(ModulationBehavior, FilterProjectionRetainsBothHeldSlotsAndTheirRandomHistory)
+TEST(ModulationBehavior, FilterAndPulseFollowBothClocksAndKeepNativeRandomHistory)
 {
     using namespace synth1x::dsp;
-    for(int wave:{3,4,5})
+    using synth1x::LfoDestination;
+    constexpr int factor=4;
+    for(auto dest:{LfoDestination::Filter,LfoDestination::PulseWidth})
+    for(auto [first,second]:{std::pair{3,3},std::pair{4,4},std::pair{5,5},std::pair{3,5},std::pair{5,4}})
     {
+        SCOPED_TRACE(static_cast<int>(dest));
+        SCOPED_TRACE(first);
+        SCOPED_TRACE(second);
+        const bool filter=dest==LfoDestination::Filter;
         auto settings=sharedSettings();
-        settings.filterReceiver=true;
-        for(auto& lfo:settings.lfos)
-        {
-            lfo.dest=synth1x::LfoDestination::Filter;
-            lfo.wave=wave;
-            lfo.speed=1.f;
-        }
+        settings.filterReceiver=filter;
+        settings.pulseWidthReceiver=!filter;
+        settings.sharedPulseWidth=.5f;
+        settings.lfos[0]={true,first,dest,1.f,1.f,false,true};
+        settings.lfos[1]={true,second,dest,109.f/127,1.f,false,true};
         LfoHistoryEvent load;
         load.kind=LfoHistoryEvent::Kind::Load;
         load.randomAdmitted=true;
-        load.randomControls={{{3,wave-1,64},{3,wave-1,64}}};
+        const int route=filter ? 3 : 5;
+        load.randomControls={{{route,first-1,127},{route,second-1,127}}};
         SharedModulationRuntime base,projected;
         for(auto* runtime:{&base,&projected})
         {
             runtime->applyHistory(load,120);
             prepare(*runtime,settings);
         }
-        projected.setOversamplingFactor(4);
+        projected.setOversamplingFactor(factor);
         for(int i=0;i<128;++i)
         {
-            advance(base,settings);
-            advance(projected,settings);
-            const auto& block=projected.block();
-            EXPECT_FALSE(base.block().filterProjectionActive);
-            ASSERT_TRUE(block.filterProjectionActive);
-            ASSERT_EQ(block.controls,base.block().controls);
-            ASSERT_EQ(block.controlRemaining,base.block().controlRemaining);
-            ASSERT_EQ(projected.randomState().random.state,base.randomState().random.state);
-            for(int frame=0;frame<64;++frame)
+            base.beginChunk(0);
+            projected.beginChunk(0);
+            for(int offset=0;offset<64;)
             {
-                const float sum=block.controls[0][frame]+block.controls[1][frame];
-                ASSERT_EQ(block.filterEndpoints[2*frame],sum);
-                ASSERT_EQ(block.filterEndpoints[2*frame+1],sum);
+                const int n=base.randomBoundary(64-offset,settings);
+                ASSERT_EQ(n,projected.randomBoundary(64-offset,settings));
+                ASSERT_GT(n,0);
+                const LfoClock clocks[]{base.clock(0),base.clock(1)};
+                const auto targets=base.randomState().targets;
+                base.renderSpan(offset,n,settings);
+                projected.renderSpan(offset,n,settings);
+                const auto& block=projected.block();
+                ASSERT_FALSE(base.block().filterProjectionActive || base.block().pulseProjectionActive);
+                ASSERT_EQ(block.filterProjectionActive,filter);
+                ASSERT_EQ(block.sharedPulseFactor,block.pulseProjectionActive ? factor : 0);
+                if(first==4 && second==4)ASSERT_FALSE(block.pulseProjectionActive);
+                ASSERT_EQ(block.controls,base.block().controls);
+                ASSERT_EQ(block.controlRemaining,base.block().controlRemaining);
+                ASSERT_EQ(projected.randomState().random.state,base.randomState().random.state);
+
+                // Evaluate each slot at the internal sample time before its next draw.
+                const auto value=[&](int slot,int frame,double fraction) {
+                    const int wave=settings.lfos[slot].wave;
+                    const int period=clocks[slot].period;
+                    const int tick=(clocks[slot].counter+frame)%period;
+                    if(wave==3)return tick<period/2 ? (filter ? 1024. : 128.) : (filter ? 0. : -128.);
+                    const auto& target=targets[slot];
+                    if(wave==4)return double(target.current);
+                    return target.previous+(target.current-target.previous)*((tick+fraction)/period);
+                };
+                const auto& ends=filter ? block.filterEndpoints : block.pulseEndpoints;
+                const bool active=filter || block.pulseProjectionActive;
+                for(int frame=0;frame<n;++frame)
+                {
+                    const int index=offset+frame;
+                    const float held=block.controls[0][index]+block.controls[1][index];
+                    const double start=active ? ends[2*index] : held;
+                    const double end=active ? ends[2*index+1] : held;
+                    for(int step=0;step<factor;++step)
+                    {
+                        const double fraction=double(step)/factor;
+                        const double expected=value(0,frame,fraction)+value(1,frame,fraction);
+                        ASSERT_NEAR(start+(end-start)*(step+1)/factor,expected,.0004);
+                    }
+                }
+                offset+=n;
             }
         }
     }
