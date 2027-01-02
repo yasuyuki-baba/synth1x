@@ -176,7 +176,7 @@ namespace synth1x::dsp {
                     });
                 else
                     renderStackLanes<true>(output,count,osc1.getPhaseFixed27(),stackPhases,[&](uint32_t phase) {
-                        return OscillatorStack::read(stackTable,phase,width);
+                        return OscillatorStack::readPulse(stackTable,phase,width);
                     });
                 const float gain=params.osc1Wave==1 ? 0.15f : 0.3f;
                 const auto stackAt=[&](int i) {return output[i]*gain;};
@@ -418,12 +418,15 @@ namespace synth1x::dsp {
                 for(size_t lane=1;lane<phases.size();++lane)value+=read(phases[lane]);
                 return value;
             };
-            float main;
-            if(oversampled && step && fineStack)
-                main=sum([&](uint32_t phase){return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,width);},firstPhase,false);
-            else
-                main=sum([&](uint32_t phase){return OscillatorStack::read(reads.stack,phase,width);},firstPhase,false);
-
+            // Decide once for the root and all eight lanes. Sub always uses direct reads.
+            const auto mainSum=[&]<unsigned bits>(const float* table) {
+                if(!width.low)
+                    return sum([&](uint32_t p){return OscillatorStack::read<bits>(table,p);},firstPhase,false);
+                return sum([&](uint32_t p){return OscillatorStack::readPulse<bits>(table,p,width);},firstPhase,false);
+            };
+            float main=oversampled && step && fineStack
+                ? mainSum.template operator()<WaveTableBank::fineBits>(fineStack)
+                : mainSum.template operator()<0>(reads.stack);
             float sub=0.f;
             if(reads.sub)
             {
@@ -586,22 +589,22 @@ namespace synth1x::dsp {
                 float sub=0.0f;
                 if(stackTable)
                 {
-                    std::array<uint32_t,8> phases;
+                    std::array<uint32_t,8> substepPhases;
                     if constexpr(oversampled)
                     {
                         // Keep phase updates together for SIMD, including muted steps.
-                        for(size_t lane=0;lane<phases.size();++lane)
+                        for(size_t lane=0;lane<substepPhases.size();++lane)
                         {
-                            phases[lane]=(scaledPhases[lane]>>shift)+fmOffset;
+                            substepPhases[lane]=(scaledPhases[lane]>>shift)+fmOffset;
                             scaledPhases[lane]+=laneAdvance[lane];
                         }
                     }
-                    else phases=stackPhases;
                     // At a zero crossing OSC1 can still affect the sign of zero.
                     if(!input.ring && vol1==0.f && second!=0.f)first=0.f;
                     else
                     {
                         const auto width=ramp && firstRead.pulseOffset ? widths[step] : firstRead.widthCoordinate();
+                        const auto& phases=oversampled ? substepPhases : stackPhases;
                         const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
                             firstPhase,subPhase,down,phases,width);
                         first=stack.main;

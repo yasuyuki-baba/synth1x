@@ -282,6 +282,24 @@ TEST(OscillatorRead, MutedTonalOscillatorKeepsSignedZeroAndPhaseThroughUnmute)
     }
 }
 
+TEST(OscillatorRead, DirectAndPulseStackReadsSharePhaseRoundingAtWrap)
+{
+    using namespace synth1x::dsp;
+    constexpr auto bits=synth1x::WaveTableBank::fineBits;
+    constexpr auto density=1u<<bits;
+    std::array<float,2048*density> table;
+    for(size_t i=0;i<table.size();++i)table[i]=static_cast<float>(i);
+
+    // At the last half-bin, native reads truncate while fine reads round to zero.
+    constexpr auto phase=kPhaseScale27-WaveTableRead::phaseStep/(2*density);
+    constexpr PulseWidthRead::Coordinate width{10,.25f};
+    EXPECT_EQ(OscillatorStack::read(table.data(),phase),2047.f);
+    EXPECT_EQ(OscillatorStack::readPulse(table.data(),phase,width),2047.f-9.25f);
+    EXPECT_EQ(OscillatorStack::read<bits>(table.data(),phase-1),table.back());
+    EXPECT_EQ(OscillatorStack::read<bits>(table.data(),phase),0.f);
+    EXPECT_EQ(OscillatorStack::readPulse<bits>(table.data(),phase,width),-10.25f*density);
+}
+
 TEST(OscillatorRead, MutedStackPreservesZeroSignAndPhaseAcrossOversampledFrames)
 {
     using synth1x::dsp::OscillatorSection;
