@@ -185,9 +185,10 @@ settings. Above 1×, smoother pitch modulation can make subtle vibrato
 more noticeable. A smoothed random LFO glides between pitches.
 Changes in square-wave LFO timing can stand out when modulating pitch
 over a wide range or filter cutoff at high resonance. Fast Mod Env attacks
-on OSC2 pitch and FM amount also change within each sample. On patches
-with distortion, the more precise 100 Hz high-pass filter can change the
-bass response. Choose 1× to keep the original sound.
+on OSC2 pitch and FM amount also change within each sample. Fast pulse-width
+sweeps now decay smoothly to the end, which can change the initial sound
+of a note. On patches with distortion, the more precise 100 Hz high-pass
+filter can change the bass response. Choose 1× to keep the original sound.
 
 Higher oversampling settings increase CPU load because the synth processes
 more samples. Try playing the same phrase at 1× and 4×, then choose the

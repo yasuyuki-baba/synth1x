@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "dsp/FilterEnvelope.h"
 #include "dsp/OscillatorAudioRenderer.h"
 #include <array>
 #include <bit>
@@ -87,6 +88,69 @@ TEST(PwmPrecision, BothCoordinatesRemainContinuousAtCompatibleKnots)
             EXPECT_NEAR(M::pulseWidthForDial(dial,control+epsilon),exact,.001f);
         }
     }
+}
+
+TEST(PwmPrecision, FastDecayFollowsTheSignedCurveThroughHeldStepsAndEarlyZero)
+{
+    using namespace synth1x::dsp;
+    for(bool negative:{false,true})
+    {
+        FilterEnvelope envelope;
+        envelope.configure(24,512,64.f,0.f,0,negative);
+        envelope.noteOn();
+        int offset=0;
+        for(int count:{64,64,192,192,64})
+        {
+            // The native receiver slows down and reaches zero before the sweep ends.
+            if(offset==128)ASSERT_GT(envelope.getStep(),1);
+            if(offset==320)ASSERT_EQ(envelope.getPhase(),FilterEnvelope::Phase::Sustain);
+            const auto ramp=envelope.modulationRamp(true);
+            for(int i=0;i<count;++i)
+            {
+                const int elapsed=offset+i-24;
+                ASSERT_EQ(ramp.active(i),elapsed<512);
+                if(elapsed>=512)continue;
+                ASSERT_EQ(ramp.inDecay(i),elapsed>=0);
+                if(elapsed<0)continue;
+                for(int edge:{0,1})
+                {
+                    const double t=(elapsed+edge)/512.0;
+                    const double expected=(negative ? -64.0 : 64.0)*(1.0-t)*std::exp(-8.0*t);
+                    EXPECT_NEAR(ramp.levelAt(i+edge),expected,1.e-5);
+                }
+            }
+            envelope.render(count,[](float,int){});
+            offset+=count;
+        }
+    }
+}
+
+TEST(PwmPrecision, DecayProjectionIsPulseOnlyAndClearsOnRetriggerOrReset)
+{
+    using namespace synth1x::dsp;
+    FilterEnvelope envelope;
+    envelope.configure(24,512,64.f,0.f,0);
+    envelope.noteOn();
+    ASSERT_TRUE(envelope.modulationRamp(true).inDecay(24));
+    EXPECT_FALSE(envelope.modulationRamp(false).active(24));
+    envelope.render(320,[](float,int){});
+    ASSERT_TRUE(envelope.modulationRamp(true).active(0));
+    EXPECT_FALSE(envelope.modulationRamp(false).active(0));
+    auto retrigger=envelope;
+    retrigger.noteOn();
+    const auto restarted=retrigger.modulationRamp(true);
+    ASSERT_TRUE(restarted.active(0));
+    EXPECT_FALSE(restarted.inDecay(0));
+    EXPECT_EQ(restarted.levelAt(0),0.f);
+    EXPECT_EQ(restarted.levelAt(24),64.f);
+    envelope.reset();
+    EXPECT_FALSE(envelope.modulationRamp(true).active(0));
+
+    envelope.configure(24,2048,64.f,0.f,0);
+    envelope.noteOn();
+    envelope.render(24,[](float,int){});
+    ASSERT_GT(envelope.getStep(),1);
+    EXPECT_FALSE(envelope.modulationRamp(true).active(0));
 }
 
 TEST(PwmPrecision, OrdinaryAndStackAudioAdaptersRetainSmallBaseEditsWithoutClockChanges)

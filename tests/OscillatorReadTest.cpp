@@ -698,9 +698,9 @@ TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtO
     envelope.configure(4,64,10,0,0,true);
     envelope.noteOn();
     envelope.render(2,[](float,int){});
-    const auto attack=envelope.attackRamp();
+    const auto attack=envelope.modulationRamp(true);
     ASSERT_TRUE(attack.active(1));
-    EXPECT_FALSE(attack.active(2));
+    EXPECT_TRUE(attack.inDecay(2));
     const OscillatorAudioSettings settings{.pulseEnvelope=true,.pulseWidth=1.f};
     float native{};
     envelope.render(1,[&](float level,int){native=level;});
@@ -724,7 +724,46 @@ TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtO
     }
     envelope.configure(20,64,10,0,0);
     envelope.noteOn();
-    EXPECT_FALSE(envelope.attackRamp().active(0));
+    EXPECT_FALSE(envelope.modulationRamp(true).active(0));
+}
+
+TEST(OscillatorRead, PulseDecayMapsEachCombinedControlAndLeavesOneXUnchanged)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    FilterEnvelope envelope;
+    envelope.configure(4,512,64.f,0,0);
+    envelope.noteOn();
+    envelope.render(4,[](float,int){});
+    const auto ramp=envelope.modulationRamp(true);
+    ASSERT_TRUE(ramp.inDecay(0));
+    float held{};
+    envelope.render(1,[&](float value,int){held=value;});
+
+    // Cross the change of slope at zero, then stay inside one knot interval.
+    for(float start:{-66.f,-63.75f})
+    for(float dial:{48.f,48.5f})
+    for(int factor:{1,2,4,8,16})
+    {
+        const float endpoints[]{start,start==-66.f ? -60.f : -62.25f};
+        ReceiverLfoView view;
+        view.pulseEndpoints=endpoints;
+        const OscillatorAudioSettings settings{.pulseReceiver=true,.pulseEnvelope=true,.pulseWidth=dial/127.f};
+        OscillatorSection osc;
+        osc.prepare({48000,64,2});
+        osc.params={1,3};
+        OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.envelope=held};
+        std::array<float,16> samples{};
+        OscillatorAudioRenderer::process(osc,settings,input,view,0,&bank,samples.data(),factor,&ramp);
+        const float end=endpoints[1]+float(64.*(511./512.)*std::exp(-8./512.));
+        for(int step=0;step<factor;++step)
+        {
+            const float u=(step+1.f)/factor;
+            const float value=factor==1 ? held : (start+64.f)*(1.f-u)+end*u;
+            const float bins=ModulationEnvelope::pulseWidthForDial(dial,value);
+            EXPECT_NEAR(samples[step],-bins/2048.f,2.e-6f);
+        }
+    }
 }
 
 TEST(OscillatorRead, ProjectedPulseAndEnvelopeCombineWithoutChangingTheFmCarrier)
@@ -739,7 +778,7 @@ TEST(OscillatorRead, ProjectedPulseAndEnvelopeCombineWithoutChangingTheFmCarrier
     FilterEnvelope envelope;
     envelope.configure(4,64,8,0,0);
     envelope.noteOn();
-    const auto attack=envelope.attackRamp();
+    const auto attack=envelope.modulationRamp(true);
     const float endpoints[]{-12.f,-6.f};
     ReceiverLfoView view;
     view.pulseEndpoints=endpoints;
@@ -775,7 +814,7 @@ TEST(OscillatorRead, AudiblePulseAttackDoesNotRetuneTheFmCarrier)
         FilterEnvelope envelope;
         envelope.configure(8,64,64,0,0);
         envelope.noteOn();
-        const auto attack=envelope.attackRamp();
+        const auto attack=envelope.modulationRamp(true);
         OscillatorAudioInput input{.firstFrequency=3000,.secondFrequency=1500,.sync=sync,.fm={1048576.f,true}};
         for(int i=0;i<16;++i)
         {
@@ -804,7 +843,7 @@ TEST(OscillatorRead, PitchAttackBendsTheSlaveReadWithoutCarryingExtraFmPhase)
     controls.modEnv.on=true;
     controls.modEnv.dest=0;
     const auto settings=synth1x::render::oscillatorAudio(controls,false);
-    const FilterEnvelope::Attack attack{0,1,128.f};
+    const FilterEnvelope::ModulationRamp attack{0,1,128.f};
     for(int factor:{1,2,4,8,16})
     {
         OscillatorSection osc;
@@ -847,7 +886,7 @@ TEST(OscillatorRead, FmAttackIsCenteredOnTheSlewedDepthAndBoundedAtZero)
         controls.modEnv.dest=2;
         controls.osc1FmAmount=sign>0 ? 0.f : 1.f;
         const auto settings=synth1x::render::oscillatorAudio(controls,false);
-        const FilterEnvelope::Attack attack{0,1,sign*512.f};
+        const FilterEnvelope::ModulationRamp attack{0,1,sign*512.f};
         OscillatorSection osc;
         osc.prepare({48000,64,2});
         osc.params={0,2};

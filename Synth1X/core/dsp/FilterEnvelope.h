@@ -43,14 +43,17 @@ namespace synth1x::dsp
                     // would replace the remaining release trajectory.
                 }
             }
+            if(decayTail && (decayFrames!=decay || nextPeak!=peak || nextSustain!=sustain ||
+                             negative!=inverted || linear!=linearDecay))
+                decayTail=0;
             attack=std::max(0,attackFrames);decay=std::max(0,decayFrames);
             release=std::max(0,releaseFrames);peak=nextPeak;
             sustain=nextSustain;inverted=negative;linearDecay=linear;
         }
-        void reset() noexcept { phase=Phase::Idle;level=initial=0;counter=boundary=step=0; }
+        void reset() noexcept { phase=Phase::Idle;level=initial=0;counter=boundary=step=decayTail=0; }
         void noteOn() noexcept
         {
-            phase=Phase::Attack;
+            phase=Phase::Attack;decayTail=0;
             // Restart position is discrete metadata; retain the real level.
             const float restartLevel=std::trunc(level);
             counter=level!=0 && peak>0 ? static_cast<int>(static_cast<float>(attack)*restartLevel/peak) : 0;
@@ -58,7 +61,7 @@ namespace synth1x::dsp
         void noteOff() noexcept
         {
             if(phase==Phase::Idle || phase==Phase::Release)return;
-            phase=Phase::Release;initial=level;counter=boundary=0;updateResolution();
+            phase=Phase::Release;decayTail=0;initial=level;counter=boundary=0;updateResolution();
         }
         bool isActive() const noexcept { return phase!=Phase::Idle; }
         Phase getPhase() const noexcept { return phase; }
@@ -68,19 +71,49 @@ namespace synth1x::dsp
         int getBoundary() const noexcept { return boundary; }
         int getStep() const noexcept { return step; }
 
-        // Snapshot the linear attack before the native control pass consumes it.
-        struct Attack
+        // Snapshot the audible trajectory before the native control pass.
+        // A negative decay start means that the previous span began the sweep.
+        struct ModulationRamp
         {
             int first,duration;
             float target;
-            bool active(int frame) const noexcept { return frame<duration-first; }
-            float levelAt(int frame) const noexcept { return float(first+frame)*target/duration; }
+            int decayStart{},decayLength{};
+
+            bool inDecay(int frame) const noexcept
+            {
+                return frame>=decayStart && frame-decayStart<decayLength;
+            }
+            bool active(int frame) const noexcept { return frame<duration-first || inDecay(frame); }
+            float levelAt(int frame) const noexcept
+            {
+                if(decayLength && frame>=decayStart)
+                {
+                    const float t=float(frame-decayStart)/decayLength;
+                    return target*(std::exp(-8.f*t)*(1.f-t));
+                }
+                return float(first+frame)*target/duration;
+            }
         };
-        Attack attackRamp() const noexcept
+        ModulationRamp modulationRamp(bool pulseWidth) const noexcept
         {
-            // Refine only a native single-frame stride. Leave held targets alone.
-            if(phase!=Phase::Attack || peak<=0.f || attackStride()!=1)return {};
-            return {counter,attack,inverted ? -peak : peak};
+            const bool attacking=phase==Phase::Attack;
+            if(peak<=0.f || (!attacking && phase!=Phase::Decay && !decayTail))return {};
+            ModulationRamp ramp{};
+            ramp.target=inverted ? -peak : peak;
+            if(attacking && attackStride()==1)
+            {
+                ramp.first=counter;
+                ramp.duration=attack;
+            }
+            // Once a fast PWM decay starts, keep it continuous as the native
+            // control stride grows. Pitch and FM only project the attack.
+            if(pulseWidth && decay>0 && sustain==0.f && !linearDecay && initialDecayStride(decayUnit())==1)
+            {
+                ramp.decayStart=attacking ? std::max(0,attack-counter)
+                    : phase==Phase::Decay ? -counter : decayTail-decay;
+                ramp.decayLength=decay;
+            }
+            return ramp;
         }
 
         template <typename Segment>
@@ -135,11 +168,21 @@ namespace synth1x::dsp
                 if(counter>=duration || level<=end)
                 {
                     if(releasing){phase=Phase::Idle;level=0;}
-                    else {phase=Phase::Sustain;level=sustain;counter=0;}
+                    else
+                    {
+                        // A truncated native target can reach zero early. Keep
+                        // the remaining time without delaying the phase change.
+                        decayTail=std::max(0,decay-counter);
+                        phase=Phase::Sustain;level=sustain;counter=0;
+                    }
                 }
                 else return;
             }
-            if(frames>0)segment(phase==Phase::Sustain ? (inverted ? -sustain : sustain) : 0,frames);
+            if(frames>0)
+            {
+                segment(phase==Phase::Sustain ? (inverted ? -sustain : sustain) : 0,frames);
+                if(decayTail)decayTail=std::max(0,decayTail-frames);
+            }
         }
 
     private:
@@ -148,22 +191,27 @@ namespace synth1x::dsp
             return std::max(1,static_cast<int>(attack/std::max(1.0f,peak)));
         }
 
+        int decayUnit() const noexcept
+        {
+            return static_cast<int>(decay/std::max(1.f,peak-sustain));
+        }
+        static int initialDecayStride(int unit) noexcept { return std::max(1,unit/9); }
+
         void updateResolution() noexcept
         {
             const int duration=phase==Phase::Decay ? decay : release;
-            const float range=phase==Phase::Decay ? peak-sustain : initial;
-            const int unit=static_cast<int>(duration/std::max(1.0f,range));
+            const int unit=phase==Phase::Decay ? decayUnit() : static_cast<int>(release/std::max(1.f,initial));
             if(linearDecay){boundary=duration;step=std::max(1,unit);return;}
             if(boundary>=duration/2){boundary=duration;step=unit*5;}
             else if(boundary>=duration/3){boundary=duration/2;step=unit*2;}
             else if(boundary>=duration/4){boundary=duration/3;step=unit;}
             else if(boundary>=duration/10){boundary=duration/4;step=unit/4;}
             else if(boundary>=duration/20){boundary=duration/10;step=unit/6;}
-            else {boundary=duration/20;step=unit/9;}
+            else {boundary=duration/20;step=initialDecayStride(unit);}
             step=std::max(1,step);
         }
         Phase phase {Phase::Idle};
-        int attack {},decay {},release {},counter {},boundary {},step {};
+        int attack {},decay {},release {},counter {},boundary {},step {},decayTail {};
         float peak {},sustain {},level {},initial {};
         bool inverted {},linearDecay {};
     };

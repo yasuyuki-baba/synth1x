@@ -96,10 +96,16 @@ phase, FM carry and Sync history are preserved at the next frame boundary.
 Ring continues to bypass FM.
 
 For audible pulse waves above 1x, combine the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
-with the modulation envelope at both ends of each host frame. Only a linear
-attack with a native stride of one frame uses separate envelope endpoints.
-Longer strides, decay and release keep the native envelope level. Map the
-combined controls to widths before interpolating across the internal samples.
+with the modulation envelope at both ends of each host frame. For a fast
+attack (one-frame stride), map the combined endpoints to pulse widths and
+interpolate the widths. For a decay that starts with a one-frame stride,
+follow the signed exponential to the end of the configured decay time,
+including the fractional tail after the native target first rounds to zero.
+Interpolate the combined control before mapping each internal sample to
+width. This preserves changes of slope at control knots. Longer initial
+strides and release keep the held envelope level. Preserve the native
+envelope clock, retrigger level and phase transitions in every case.
+
 The last sample reaches the end width. Share the resulting widths across
 voices when no envelope modulates pulse width. For any LFO waveform, reuse
 the held LFO controls if both projected endpoints match each slot's held

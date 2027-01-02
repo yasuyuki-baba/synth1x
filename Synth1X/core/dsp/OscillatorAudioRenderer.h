@@ -121,19 +121,19 @@ namespace synth1x::dsp
 
         static void processRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
-            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack,
+            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::ModulationRamp* ramp,
             bool movePulse);
 
         static float process(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
-            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack)
+            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::ModulationRamp* ramp)
         {
-            const bool envelope=attack && attack->active(position);
+            const bool envelope=ramp && ramp->active(position);
             const bool movePulse=((config.pulseEnvelope && envelope) || (config.pulseReceiver && lfos.pulseEndpoints))
                 && (oscillator.params.osc1Wave==1 || oscillator.params.osc2Wave==1);
             if(!frame || factor<=1 || (!movePulse && (!envelope || config.pulseEnvelope)))
                 return process(oscillator,config,input,lfos,position,bank,frame,factor);
-            processRamp(oscillator,config,input,lfos,position,bank,frame,factor,envelope ? attack : nullptr,movePulse);
+            processRamp(oscillator,config,input,lfos,position,bank,frame,factor,envelope ? ramp : nullptr,movePulse);
             return frame[0];
         }
     };
