@@ -112,6 +112,8 @@ namespace synth1x
             float gain{};
             std::array<float,256> samples,cutoff,amplitude;
             float* highRate{};
+            // At higher factors samples holds the cutoff starts for highRate.
+            dsp::Filter::Cutoff cutoffAt(int frame) const noexcept {return {cutoff[frame],samples[frame]};}
             void mixOversampledFrame(int frame,int start);
             void finish();
         };

@@ -18,6 +18,7 @@ namespace synth1x::dsp
         SharedModulationRuntime& operator=(const SharedModulationRuntime&)=delete;
         void retimeClocks(float sampleRate);
         void prepareBlock(int capacity);
+        void setFilterFactor(int factor) noexcept { filterFactor=factor; }
         void synchronize(const SharedModulationSettings&,float sampleRate);
         void beginChunk(int start);
         int randomBoundary(int count,const SharedModulationSettings&) const noexcept;
@@ -51,6 +52,8 @@ namespace synth1x::dsp
         std::array<std::array<bool,128>,16> heldKeys {};
         float previousBpm {120};
         bool initial {true},reload {},loadAlreadyApplied {};
+        int filterFactor {1};
+        void addFilterEndpoints(size_t slot,const LfoSettings&,int offset,int count) noexcept;
         void updateRate(size_t slot,float dial,float bpm) noexcept;
         void applyLoadedRate(size_t slot,float dial,bool tempoSync,int routingRateCalls,float bpm) noexcept;
     };

@@ -62,6 +62,7 @@ namespace synth1x::dsp
         }
         bool isActive() const noexcept { return phase!=Phase::Idle; }
         Phase getPhase() const noexcept { return phase; }
+        float signedLevel() const noexcept { return inverted ? -level : level; }
         float getLevel() const noexcept { return level; }
         int getCounter() const noexcept { return counter; }
         int getBoundary() const noexcept { return boundary; }

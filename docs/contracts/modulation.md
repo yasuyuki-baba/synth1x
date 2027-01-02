@@ -68,11 +68,12 @@ quotient when reading the waveform. They interpolate adjacent compatible
 phase-coordinate responses, including the wrap to the first table coordinate;
 exact table coordinates keep their existing values. Fractional depth and phase
 remain independent coordinates. The clock's 32-bit phase-word wrapping, sample
-period, held-query spans and random history remain unchanged. Pitch, pulse-width,
-FM and filter sine receivers retain compatible whole table coordinates where
-phase interpolation exceeds the audio comparison bound. Native FM receivers keep
-these query positions and histories; downstream product precision and compatibility
-phase correction use a common path regardless of waveform or envelope stage.
+period, held-query spans and random history remain unchanged. Native pitch,
+pulse-width, FM and filter sine receivers retain compatible whole table
+coordinates where phase interpolation exceeds the audio comparison bound.
+Native FM receivers keep these query positions and histories. Downstream
+product precision and compatibility phase correction use a common path
+regardless of waveform or envelope stage.
 That correction does not add coefficient filtering. Its audible phase correction
 and separate compatible Sync reference are defined in
 [audio rendering](audio-rendering.md).
@@ -87,6 +88,13 @@ coordinates and compatible fractional-depth knots. Missing prepared views are
 neutral. No normalized signal projection or second per-slot consumption route
 remains. Filter/FM inputs enter before transfer/slew, pitch composes before the
 common pitch curve, and pulse composes with the physical oscillator envelope.
+
+Above 1x, the engine also projects sine, triangle and saw filter modulation
+from the shared phase and period before advancing each clock. Voices use
+the combined projection for [audible cutoff interpolation](audio-rendering.md#optional-audio-oversampling).
+Keep square and both random waveforms at their native held values. Use the
+held sine value when the period would wrap the 32-bit phase word. These
+projections leave native receiver queries, key sync and random draws unchanged.
 
 For OSC modulation Attack and Decay, normalize integer dials in Float32 and
 compute power and scale in Float64 before rounding to Float32 seconds.

@@ -34,6 +34,7 @@ namespace synth1x
         audio::AudioBuffer<float>& outputBuffer;
         const int startSample,numSamples,audioFactor,bend;
         const bool bypassEnv,syncEnabled,ringEnabled;
+        bool projectCutoff {};
         const std::array<bool,8>& renderCore;
         const dsp::ReceiverLfoView lfoView;
         const dsp::OscillatorAudioSettings oscillatorAudio;
@@ -51,6 +52,7 @@ namespace synth1x
         std::array<dsp::StereoBalance,8> coreBalances;
         std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
         std::array<dsp::FilterEnvelope::Attack,8> pwmAttack;
+        std::array<dsp::VoiceControlBuffer,8> cutoffStarts;
 
         void capturePulseAttack()
         {
@@ -86,9 +88,25 @@ namespace synth1x
                 fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,voice.cores[v]->fm,
                     numSamples,envelopeOrAudio[v],envelopeRemaining[v],fmControls[v],
                     &voice.cores[v]->coarse,&coarsePitch[v]);
+            const auto* block=voice.globalLfoBlock;
+            projectCutoff=audioFactor>1 && filterControl.enabled && filterControl.filterLfo &&
+                block && block->filterProjectionActive;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
-                dsp::FilterControlRenderer::render(filterControl,lfoView,voice.cores[v]->filterEnvelope,voice.cores[v]->cutoff,
-                    voice.cores[v]->keyboardOffset,voice.cores[v]->unisonOffset,numSamples,cutoffIndices[v]);
+            {
+                auto& core=*voice.cores[v];
+                if(projectCutoff)
+                    dsp::FilterControlRenderer::renderProjected(filterControl,lfoView,core.filterEnvelope,core.cutoff,
+                        core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v],cutoffStarts[v],
+                        block->filterEndpoints.data()+2*(startSample-block->startSample));
+                else
+                    dsp::FilterControlRenderer::render(filterControl,lfoView,core.filterEnvelope,core.cutoff,
+                        core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v]);
+            }
+        }
+
+        dsp::Filter::Cutoff cutoffAt(int slot,int frame) const noexcept
+        {
+            return {cutoffIndices[slot][frame],projectCutoff ? cutoffStarts[slot][frame] : -1.f};
         }
 
         void renderAmplitude()
@@ -187,6 +205,9 @@ namespace synth1x
                     std::copy_n(envelopeOrAudio[0].data(),numSamples,deferred.samples.data());
                     return true;
                 }
+                // Oversampled oscillators use highRate, leaving the native sample buffer free.
+                if(projectCutoff)std::copy_n(cutoffStarts[0].data(),numSamples,deferred.samples.data());
+                else std::fill_n(deferred.samples.data(),numSamples,-1.f);
             }
             return false;
         }
@@ -336,13 +357,12 @@ namespace synth1x
                             oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,
                             samples,factor,oscillatorAudio.pulseEnvelope ? &pwmAttack[slot] : nullptr);
                     };
-                    const auto mix=[&](int slot,const float* samples,bool filtered) {
+                    const auto mix=[&](int slot,const float* samples) {
                         const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
                         for(int step=0;step<factor;++step)
                         {
-                            const float signal=filtered ? samples[step] : dsp::FilterAudioRenderer::process(
-                                voice.cores[slot]->filter,filterAudio,{samples[step],cutoffIndices[slot][i]});
-                            float left,right;voice.amplifier.processSample(signal*gain,1.f,coreBalances[slot],left,right);
+                            float left,right;
+                            voice.amplifier.processSample(samples[step]*gain,1.f,coreBalances[slot],left,right);
                             highLeft[step]+=left;highRight[step]+=right;
                         }
                     };
@@ -353,11 +373,11 @@ namespace synth1x
                     {
                         if(pending->voice)
                         {
-                            pending->core->filter.renderPairRun(voice.cores[v]->filter,pending->highRate+i*factor,
-                                first.data(),factor,pending->cutoff[i],cutoffIndices[v][i]);
+                            pending->core->filter.renderOversampledPair(voice.cores[v]->filter,pending->highRate+i*factor,
+                                first.data(),factor,pending->cutoffAt(i),cutoffAt(v,i));
                             // Accumulate each note separately to preserve the output rounding order.
                             pending->mixOversampledFrame(i,startSample);
-                            mix(v,first.data(),true);
+                            mix(v,first.data());
                             continue;
                         }
                     }
@@ -368,16 +388,18 @@ namespace synth1x
                         {
                             std::array<float,16> second;
                             render(v+1,second.data());
-                            voice.cores[v]->filter.renderPairRun(voice.cores[v+1]->filter,first.data(),second.data(),factor,
-                                cutoffIndices[v][i],cutoffIndices[v+1][i]);
-                            mix(v,first.data(),true);
-                            mix(v+1,second.data(),true);
+                            voice.cores[v]->filter.renderOversampledPair(voice.cores[v+1]->filter,first.data(),second.data(),factor,
+                                cutoffAt(v,i),cutoffAt(v+1,i));
+                            mix(v,first.data());
+                            mix(v+1,second.data());
                             ++v;
                             continue;
                         }
                     }
 #endif
-                    mix(v,first.data(),false);
+                    if(!filterAudio.bypass)
+                        voice.cores[v]->filter.renderOversampled(first.data(),factor,cutoffAt(v,i));
+                    mix(v,first.data());
                 }
                 const int offset=(startSample+i-voice.audioChunkStart)*factor;
                 for(int step=0;step<factor;++step)

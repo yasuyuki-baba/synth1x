@@ -11,6 +11,7 @@
 #include <cmath>
 #include <bit>
 #include <cstring>
+#include <numbers>
 #include <type_traits>
 #include <vector>
 namespace
@@ -26,6 +27,127 @@ void prepare(synth1x::dsp::SharedModulationRuntime& runtime,const synth1x::dsp::
 { runtime.prepareBlock(64); runtime.synchronize(settings,48000); }
 void advance(synth1x::dsp::SharedModulationRuntime& runtime,const synth1x::dsp::SharedModulationSettings& settings)
 { runtime.beginChunk(0); runtime.renderSpan(0,64,settings); }
+}
+
+TEST(ModulationBehavior, FilterProjectionTracksTheCurrentClockAndTheHighSideOfSawResets)
+{
+    using namespace synth1x::dsp;
+    for(int wave:{0,1,2})
+    {
+        SCOPED_TRACE(wave);
+        auto settings=sharedSettings();
+        settings.filterReceiver=true;
+        auto& lfo=settings.lfos[0];
+        lfo.dest=synth1x::LfoDestination::Filter;
+        lfo.amount=lfo.speed=1.f;
+        lfo.wave=wave;
+        SharedModulationRuntime runtime;
+        prepare(runtime,settings);
+        for(int i=0;i<128;++i)advance(runtime,settings);
+        const auto& clock=runtime.clock(0);
+        ASSERT_EQ(clock.currentHz,clock.targetHz);
+        runtime.trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
+        runtime.setFilterFactor(8);
+        // Begin the test span three frames before a cycle boundary.
+        const int period=clock.period;
+        for(int left=period-3;left>0;left-=64)runtime.renderSpan(0,std::min(left,64),settings);
+        runtime.beginChunk(120);
+        runtime.renderSpan(123,9,settings);
+        const auto& block=runtime.block();
+        ASSERT_TRUE(block.filterProjectionActive);
+        for(int i=0;i<9;++i)
+        {
+            const int counter=(period-3+i)%period;
+            const double tick=counter+7./8;
+            const double cycle=tick/period;
+            const double expected=wave==0 ? 0.5*(1+std::sin(2*std::numbers::pi*cycle))
+                : wave==1 ? (tick<period/2 ? tick/(period/2) : (period-tick)/(period-period/2))
+                : 1-cycle;
+            const int offset=2*(3+i);
+            const float start=block.filterEndpoints[offset],end=block.filterEndpoints[offset+1];
+            EXPECT_NEAR(end,1024*expected,.001);
+            if(wave==2 && counter==0)EXPECT_NEAR(start+(end-start)/8,1024,.0002);
+            else if(i>0)EXPECT_EQ(start,block.filterEndpoints[offset-1]);
+        }
+    }
+}
+
+TEST(ModulationBehavior, FilterProjectionRetainsBothHeldSlotsAndTheirRandomHistory)
+{
+    using namespace synth1x::dsp;
+    for(int wave:{3,4,5})
+    {
+        auto settings=sharedSettings();
+        settings.filterReceiver=true;
+        for(auto& lfo:settings.lfos)
+        {
+            lfo.dest=synth1x::LfoDestination::Filter;
+            lfo.wave=wave;
+            lfo.speed=1.f;
+        }
+        LfoHistoryEvent load;
+        load.kind=LfoHistoryEvent::Kind::Load;
+        load.randomAdmitted=true;
+        load.randomControls={{{3,wave-1,64},{3,wave-1,64}}};
+        SharedModulationRuntime base,projected;
+        for(auto* runtime:{&base,&projected})
+        {
+            runtime->applyHistory(load,120);
+            prepare(*runtime,settings);
+        }
+        projected.setFilterFactor(4);
+        for(int i=0;i<128;++i)
+        {
+            advance(base,settings);
+            advance(projected,settings);
+            const auto& block=projected.block();
+            EXPECT_FALSE(base.block().filterProjectionActive);
+            ASSERT_TRUE(block.filterProjectionActive);
+            ASSERT_EQ(block.controls,base.block().controls);
+            ASSERT_EQ(block.controlRemaining,base.block().controlRemaining);
+            ASSERT_EQ(projected.randomState().random.state,base.randomState().random.state);
+            for(int frame=0;frame<64;++frame)
+            {
+                const float sum=block.controls[0][frame]+block.controls[1][frame];
+                ASSERT_EQ(block.filterEndpoints[2*frame],sum);
+                ASSERT_EQ(block.filterEndpoints[2*frame+1],sum);
+            }
+        }
+    }
+}
+
+TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSpans)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.filterReceiver=true;
+    settings.hostBpm=60;
+    auto& lfo=settings.lfos[1];
+    lfo.dest=synth1x::LfoDestination::Filter;
+    lfo.tempoSync=true;
+    lfo.speed=0.f;
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    runtime.setFilterFactor(16);
+    advance(runtime,settings);
+    ASSERT_GT(runtime.clock(1).period,1<<21);
+    advance(runtime,settings);
+    const auto& block=runtime.block();
+    ASSERT_TRUE(block.filterProjectionActive);
+    for(int i=0;i<64;++i)
+    {
+        EXPECT_EQ(block.filterEndpoints[2*i],block.controls[1][i]);
+        EXPECT_EQ(block.filterEndpoints[2*i+1],block.controls[1][i]);
+    }
+    lfo.amount=0.f;
+    advance(runtime,settings);
+    EXPECT_FALSE(block.filterProjectionActive);
+    lfo.amount=1.f;
+    advance(runtime,settings);
+    EXPECT_TRUE(block.filterProjectionActive);
+    runtime.setFilterFactor(1);
+    advance(runtime,settings);
+    EXPECT_FALSE(block.filterProjectionActive);
 }
 
 TEST(ModulationBehavior, FractionalSharedDepthChangesSignalsWithoutChangingClocksOrRandomHistory)

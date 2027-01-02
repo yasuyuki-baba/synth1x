@@ -51,7 +51,20 @@ Apply base-rate VCA and pan values to fine samples, sum them, then decimate
 globally so tails outlive logical voice retirement. Keep the fixed 22 kHz base
 frequency ceiling. Shared noise/RNG and MIDI, ARP, LFO, portamento and all
 FM/cutoff/envelope receivers retain the host cadence. Hold resolved controls
-across each internal audio frame group.
+within each host frame except for the audible refinements described here.
+
+Above 1x, interpolate each core's changing cutoff across the internal samples
+of each host frame. Use the [shared filter LFO projection](modulation.md#input-coordinates-and-consumption)
+when the cutoff receiver has reached its target. With a steady envelope,
+interpolate between projected cutoff targets at most four host frames apart.
+Split at envelope changes, receiver boundaries and LFO discontinuities.
+Keep the native envelope and live-edit slew clocks unchanged.
+
+For LP12, HP12 and BP12, interpolate the frequency coefficient. For LP24,
+interpolate the pole, gain and feedback targets before the existing smoothing.
+For Diode, interpolate the cutoff index before computing coefficients.
+Reach the frame's endpoint on the last internal sample in both scalar and
+paired processing.
 
 For audible pulse waves above 1x, refine the modulation envelope attack
 only when its native stride is one host frame. Map the linear attack's start
@@ -260,8 +273,8 @@ interpolate between those knots without narrowing the running signal. Filter
 coefficient caches include the fractional cutoff coordinate. These changes do not
 remove integer LFO clock counters/sample periods, compatible portamento
 pitch-curve knots or the oscillator phase accumulator. Sine amplitude and pan
-waveform reads retain fractional phase-table coordinates; other sine receivers
-keep their compatible table positions.
+waveform reads retain fractional phase-table coordinates. Other native sine
+receivers keep their compatible table positions.
 
 The native filter base extends the integer-dial cutoff curve for fractional
 edits. Its render adjustment is separate from the fallback cutoff coordinate;

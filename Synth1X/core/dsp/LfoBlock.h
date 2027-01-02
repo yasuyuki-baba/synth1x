@@ -11,6 +11,9 @@ namespace synth1x::dsp
         int startSample = 0;
         std::array<std::array<float,256>,2> controls {};
         std::array<std::array<int,256>,2> controlRemaining {};
+        // Summed start/end pairs for the latest renderSpan, read by its voices.
+        bool filterProjectionActive {};
+        std::array<float,512> filterEndpoints {};
     };
 
 }

@@ -67,6 +67,7 @@ namespace synth1x::dsp
         }
 
         float getCurrent() const noexcept { return current; }
+        bool isSettled() const noexcept { return elapsed>=horizon; }
         int getElapsed() const noexcept { return elapsed; }
         float getAnchor() const noexcept { return anchor; }
 
