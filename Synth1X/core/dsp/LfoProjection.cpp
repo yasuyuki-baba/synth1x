@@ -4,6 +4,8 @@
 #include "LfoRange.h"
 #include "OscillatorConstants.h"
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace synth1x::dsp
 {
@@ -12,13 +14,29 @@ namespace synth1x::dsp
         const float dial=fractionalDial(width);
         const float* pairs=sharedBlock.pulseEndpoints.data()+2*offset;
         auto* widths=sharedBlock.pulseWidths.data()+offset*oversamplingFactor;
-        // Adjacent frames normally share a mapped width. Re-evaluate both
-        // sides of a saw reset or a step from the other LFO.
+        const int source=static_cast<int>(dial);
+        const float base=source*(1.f/127.f);
+        // With an integer width dial the mapping is linear between
+        // consecutive control knots. Reuse the segment until we leave it.
+        float knot=std::numeric_limits<float>::infinity();
+        float low=0.f,range=0.f;
+        const auto mapped=[&](float control) {
+            if(dial!=source)return ModulationEnvelope::pulseWidthForDial(dial,control);
+            if(control<knot || control>=knot+1.f)
+            {
+                const int at=static_cast<int>(std::floor(control));
+                knot=static_cast<float>(at);
+                low=ModulationEnvelope::pulseWidthBins(base,at);
+                range=ModulationEnvelope::pulseWidthBins(base,at+1)-low;
+            }
+            return low+range*(control-knot);
+        };
+        // At a saw reset or a held step the next start is independent.
         float end=0;
         for(int i=0;i<count;++i,pairs+=2,widths+=oversamplingFactor)
         {
-            const float start=i && pairs[-1]==pairs[0] ? end : ModulationEnvelope::pulseWidthForDial(dial,pairs[0]);
-            end=ModulationEnvelope::pulseWidthForDial(dial,pairs[1]);
+            const float start=i && pairs[-1]==pairs[0] ? end : mapped(pairs[0]);
+            end=mapped(pairs[1]);
             PulseWidthRead::prepareRamp(widths,oversamplingFactor,start,end);
         }
         sharedBlock.sharedPulseFactor=oversamplingFactor;

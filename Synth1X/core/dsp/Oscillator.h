@@ -59,9 +59,39 @@ namespace synth1x::dsp {
                 return {pulseOffset/WaveTableRead::phaseStep,pulseFraction};
             }
 
+        private:
+            // Whole-bin offsets preserve the interpolation fraction, even
+            // across a table wrap. The FM drive keeps the original width.
+            template<unsigned bits,bool moving=false>
+            float sampleWave(const float* wave,uint32_t phase,PulseWidthRead::Coordinate width,
+                             float* drive=nullptr) const noexcept
+            {
+                constexpr auto mask=WaveTableRead::indexMask<bits>;
+                constexpr auto step=WaveTableRead::phaseStep>>bits;
+                const auto base=WaveTableRead::index<bits>(phase);
+                const float t=static_cast<float>(phase&(step-1))*(1.f/step);
+                const auto saw=[&](uint32_t offset) {
+                    const auto i=(base+(offset<<bits))&mask;
+                    const float a=wave[i];
+                    return a+(wave[(i+1)&mask]-a)*t;
+                };
+                const float origin=saw(0);
+                if constexpr(!moving)
+                    return pulseOffset ? width.fromSaw<true>(origin,saw) : origin;
+                if(drive)*drive=widthCoordinate().fromSaw<true>(origin,saw);
+                return width.fromSaw<true,false>(origin,saw);
+            }
+
+        public:
+            float pulseAt(const float* fine,uint32_t phase,PulseWidthRead::Coordinate width,
+                          float* drive=nullptr) const noexcept
+            {
+                return fine ? sampleWave<WaveTableBank::fineBits,true>(fine,phase,width,drive)
+                            : sampleWave<0,true>(table,phase,width,drive);
+            }
+
             float at(uint32_t phase) const noexcept {
-                if(!table)return held;
-                return sampleWave(phase,[&](uint32_t p){return WaveTableRead::linear(table,p);});
+                return table ? sampleWave<0>(table,phase,widthCoordinate()) : held;
             }
 
             const float* fineTable(const WaveTableBank* bank,int wave) const noexcept {
@@ -70,19 +100,7 @@ namespace synth1x::dsp {
             }
 
             float fineAt(const float* fine,uint32_t phase) const noexcept {
-                if(!fine)return at(phase);
-                return sampleWave(phase,[&](uint32_t p) {
-                    return WaveTableRead::linear<WaveTableRead::FractionScale::beforeMultiply,
-                        WaveTableBank::fineBits>(fine,p);
-                });
-            }
-
-            template<class Read> float sampleWave(uint32_t phase,Read read) const noexcept {
-                const float origin=read(phase);
-                if(!pulseOffset)return origin;
-                return widthCoordinate().fromSaw<true>(origin,[&](uint32_t offset) {
-                    return read(phase+offset*WaveTableRead::phaseStep);
-                });
+                return fine ? sampleWave<WaveTableBank::fineBits>(fine,phase,widthCoordinate()) : at(phase);
             }
         };
 

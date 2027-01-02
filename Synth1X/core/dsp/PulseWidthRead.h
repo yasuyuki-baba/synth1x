@@ -15,10 +15,10 @@ namespace synth1x::dsp
 
             // Ordinary oscillators halve each saw difference before blending.
             // Stack applies its gain after summing all lanes.
-            template<bool halfAmplitude,class Read>
+            template<bool halfAmplitude,bool skipIntegral=halfAmplitude,class Read>
             float fromSaw(float origin,Read shifted) const noexcept
             {
-                return at<halfAmplitude>([&](uint32_t offset) {
+                return at<skipIntegral>([&](uint32_t offset) {
                     const float value=origin-shifted(offset);
                     if constexpr(halfAmplitude)return .5f*value;
                     return value;
@@ -37,8 +37,9 @@ namespace synth1x::dsp
         static Coordinate prepare(float bins) noexcept
         {
             bins=std::clamp(bins,10.0f,2037.0f);
-            const auto low=static_cast<uint32_t>(bins);
-            return {low,bins-low};
+            // This bounded conversion can use packed signed instructions.
+            const auto low=static_cast<int>(bins);
+            return {static_cast<uint32_t>(low),bins-low};
         }
 
         // The last substep lands on the exact mapped end width.

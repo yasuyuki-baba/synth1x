@@ -10,7 +10,6 @@
 #include "audio/AudioTypes.h"
 #include <array>
 #include <bit>
-#include <type_traits>
 
 namespace synth1x::dsp {
     class OscillatorSection {
@@ -151,7 +150,7 @@ namespace synth1x::dsp {
                     for(size_t lane=0;lane<lanes.size();++lane)
                         lanes[lane]=stackPhases[lane]+stackIncrements[lane]*i;
                     return readStack<false>(reads,0,nullptr,nullptr,firstPhase(i),
-                        subSharedPhase+osc1.getPhaseIncFixed27()*i,input.subOctave<0,lanes).main;
+                        subSharedPhase+osc1.getPhaseIncFixed27()*i,input.subOctave<0,lanes,reads.first.widthCoordinate()).main;
                 };
                 mixFixedSpan(output,count,mix,scale,stackAt,secondAt);
                 for(size_t lane=0;lane<stackPhases.size();++lane)
@@ -409,7 +408,8 @@ namespace synth1x::dsp {
 
         template<bool oversampled>
         StackSample readStack(const FrameReads& reads,int step,const float* fineStack,const float* fineSub,
-                              uint32_t firstPhase,uint32_t subPhase,bool down,const std::array<uint32_t,8>& phases) const
+                              uint32_t firstPhase,uint32_t subPhase,bool down,const std::array<uint32_t,8>& phases,
+                              PulseWidthRead::Coordinate width) const
         {
             // The lower Sub octave adds the root first. Keep the lane order for both sums.
             const auto sum=[&](auto read,uint32_t root,bool rootFirst) {
@@ -418,7 +418,6 @@ namespace synth1x::dsp {
                 for(size_t lane=1;lane<phases.size();++lane)value+=read(phases[lane]);
                 return value;
             };
-            const auto width=reads.first.widthCoordinate();
             float main;
             if(oversampled && step && fineStack)
                 main=sum([&](uint32_t phase){return OscillatorStack::read<WaveTableBank::fineBits>(fineStack,phase,width);},firstPhase,false);
@@ -460,8 +459,7 @@ namespace synth1x::dsp {
         {
             const int sampleCount=oversampled ? factor : 1;
             const uint32_t firstStart=osc1.getPhaseFixed27();
-            std::conditional_t<ramp,FrameReads,const FrameReads&> audible=reads;
-            auto& secondRead=audible.second;
+            const auto& secondRead=reads.second;
             const bool ringUsesFmGain=input.ring && (input.fmDepth!=0 || input.fmTargetActive);
             const float* fineFirst=nullptr;
             const float* fineSecond=nullptr;
@@ -477,7 +475,10 @@ namespace synth1x::dsp {
                 return value;
             };
             const uint32_t secondStart=osc2.getPhaseFixed27();
-            const float fmSource=scaleSecond(secondRead.at(secondStart));
+            const bool moveSecond=ramp && secondRead.pulseOffset && input.mix!=0.f;
+            // A moving audible pulse cannot reuse the held first sample.
+            // Without FM nothing else consumes it.
+            const float fmSource=moveSecond && !fineFm ? 0.f : scaleSecond(secondRead.at(secondStart));
 
             // Native isolated two-tone/noise captures use a linear crossfade.
             const float vol1 = 1.0f - input.mix;
@@ -492,7 +493,7 @@ namespace synth1x::dsp {
             const uint32_t phaseAdd=fmAdvance.audibleOffset;
             const int64_t firstAdvance=int64_t(osc1.getPhaseIncFixed27())+static_cast<int32_t>(phaseAdd);
 
-            auto& firstRead=audible.first;
+            const auto& firstRead=reads.first;
             const bool down=input.subOctave<0;
             const float* stackTable=reads.stack;
             const float* subTable=reads.sub;
@@ -527,28 +528,39 @@ namespace synth1x::dsp {
             if constexpr(oversampled)
                 slaveFrame=prepareSlaveFrame(input,sampleCount,fmAdvance);
 
-            const auto readSecond=[&](int step,bool shifted=false) {
+            // The audible pulse and the original FM drive share a saw read
+            // at the same phase. Keep both only when both signals are needed.
+            std::array<float,OversamplingSettings::factors.back()> native;
+            float* const drive=ramp && fineFm ? native.data() : output;
+            const auto readSecond=[&](int step) {
                 if constexpr(!oversampled)return fmSource;
                 const auto phase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
-                if(step==0)return !shifted && phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
+                if(moveSecond)
+                {
+                    const float pulse=secondRead.pulseAt(step ? fineSecond : nullptr,phase,widths[step],
+                                                        fineFm ? drive+step : nullptr);
+                    if constexpr(fineFm)drive[step]=scaleSecond(drive[step]);
+                    return scaleSecond(pulse);
+                }
+                if(step==0)return phase==secondStart ? fmSource : scaleSecond(secondRead.at(phase));
                 return scaleSecond(secondRead.fineAt(fineSecond,phase));
             };
 
-            // Cache the OSC2 drive before any audible PWM correction. The
-            // physical increment already accounts for the first sample. With
-            // Sync, subtract the mean instead to meet the native reset clock
-            // at every frame boundary, without accumulating a tuning error.
+            // Sync rejoins the native reset clock at each frame boundary.
             double center=fmSource;
-            if constexpr(fineFm)
+            if constexpr(fineFm || ramp)
             {
-                output[0]=readSecond(0);
-                double sum=output[0];
-                for(int step=1;step<sampleCount;++step)
+                double sum=0.;
+                for(int step=0;step<sampleCount;++step)
                 {
                     output[step]=readSecond(step);
-                    sum+=output[step];
+                    if constexpr(fineFm)
+                    {
+                        if(ramp && !moveSecond)drive[step]=output[step];
+                        sum+=drive[step];
+                    }
                 }
-                if(input.sync)center=sum/sampleCount;
+                if(fineFm && input.sync)center=sum/sampleCount;
             }
             // Unsigned fixed-point wraps preserve the extra octave bit of Sub.
             constexpr int fractionBits=24;
@@ -566,23 +578,9 @@ namespace synth1x::dsp {
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
                 const uint32_t subPhase=subSharedPhase+firstOffset;
 
-                // Reach the mapped width on the final step. Only the
-                // output moves. FM always uses the unmodified substep sample.
-                bool shiftSecond=false;
-                if constexpr(ramp)
-                {
-                    const auto width=widths[step];
-                    const auto apply=[&](Oscillator::WaveRead& read) {
-                        read.pulseOffset=width.low*WaveTableRead::phaseStep;
-                        read.pulseFraction=width.fraction;
-                    };
-                    if(firstRead.pulseOffset)apply(firstRead);
-                    shiftSecond=secondRead.pulseOffset && vol2!=0.f;
-                    if(shiftSecond)apply(secondRead);
-                }
-                const float second=fineFm && !shiftSecond ? output[step] : readSecond(step,shiftSecond);
+                const float second=fineFm || ramp ? output[step] : readSecond(step);
                 if constexpr(fineFm)
-                    correction+=static_cast<int64_t>((double(output[step])-center)*fineDepth);
+                    correction+=static_cast<int64_t>((double(drive[step])-center)*fineDepth);
 
                 float first;
                 float sub=0.0f;
@@ -603,14 +601,17 @@ namespace synth1x::dsp {
                     if(!input.ring && vol1==0.f && second!=0.f)first=0.f;
                     else
                     {
-                        const auto stack=readStack<oversampled>(audible,step,fineStack,fineSub,
-                            firstPhase,subPhase,down,phases);
+                        const auto width=ramp && firstRead.pulseOffset ? widths[step] : firstRead.widthCoordinate();
+                        const auto stack=readStack<oversampled>(reads,step,fineStack,fineSub,
+                            firstPhase,subPhase,down,phases,width);
                         first=stack.main;
                         sub=input.ring ? stack.sub : stack.sub*0.3f;
                     }
                 }
                 else if constexpr(oversampled)
-                    first=step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
+                    first=ramp && firstRead.pulseOffset
+                        ? firstRead.pulseAt(step ? fineFirst : nullptr,firstPhase,widths[step])
+                        : step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
                 else first=firstRead.at(firstPhase);
 
                 float combined=input.ring ? ((second*(vol2*scale))*first+first*(vol1*scale))

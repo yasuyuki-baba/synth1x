@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "dsp/OscillatorAudioRenderer.h"
+#include <array>
+#include <bit>
 #include <cmath>
 
 namespace {
@@ -14,6 +16,37 @@ synth1x::WaveTableBank pulseBank()
     }
     return bank;
 }
+}
+
+TEST(PwmPrecision, MovingPulseAndHeldFmMatchIndependentReadsAcrossWrap)
+{
+    using namespace synth1x::dsp;
+    std::array<float,2048*synth1x::WaveTableBank::fineDensity> table;
+    for(size_t i=0;i<table.size();++i)table[i]=(int(i*73%251)-125)/128.f;
+    const auto held=PulseWidthRead::prepare(1011.25f);
+    const Oscillator::WaveRead read{table.data(),0.f,held.low*WaveTableRead::phaseStep,held.fraction};
+    const auto bits=[](float x){return std::bit_cast<uint32_t>(x);};
+    for(bool fine:{false,true})
+    for(uint32_t phase:{0u,1u,0xffffu,0x426ab12u,kPhaseMask27,0xffffffffu})
+    {
+        const auto linear=[&](uint32_t offset) {
+            const auto p=phase+offset*WaveTableRead::phaseStep;
+            return fine ? WaveTableRead::linear<WaveTableRead::FractionScale::beforeMultiply,
+                synth1x::WaveTableBank::fineBits>(table.data(),p) : WaveTableRead::linear(table.data(),p);
+        };
+        const auto* wave=fine ? table.data() : nullptr;
+        const float expectedDrive=held.fromSaw<true>(linear(0),linear);
+        EXPECT_EQ(bits(read.fineAt(wave,phase)),bits(expectedDrive));
+        for(float bins:{10.f,10.125f,1024.f,2036.875f,2037.f})
+        {
+            const auto width=PulseWidthRead::prepare(bins);
+            const float expected=width.fromSaw<true>(linear(0),linear);
+            float drive=0.f;
+            EXPECT_EQ(bits(read.pulseAt(wave,phase,width,&drive)),bits(expected));
+            EXPECT_EQ(bits(read.pulseAt(wave,phase,width)),bits(expected));
+            EXPECT_EQ(bits(drive),bits(expectedDrive));
+        }
+    }
 }
 
 TEST(PwmPrecision, SourceKnotsKeepCompatibleWidthAndModulationValues)

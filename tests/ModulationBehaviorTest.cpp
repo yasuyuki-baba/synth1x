@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "dsp/SharedModulationRuntime.h"
+#include "dsp/FractionalDial.h"
+#include "dsp/ModulationEnvelope.h"
 #include "dsp/LfoShape.h"
 #include "dsp/AmplitudeBlockRenderer.h"
 #include "dsp/OscillatorControlRenderer.h"
@@ -133,6 +135,39 @@ TEST(ModulationBehavior, SharedPulseWidthsMatchPerVoiceMappingAndRespectHeldStep
     advance(runtime,settings);
     EXPECT_FALSE(runtime.block().pulseProjectionActive);
     EXPECT_EQ(runtime.block().sharedPulseFactor,0);
+}
+
+TEST(ModulationBehavior, SharedPulseWidthFollowsBothSidesOfControlKnots)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pulseWidthReceiver=true;
+    settings.lfos[1].on=false;
+    auto& lfo=settings.lfos[0];
+    lfo.dest=synth1x::LfoDestination::PulseWidth;
+    lfo.wave=1;
+    lfo.speed=1.f;
+    lfo.amount=1.f;
+    for(float dial:{0.f,39.f,65.25f,127.f})
+    {
+        settings.sharedPulseWidth=dial/127.f;
+        SharedModulationRuntime runtime;
+        prepare(runtime,settings);
+        runtime.setOversamplingFactor(8);
+        for(int chunk=0;chunk<8;++chunk)
+        {
+            advance(runtime,settings);
+            const auto& block=runtime.block();
+            ASSERT_EQ(block.sharedPulseFactor,8);
+            for(int i=0;i<64;++i)
+            {
+                const auto width=block.pulseWidths[8*i+7];
+                const float expected=ModulationEnvelope::pulseWidthForDial(
+                    fractionalDial(settings.sharedPulseWidth),block.pulseEndpoints[2*i+1]);
+                EXPECT_FLOAT_EQ(width.low+width.fraction,expected);
+            }
+        }
+    }
 }
 
 TEST(ModulationBehavior, FilterProjectionRetainsBothHeldSlotsAndTheirRandomHistory)
