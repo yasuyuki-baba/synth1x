@@ -22,6 +22,7 @@ namespace synth1x::dsp
         std::array<const int*,2> remaining {};
         bool available {};
         std::array<const bool*,2> sineAmplitudeMute {};
+        std::array<const float*,2> ampEndpoints {};
         const float* pulseEndpoints {};
         const PulseWidthRead::Coordinate* pulseWidths {};
         static bool reachesOscillator(const Receiver& receiver) noexcept

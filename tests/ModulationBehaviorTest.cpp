@@ -753,6 +753,148 @@ TEST(ModulationBehavior, SilentTailFragmentsDoNotChangeRetainedPhysicalOscillato
     }
 }
 
+TEST(AmplitudeInputs, SubstepsFollowTheWaveWithoutChangingTheNativeGainOrClock)
+{
+    using namespace synth1x::dsp;
+    constexpr int factor=8;
+    for(int wave:{0,1,2,3,4,5})
+    {
+        SCOPED_TRACE(wave);
+        SharedModulationSettings settings;
+        settings.lfos[0]={true,wave,synth1x::LfoDestination::Amplitude,64.f/127,1.f,false,true};
+        SharedModulationRuntime native,projected;
+        projected.setOversamplingFactor(factor);
+        const bool reset=wave==2 || wave==3;
+        for(auto* runtime:{&native,&projected})
+        {
+            if(wave>=4)
+            {
+                LfoHistoryEvent load;
+                load.kind=LfoHistoryEvent::Kind::Load;
+                load.randomAdmitted=true;
+                load.randomControls={{{4,wave-1,127},{1,0,0}}};
+                runtime->applyHistory(load,120);
+            }
+            prepare(*runtime,settings);
+            advance(*runtime,settings);
+            advance(*runtime,settings);
+            const auto& clock=runtime->clock(0);
+            ASSERT_EQ(clock.currentHz,clock.targetHz);
+            runtime->trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
+            // Start the held saw/square query at full attenuation, one frame before reset.
+            for(int left=reset ? clock.period-1 : 12;left>0;left-=64)
+                runtime->renderSpan(0,std::min(left,64),settings);
+            runtime->renderSpan(0,2,settings);
+        }
+        const auto base=synth1x::render::receiverLfos(&native.block(),0,settings.lfos[0],settings.lfos[1]);
+        const auto view=synth1x::render::receiverLfos(&projected.block(),0,settings.lfos[0],settings.lfos[1]);
+        EXPECT_EQ(base.ampEndpoints[0],nullptr);
+        ASSERT_NE(view.ampEndpoints[0],nullptr);
+        EXPECT_EQ(projected.clock(0).counter,native.clock(0).counter);
+        EXPECT_EQ(projected.randomState().random.state,native.randomState().random.state);
+
+        AmplitudeEnvelope env;
+        env.setParameters(0,0,2048,0);
+        env.noteOn();
+        float unity;
+        env.render(&unity,1);
+        ASSERT_EQ(unity,1.f);
+        auto oversampled=env;
+        float held[2],first[2],step[2];
+        const auto a=AmplitudeBlockRenderer::render({},base,env,2,held);
+        const auto b=AmplitudeBlockRenderer::render({},view,oversampled,2,first,step,factor);
+        EXPECT_EQ(oversampled.readGainState(),env.readGainState());
+        EXPECT_EQ(b.signalDispatched,a.signalDispatched);
+        EXPECT_EQ(b.advanceEffectClock,a.advanceEffectClock);
+        if(reset)
+        {
+            ASSERT_EQ(held[1],0.f);
+            EXPECT_NEAR(first[1],1.f,1e-6);
+        }
+        if(wave==3)
+        {
+            // A block can begin with the VCA already at zero. A square edge
+            // within that held span must still reach the decimator.
+            const auto closed=AmplitudeBlockRenderer::render({},base,env,2,held);
+            const auto edge=AmplitudeBlockRenderer::render({},view,oversampled,2,first,step,factor);
+            EXPECT_FALSE(closed.signalDispatched);
+            EXPECT_TRUE(edge.signalDispatched);
+            EXPECT_EQ(edge.advanceEffectClock,closed.advanceEffectClock);
+            EXPECT_EQ(oversampled.readGainState(),env.readGainState());
+        }
+        const int period=native.clock(0).period;
+        const auto& target=native.randomState().targets[0];
+        for(int i=0;i<2;++i)for(int sub=0;sub<factor;++sub)
+        {
+            const double t=(reset ? (period-1+i)%period : 12+i)+double(sub)/factor;
+            double gain;
+            switch(wave)
+            {
+                case 0: gain=.5*(1+std::sin(2*std::numbers::pi*t/period));break;
+                case 1: gain=t/(period/2);break;
+                case 2: gain=1-t/period;break;
+                case 3: gain=t<period/2 ? 1 : 0;break;
+                case 4: gain=target.current/2048.;break;
+                default: gain=1-(target.current+(target.previous-target.current)*t/period)/2048.;break;
+            }
+            EXPECT_NEAR(first[i]+sub*step[i],gain,2e-6)<<i<<'/'<<sub;
+        }
+    }
+}
+
+TEST(AmplitudeInputs, ASettledSineMuteKeepsTheGainAndEffectClockSilent)
+{
+    using namespace synth1x::dsp;
+    LfoBlock block;
+    block.controls[0][0]=2048;
+    block.controlRemaining[0][0]=1;
+    block.sineAmplitudeMute[0][0]=true;
+    block.ampProjected[0]=true;
+    block.ampEndpoints[0][0]=2048;
+    block.ampEndpoints[0][1]=2047.5f;
+    const auto view=synth1x::render::receiverLfos(&block,0,{true,0,synth1x::LfoDestination::Amplitude},{});
+    AmplitudeEnvelope env;
+    env.setParameters(0,0,2048,0);
+    env.noteOn();
+    float gain,step;
+    const auto ramp=AmplitudeBlockRenderer::render({},view,env,1,&gain,&step,8);
+    EXPECT_TRUE(ramp.advanceEffectClock);
+    const auto mute=AmplitudeBlockRenderer::render({},view,env,1,&gain,&step,8);
+    EXPECT_FALSE(mute.signalDispatched);
+    EXPECT_FALSE(mute.advanceEffectClock);
+    EXPECT_EQ(gain,0.f);
+    EXPECT_EQ(step,0.f);
+}
+
+TEST(AmplitudeInputs, BothProjectedSlotsFollowTheGainRampThroughALiveEdit)
+{
+    using namespace synth1x::dsp;
+    constexpr int frames=8,factor=4;
+    LfoBlock block;
+    for(int slot=0;slot<2;++slot)
+    {
+        block.ampProjected[slot]=true;
+        block.ampEndpoints[slot].fill(1024.f);
+        block.controls[slot].fill(1024.f);
+        block.controlRemaining[slot][0]=frames;
+    }
+    const synth1x::LfoSettings lfo{true,0,synth1x::LfoDestination::Amplitude};
+    const auto view=synth1x::render::receiverLfos(&block,0,lfo,lfo);
+    AmplitudeEnvelope env;
+    env.setParameters(0,0,2048,0);
+    env.noteOn();
+    float gain[frames],step[frames];
+    AmplitudeBlockRenderer::render({},view,env,frames,gain,step,factor);
+    ASSERT_EQ(gain[frames-1],.25f);
+    env.setGainFactors(1.f,0.f);
+    AmplitudeBlockRenderer::render({},view,env,frames,gain,step,factor);
+    // Both slots still halve the gain as the envelope moves to its new target.
+    EXPECT_NEAR(gain[0]+1.5f*step[0],.25f*7/8,1e-6f);
+    EXPECT_LT(step[0],0.f);
+    EXPECT_EQ(gain[frames-1],0.f);
+    EXPECT_EQ(step[frames-1],0.f);
+}
+
 TEST(AmplitudeInputs, GainHorizonRetainsProgressAndCanBeInterruptedByANewTarget)
 {
     const auto render=[](int block)

@@ -189,6 +189,7 @@ namespace synth1x::dsp
             random.advance(lfo,count,clock.counter,clock.period,fractionalDial(controls[lfo]->amount));
             clock.advance(count);
         };
+        sharedBlock.ampProjected={};
         sharedBlock.pitchProjected={};
         sharedBlock.filterProjectionActive=false;
         sharedBlock.pulseProjectionActive=false;
@@ -201,8 +202,7 @@ namespace synth1x::dsp
             return;
         }
         const int offset = start-sharedBlock.startSample;
-        const bool project=oversamplingFactor>1
-            && (settings.pitchReceiver || settings.filterReceiver || settings.pulseWidthReceiver);
+        const bool project=oversamplingFactor>1;
         if(project && settings.pulseWidthReceiver)
             std::fill_n(sharedBlock.pulseEndpoints.data()+2*offset,2*count,0.f);
         const bool requerySecondLfo=requerySecondLfoAtFirstBoundary(settings);

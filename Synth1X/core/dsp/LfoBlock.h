@@ -16,6 +16,9 @@ namespace synth1x::dsp
         // Keep pitch separate per slot. OSC2 can receive either or both.
         std::array<bool,2> pitchProjected {};
         std::array<std::array<float,256>,2> pitchMidpoints {};
+        // Each amplitude slot attenuates the VCA independently.
+        std::array<bool,2> ampProjected {};
+        std::array<std::array<float,512>,2> ampEndpoints {};
         // Summed start/end pairs for the latest renderSpan, read by its voices.
         bool filterProjectionActive {};
         std::array<float,512> filterEndpoints {};

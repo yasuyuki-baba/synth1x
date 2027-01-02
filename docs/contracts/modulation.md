@@ -95,11 +95,19 @@ unipolar filter cutoff and bipolar pulse width. For pitch, evaluate a
 bipolar midpoint per slot and host frame so OSC2 can receive both pitch
 routes while OSC1, Stack and Sub follow only the shared route. Keep the
 original depth knots and apply the pitch curve after combining the controls.
+For filter, pitch and pulse width, preserve the high side of the saw reset
+and keep square and both random waveforms at their native held values.
+
+For amplitude, project each slot's attenuation for all six waveforms.
+Multiply the two gain factors at the VCA. A saw reset starts with zero
+attenuation on the first internal sample. Square and sample-and-hold
+switch immediately at their waveform boundaries. For smoothed random,
+interpolate the retained targets in the native attenuation direction at
+the internal sample times.
+
 Use the projected values for [audible interpolation](audio-rendering.md#optional-audio-oversampling).
-Preserve the high side of a saw reset on the first internal sample.
-Keep square and both random waveforms at their native held values. Use the
-held sine value when the period would wrap the 32-bit phase word. These
-projections leave native receiver queries, key sync and random draws unchanged.
+Keep the held sine value when the period would wrap the 32-bit phase word.
+Preserve native receiver queries, key sync and random draws.
 
 For OSC modulation Attack and Decay, normalize integer dials in Float32 and
 compute power and scale in Float64 before rounding to Float32 seconds.

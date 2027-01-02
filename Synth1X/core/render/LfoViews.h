@@ -14,6 +14,7 @@ namespace synth1x::render
             const int offset=start-block->startSample;
             for(size_t slot=0;slot<2;++slot)
             {
+                if(block->ampProjected[slot])view.ampEndpoints[slot]=block->ampEndpoints[slot].data()+2*offset;
                 view.sineAmplitudeMute[slot]=block->sineAmplitudeMute[slot].data()+offset;
                 const auto& values=block->pitchProjected[slot] ? block->pitchMidpoints[slot] : block->controls[slot];
                 view.values[slot]=values.data()+offset;

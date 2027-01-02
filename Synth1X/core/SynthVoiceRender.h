@@ -48,6 +48,7 @@ namespace synth1x
         std::array<dsp::FmControlBuffer,8> fmControls;
         std::array<dsp::OscillatorControlRenderer::FmSpan,8> fmSpans;
         alignas(16) std::array<std::array<float,260>,8> amplitudeGains;
+        std::array<dsp::VoiceControlBuffer,8> gainIncrements;
         std::array<dsp::VoiceTuning::Core,8> coreTuning;
         std::array<dsp::StereoBalance,8> coreBalances;
         std::array<dsp::VoiceSpanBuffer,8> envelopeRemaining;
@@ -126,7 +127,8 @@ namespace synth1x
                 {
                     const auto dispatch=dsp::AmplitudeBlockRenderer::render(
                         {gainOffset},lfoView,
-                        voice.cores[v]->amplitude,numSamples,amplitudeGains[v].data());
+                        voice.cores[v]->amplitude,numSamples,amplitudeGains[v].data(),
+                        audioFactor>1 ? gainIncrements[v].data() : nullptr,audioFactor);
                     voice.renderedSignal=voice.renderedSignal || dispatch.signalDispatched;
                     voice.effectClockActive=voice.effectClockActive || dispatch.advanceEffectClock;
                 }
@@ -211,6 +213,7 @@ namespace synth1x
                     return true;
                 }
                 // Oversampled oscillators use highRate, leaving the native sample buffer free.
+                std::copy_n(gainIncrements[0].data(),numSamples,deferred.gainIncrements.data());
                 if(projectCutoff)std::copy_n(cutoffStarts[0].data(),numSamples,deferred.samples.data());
                 else std::fill_n(deferred.samples.data(),numSamples,-1.f);
             }
@@ -364,10 +367,11 @@ namespace synth1x
                     };
                     const auto mix=[&](int slot,const float* samples) {
                         const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];
+                        const float increment=bypassEnv ? 0.f : gainIncrements[slot][i];
                         for(int step=0;step<factor;++step)
                         {
                             float left,right;
-                            voice.amplifier.processSample(samples[step]*gain,1.f,coreBalances[slot],left,right);
+                            voice.amplifier.processSample(samples[step]*(gain+step*increment),1.f,coreBalances[slot],left,right);
                             highLeft[step]+=left;highRight[step]+=right;
                         }
                     };

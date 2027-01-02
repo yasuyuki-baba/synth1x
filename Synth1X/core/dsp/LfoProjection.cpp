@@ -52,28 +52,42 @@ namespace synth1x::dsp
         const bool filter=settings.filterReceiver && control.dest==LfoDestination::Filter;
         const bool pitch=settings.pitchReceiver && (control.dest==LfoDestination::BothOscillators
             || control.dest==LfoDestination::Oscillator2);
-        if(!pulse && !filter && !pitch)return;
+        const bool amp=control.dest==LfoDestination::Amplitude;
+        if(!pulse && !filter && !pitch && !amp)return;
         const auto& clock=slots[slot].clock;
         const int period=clock.period;
         const int wave=control.wave;
         // At very slow synchronized rates the native sine's 32-bit phase word
         // (counter << 11) wraps within a cycle. Preserve those queries verbatim.
         constexpr int sineWrap=1 << (32-11);
-        const bool heldShape=wave>=3 || (wave==0 && period>sineWrap);
+        const bool wrappedSine=wave==0 && period>sineWrap;
+        if(amp && (wrappedSine || period<2 || depth<=0.f))return;
+        const bool heldShape=wave>=3 || wrappedSine;
         const int half=period/2;
+        const bool unipolar=filter || amp;
+        // Random draws and their direction belong to the native clock. The
+        // dispatcher splits the span before the next draw. Read both endpoints
+        // once, including retained targets from before a depth edit.
+        float randomStart=0.f,randomDelta=0.f;
+        if(amp && wave>=4)
+        {
+            const float dial=fractionalDial(control.amount);
+            randomStart=random.query(slot,0,period,1,dial).first;
+            randomDelta=random.query(slot,period-1,period,1,dial).first-randomStart;
+        }
         const auto value=[&](double tick) {
             if(wave==0)
             {
                 const double phase=tick*(2048.0/period);
                 const int index=static_cast<int>(phase);
-                const float a=oscillatorSine[index],b=oscillatorSine[(index+1)&2047];
+                const float a=oscillatorSine[index&2047],b=oscillatorSine[(index+1)&2047];
                 const float delta=(b-a)*static_cast<float>(phase-index);
-                return filter ? (depth*.5f)*(1.f+a+delta) : depth*(a+delta);
+                return unipolar ? (depth*.5f)*(1.f+a+delta) : depth*(a+delta);
             }
             const float unit=static_cast<float>(wave==1
                 ? (tick<half ? tick/half : (period-tick)/(period-half))
                 : 1.0-tick/period);
-            return depth*(filter ? unit : 2.f*unit-1.f);
+            return depth*(unipolar ? unit : 2.f*unit-1.f);
         };
 
         if(pitch)
@@ -92,14 +106,15 @@ namespace synth1x::dsp
             return;
         }
 
-        auto& pairs=pulse ? sharedBlock.pulseEndpoints : sharedBlock.filterEndpoints;
+        auto& pairs=amp ? sharedBlock.ampEndpoints[slot]
+                        : pulse ? sharedBlock.pulseEndpoints : sharedBlock.filterEndpoints;
         float* endpoints=pairs.data()+2*offset;
         if(filter && !sharedBlock.filterProjectionActive)
         {
             std::fill_n(endpoints,2*count,0.f);
             sharedBlock.filterProjectionActive=true;
         }
-        if(heldShape)
+        if(heldShape && !amp)
         {
             // This includes both random modes. Never query the RNG again.
             const float* held=sharedBlock.controls[slot].data()+offset;
@@ -113,21 +128,36 @@ namespace synth1x::dsp
 
         // A held-only PWM route needs no per-sample width calculation.
         if(pulse)sharedBlock.pulseProjectionActive=true;
+        if(amp)sharedBlock.ampProjected[slot]=true;
         // The ramp advances before each internal sample. Its first step must
         // land on the current tick, including the high side of a saw reset.
         const double step=1.0/oversamplingFactor;
         int counter=clock.counter;
-        float previous=value((counter==0 && wave!=2 ? period : counter)-step);
+        const auto sample=[&](double tick) {
+            if(!amp)return value(tick);
+            if(wave==3)return counter<half ? 0.f : depth;
+            if(wave>=4)return randomStart+randomDelta*static_cast<float>(tick/period);
+            return depth-value(tick);
+        };
+        float previous=sample((counter==0 && wave<2 ? period : counter)-step);
         for(int i=0;i<count;++i)
         {
-            endpoints[2*i]+=previous;
-            previous=value(counter+1.0-step);
-            endpoints[2*i+1]+=previous;
-            if(++counter==period)
+            const float end=sample(counter+1.0-step);
+            if(amp)
             {
-                counter=0;
-                if(wave==2)previous=value(-step);
+                endpoints[2*i]=previous;
+                endpoints[2*i+1]=end;
             }
+            else
+            {
+                endpoints[2*i]+=previous;
+                endpoints[2*i+1]+=end;
+            }
+            previous=end;
+            if(++counter==period)counter=0;
+            // Start on the new side of a discontinuity, with no crossfade.
+            if((counter==0 && wave>=2) || (wave==3 && counter==half))
+                previous=sample(counter-step);
         }
     }
 }

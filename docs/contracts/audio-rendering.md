@@ -47,11 +47,20 @@ Instances of the same loaded module share the read-only cycles. Pulse uses the
 same saw data as the saw oscillator.
 
 Run the complete per-core filter, limiter and saturation at the internal rate.
-Apply base-rate VCA and pan values to fine samples, sum them, then decimate
+Apply VCA gain and host-rate pan to fine samples, sum them, then decimate
 globally so tails outlive logical voice retirement. Keep the fixed 22 kHz base
 frequency ceiling. Shared noise/RNG and MIDI, ARP, LFO, portamento and all
 FM/cutoff/envelope receivers retain the host cadence. Hold resolved controls
 within each host frame except for the audible refinements described here.
+
+Above 1x, interpolate the VCA gain across each host frame using the existing
+envelope segments. Apply the [projected amplitude LFOs](modulation.md#input-coordinates-and-consumption)
+to the same gain ramp for all six waveforms. Keep square and sample-and-hold
+edges sharp and follow the smoothed random curve between targets. Preserve
+zero envelope levels, settled sine mutes and effect clock timing. Report
+an audible internal step to the output stage even when the held gain is
+still zero. A saw reset or square edge can therefore sound sharper,
+especially at full depth.
 
 Above 1x, use the [projected pitch LFO](modulation.md#input-coordinates-and-consumption)
 at the midpoint of each host frame to set the phase advance for that frame.
