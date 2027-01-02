@@ -21,7 +21,7 @@ namespace synth1x::dsp
         void prepare(float rate,bool preserve=false) noexcept
         {
             sampleRate=rate;
-            overdrive.prepare(static_cast<int>(rate*audioFactor),preserve);
+            overdrive.prepare(static_cast<int>(rate*audioFactor),preserve,audioFactor>1);
             if(!preserve)
             {
                 decimator.reset();
@@ -36,7 +36,7 @@ namespace synth1x::dsp
         {
             if(audioFactor==factor || !OversamplingSettings::valid(factor))return;
             audioFactor=factor;
-            overdrive.prepare(static_cast<int>(sampleRate*factor));
+            overdrive.prepare(static_cast<int>(sampleRate*factor),false,factor>1);
             compressor.alignPhases();
         }
 

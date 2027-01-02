@@ -84,10 +84,17 @@ Use this interpolation for OSC1 (including Stack) and audible OSC2. The
 FM signal and Sync correction keep the original OSC2 width at every step.
 
 Output drive uses interpolation/decimation at the selected factor. Run its
-overdrive kernels and tone filters at that rate. At higher factors, the output
-Ring Modulator multiplies the fine samples before decimation, while its
-oscillator state advances at the host rate. Compensate the gain phase for the
-decimator delay and drain FIR tails before pausing the Ring clock on silence.
+overdrive kernels and tone filters at that rate. In all three distortion
+modes above 1x, use Float64 coefficients, history and arithmetic for the
+fixed 100 Hz high-pass (Q 2.3) after the tone low-pass. Round the output
+back to Float32. This keeps the resonance near 105 Hz at high internal
+rates and can change low frequencies compared with earlier oversampled
+playback. Retain the Float32 recurrence at 1x.
+
+At higher factors, the output Ring Modulator multiplies the fine samples
+before decimation, while its oscillator state advances at the host rate.
+Compensate the gain phase for the decimator delay and drain FIR tails
+before pausing the Ring clock on silence.
 Dry Ring and settings near or above host Nyquist use the host-rate path.
 Compress each interpolated phase before decimation. Each phase has its own
 stereo envelope and updates once per host frame with the original attack

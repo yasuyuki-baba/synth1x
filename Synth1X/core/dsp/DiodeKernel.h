@@ -2,7 +2,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include "DiodeLanes.h"
+#include "DoublePair.h"
+
+#if defined(SYNTH1X_DISABLE_DIODE_SIMD)
+#define SYNTH1X_DIODE_PAIR 0
+#else
+#define SYNTH1X_DIODE_PAIR SYNTH1X_DOUBLE_PAIR
+#endif
 
 #if defined(__GNUC__) && !defined(__clang__) && (defined(__aarch64__) || defined(__FMA__))
 #pragma GCC push_options
@@ -86,7 +92,7 @@ namespace synth1x::dsp
                     writeFrame(frame,process(first[frame]),other.process(second[frame]));
                 return;
             }
-            const StepCoefficients<DiodeLanes> packed{
+            const StepCoefficients<DoublePair> packed{
                 {coefficients.a,other.coefficients.a},
                 {coefficients.G,other.coefficients.G},
                 {coefficients.p,other.coefficients.p},
@@ -105,16 +111,16 @@ namespace synth1x::dsp
                 {coefficients.feedback,other.coefficients.feedback},
                 {coefficients.denominator,other.coefficients.denominator},
             };
-            const DiodeLanes scales(scale,other.scale);
-            std::array<DiodeLanes,5> states{{
+            const DoublePair scales(scale,other.scale);
+            std::array<DoublePair,5> states{{
                 {state[0],other.state[0]},{state[1],other.state[1]},{state[2],other.state[2]},
                 {state[3],other.state[3]},{state[4],other.state[4]}}};
             for(int frame=0;frame<frames;++frame)
             {
-                const DiodeLanes input(first[frame],second[frame]);
-                DiodeLanes output=0.0;
+                const DoublePair input(first[frame],second[frame]);
+                DoublePair output=0.0;
                 for(int sub=0;sub<oversampling;++sub)
-                    output=step(states,packed,sub==0 ? input : DiodeLanes(0.0),[](DiodeLanes value) {
+                    output=step(states,packed,sub==0 ? input : DoublePair(0.0),[](DoublePair value) {
                         // The rational function evaluates to +/-1 at +/-3 exactly.
                         const auto clipped=value.clamped();
                         return ((clipped*clipped+27.0)*clipped)/((clipped*9.0)*clipped+27.0);

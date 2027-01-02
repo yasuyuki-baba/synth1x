@@ -443,13 +443,51 @@ TEST(Effects, DigitalDrivePreservesFoldBoundaries)
     }
 }
 
+TEST(Effects, OversampledDriveKeepsTheHighPassCutoffAt100Hz)
+{
+    constexpr int rate=48000;
+    constexpr auto type=synth1x::MultiEffectType::DigitalDistortion;
+    for(int factor:{2,4,8,16})
+    {
+        SCOPED_TRACE(factor);
+        synth1x::dsp::MultiEffect effect;
+        effect.prepare(rate);
+        effect.setOversamplingFactor(factor);
+        effect.setDials(0,127,127); // Linear part of the fold, 16 kHz low-pass.
+        const int period=rate*factor/100;
+        std::vector<float> sine(period),output(period);
+        for(int i=0;i<period;++i)
+            sine[i]=static_cast<float>(.4*std::sin(6.283185307179586*i/period));
+        for(int cycle=0;cycle<16;++cycle)
+        {
+            output=sine;
+            effect.process(type,output.data(),nullptr,period,false);
+        }
+
+        // At cutoff the high-pass leads by a quarter cycle. The low-pass
+        // contributes less than 0.0021 radians of lag at 100 Hz.
+        EXPECT_GT(output[0],.8f);
+        EXPECT_NEAR(std::atan2(output[period/4],output[0]),0.,.003);
+
+        // Returning to 1x must restore the native Float32 response from rest.
+        effect.setOversamplingFactor(1);
+        synth1x::dsp::OverdriveKernel native;
+        native.prepare(rate);
+        native.setDials(0,127,127);
+        output=sine;
+        effect.process(type,output.data(),nullptr,period,false);
+        native.process(static_cast<int>(type),sine.data(),nullptr,period,false);
+        EXPECT_EQ(output,sine);
+    }
+}
+
 TEST(Effects, StereoDriveMatchesTwoIndependentChannels)
 {
     using synth1x::dsp::OverdriveKernel;
-    for(int rate:{48000,96000})for(int type:{0,1,2})
+    for(int rate:{48000,96000})for(int factor:{1,16})for(int type:{0,1,2})
     {
         OverdriveKernel stereo,monoLeft,monoRight;
-        for(auto* kernel:{&stereo,&monoLeft,&monoRight})kernel->prepare(rate);
+        for(auto* kernel:{&stereo,&monoLeft,&monoRight})kernel->prepare(rate*factor,false,factor>1);
         for(int block=0;block<40;++block)
         {
             const bool silent=block>=20 && block<29;
