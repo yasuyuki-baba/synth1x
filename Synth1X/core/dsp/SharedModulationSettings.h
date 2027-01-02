@@ -11,5 +11,7 @@ namespace synth1x::dsp
         bool pitchReceiver {},filterReceiver {},pulseWidthReceiver {};
         bool midiRoutingLoadHistory {};
         std::array<int,4> midiRoutingControls {};
+        // A pulse-width envelope requires each voice to map its own width.
+        float sharedPulseWidth {-1.f};
     };
 }

@@ -118,18 +118,20 @@ namespace synth1x::dsp
             return oscillator.processSample(oscillatorInput);
         }
 
-        static void processPulseAttack(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
+        static void processPulseRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
-            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack& attack);
+            const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack);
 
         static float process(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
             const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::Attack* attack)
         {
-            if(!frame || factor<=1 || !attack || !attack->active(position) ||
+            const bool envelope=attack && attack->active(position);
+            const bool projected=config.pulseReceiver && lfos.pulseEndpoints;
+            if(!frame || factor<=1 || (!envelope && !projected) ||
                (oscillator.params.osc1Wave!=1 && oscillator.params.osc2Wave!=1))
                 return process(oscillator,config,input,lfos,position,bank,frame,factor);
-            processPulseAttack(oscillator,config,input,lfos,position,bank,frame,factor,*attack);
+            processPulseRamp(oscillator,config,input,lfos,position,bank,frame,factor,envelope ? attack : nullptr);
             return frame[0];
         }
     };

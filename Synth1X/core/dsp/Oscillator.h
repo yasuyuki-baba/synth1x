@@ -48,7 +48,7 @@ namespace synth1x::dsp {
                 .at(phaseAcc32+phaseOffset27);
         }
 
-        // The waveform and pulse width stay fixed throughout a host frame.
+        // The native read stays fixed while audible PWM can vary within a frame.
         struct WaveRead {
             const float* table {};
             float held {};

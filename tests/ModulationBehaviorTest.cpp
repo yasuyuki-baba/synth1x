@@ -5,6 +5,7 @@
 #include "dsp/OscillatorControlRenderer.h"
 #include "dsp/FilterControlRenderer.h"
 #include "render/VoiceConfiguration.h"
+#include "render/LfoViews.h"
 #include "render/PanConfiguration.h"
 #include "SynthEngine.h"
 #include "../tools/host_scenarios.h"
@@ -29,7 +30,7 @@ void advance(synth1x::dsp::SharedModulationRuntime& runtime,const synth1x::dsp::
 { runtime.beginChunk(0); runtime.renderSpan(0,64,settings); }
 }
 
-TEST(ModulationBehavior, FilterProjectionTracksTheCurrentClockAndTheHighSideOfSawResets)
+TEST(ModulationBehavior, FilterAndPulseFollowTheSharedClockAcrossSawResets)
 {
     using namespace synth1x::dsp;
     for(int wave:{0,1,2})
@@ -41,13 +42,16 @@ TEST(ModulationBehavior, FilterProjectionTracksTheCurrentClockAndTheHighSideOfSa
         lfo.dest=synth1x::LfoDestination::Filter;
         lfo.amount=lfo.speed=1.f;
         lfo.wave=wave;
+        settings.pulseWidthReceiver=true;
+        settings.lfos[1]=lfo;
+        settings.lfos[1].dest=synth1x::LfoDestination::PulseWidth;
         SharedModulationRuntime runtime;
         prepare(runtime,settings);
         for(int i=0;i<128;++i)advance(runtime,settings);
         const auto& clock=runtime.clock(0);
         ASSERT_EQ(clock.currentHz,clock.targetHz);
         runtime.trackKey(synth1x::audio::MidiMessage::noteOn(1,60,uint8_t{100}),settings);
-        runtime.setFilterFactor(8);
+        runtime.setOversamplingFactor(8);
         // Begin the test span three frames before a cycle boundary.
         const int period=clock.period;
         for(int left=period-3;left>0;left-=64)runtime.renderSpan(0,std::min(left,64),settings);
@@ -55,6 +59,9 @@ TEST(ModulationBehavior, FilterProjectionTracksTheCurrentClockAndTheHighSideOfSa
         runtime.renderSpan(123,9,settings);
         const auto& block=runtime.block();
         ASSERT_TRUE(block.filterProjectionActive);
+        const auto view=synth1x::render::receiverLfos(&block,123,settings.lfos[0],settings.lfos[1]);
+        ASSERT_NE(view.pulseEndpoints,nullptr);
+        EXPECT_EQ(view.pulseWidths,nullptr);
         for(int i=0;i<9;++i)
         {
             const int counter=(period-3+i)%period;
@@ -66,10 +73,66 @@ TEST(ModulationBehavior, FilterProjectionTracksTheCurrentClockAndTheHighSideOfSa
             const int offset=2*(3+i);
             const float start=block.filterEndpoints[offset],end=block.filterEndpoints[offset+1];
             EXPECT_NEAR(end,1024*expected,.001);
+            EXPECT_NEAR(view.pulseEndpoints[2*i+1],128*(2*expected-1),.0003);
+            if(wave==2 && counter==0)
+                EXPECT_NEAR((7*view.pulseEndpoints[2*i]+view.pulseEndpoints[2*i+1])/8,128,.0001);
             if(wave==2 && counter==0)EXPECT_NEAR(start+(end-start)/8,1024,.0002);
             else if(i>0)EXPECT_EQ(start,block.filterEndpoints[offset-1]);
         }
     }
+}
+
+TEST(ModulationBehavior, SharedPulseWidthsMatchPerVoiceMappingAndRespectHeldSteps)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.pulseWidthReceiver=true;
+    settings.sharedPulseWidth=1.f;
+    for(auto& lfo:settings.lfos)
+    {
+        lfo.dest=synth1x::LfoDestination::PulseWidth;
+        lfo.amount=16.f/127;
+    }
+    settings.lfos[0].wave=3;
+    settings.lfos[1].wave=1;
+    SharedModulationRuntime runtime;
+    prepare(runtime,settings);
+    for(int factor:{2,4,8,16,1})
+    {
+        runtime.setOversamplingFactor(factor);
+        runtime.beginChunk(400);
+        runtime.renderSpan(405,18,settings);
+        const auto& block=runtime.block();
+        const auto view=synth1x::render::receiverLfos(&block,405,settings.lfos[0],settings.lfos[1]);
+        if(factor==1)
+        {
+            EXPECT_EQ(view.pulseEndpoints,nullptr);
+            EXPECT_EQ(view.pulseWidths,nullptr);
+            continue;
+        }
+        ASSERT_NE(view.pulseEndpoints,nullptr);
+        ASSERT_NE(view.pulseWidths,nullptr);
+        for(int i=0;i<18;++i)
+        {
+            // With a width dial of 127, each modulation unit maps to eight bins.
+            EXPECT_GE(view.pulseEndpoints[2*i+1],view.values[0][i]-16.f);
+            EXPECT_LE(view.pulseEndpoints[2*i+1],view.values[0][i]+16.f);
+            for(int step=0;step<factor;++step)
+            {
+                const auto width=view.pulseWidths[i*factor+step];
+                const float u=float(step+1)/factor;
+                const float value=(1-u)*view.pulseEndpoints[2*i]+u*view.pulseEndpoints[2*i+1];
+                EXPECT_NEAR(width.low+width.fraction,1024.f+8.f*value,.0003f);
+            }
+        }
+    }
+    runtime.setOversamplingFactor(8);
+    advance(runtime,settings);
+    ASSERT_TRUE(runtime.block().pulseProjectionActive);
+    settings.lfos[1].amount=0.f;
+    advance(runtime,settings);
+    EXPECT_FALSE(runtime.block().pulseProjectionActive);
+    EXPECT_EQ(runtime.block().sharedPulseFactor,0);
 }
 
 TEST(ModulationBehavior, FilterProjectionRetainsBothHeldSlotsAndTheirRandomHistory)
@@ -95,7 +158,7 @@ TEST(ModulationBehavior, FilterProjectionRetainsBothHeldSlotsAndTheirRandomHisto
             runtime->applyHistory(load,120);
             prepare(*runtime,settings);
         }
-        projected.setFilterFactor(4);
+        projected.setOversamplingFactor(4);
         for(int i=0;i<128;++i)
         {
             advance(base,settings);
@@ -128,7 +191,7 @@ TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSp
     lfo.speed=0.f;
     SharedModulationRuntime runtime;
     prepare(runtime,settings);
-    runtime.setFilterFactor(16);
+    runtime.setOversamplingFactor(16);
     advance(runtime,settings);
     ASSERT_GT(runtime.clock(1).period,1<<21);
     advance(runtime,settings);
@@ -145,7 +208,7 @@ TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSp
     lfo.amount=1.f;
     advance(runtime,settings);
     EXPECT_TRUE(block.filterProjectionActive);
-    runtime.setFilterFactor(1);
+    runtime.setOversamplingFactor(1);
     advance(runtime,settings);
     EXPECT_FALSE(block.filterProjectionActive);
 }

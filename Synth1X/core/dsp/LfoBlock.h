@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include "PulseWidthRead.h"
+#include "OversamplingSettings.h"
 
 namespace synth1x::dsp
 {
@@ -14,6 +16,12 @@ namespace synth1x::dsp
         // Summed start/end pairs for the latest renderSpan, read by its voices.
         bool filterProjectionActive {};
         std::array<float,512> filterEndpoints {};
+        bool pulseProjectionActive {};
+        std::array<float,512> pulseEndpoints {};
+        // Prepared once for all voices when only shared LFOs move the width.
+        // A zero stride means that no widths are published for the span.
+        int sharedPulseFactor {};
+        std::array<PulseWidthRead::Coordinate,256*OversamplingSettings::factors.back()> pulseWidths;
     };
 
 }

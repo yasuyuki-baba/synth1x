@@ -97,17 +97,20 @@ namespace synth1x::dsp {
         void processFrame(float* output,int factor,const Input& input)
         {
             const auto reads=prepareFrame(input);
-            if(factor>1 && (fineFmOffset || (input.fmDepth!=0.f && !input.ring && params.osc2Wave!=4)))
+            if(factor>1 && usesFineFm(input))
                 renderPreparedFrame<true,true>(output,factor,input,reads);
             else
                 renderPreparedFrame<true>(output,factor,input,reads);
         }
 
-        void processAttack(float* output,int factor,const Input& input,float start,float end)
+        void processPulseRamp(float* output,int factor,const Input& input,const PulseWidthRead::Coordinate* widths)
         {
             const auto reads=prepareFrame(input);
             // The FM drive is the original OSC2 sequence. Its depth can be zero.
-            renderPreparedFrame<true,true,true>(output,factor,input,reads,start,end);
+            if(usesFineFm(input))
+                renderPreparedFrame<true,true,true>(output,factor,input,reads,widths);
+            else
+                renderPreparedFrame<true,false,true>(output,factor,input,reads,widths);
         }
 
         // The caller supplies constant frequencies and width, with zero FM
@@ -356,6 +359,11 @@ namespace synth1x::dsp {
             }
         }
 
+        bool usesFineFm(const Input& input) const noexcept
+        {
+            return fineFmOffset || (input.fmDepth!=0.f && !input.ring && params.osc2Wave!=4);
+        }
+
         FrameReads prepareFrame(const Input& input,bool deferNoiseRead=false)
         {
             const float f1=resolveFrequencyHz(input.firstFrequency,input.firstPitch,input.pitchReceiver);
@@ -448,13 +456,12 @@ namespace synth1x::dsp {
         }
 
         template<bool oversampled,bool fineFm=false,bool ramp=false>
-        void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads,float startWidth=0.f,float finalWidth=0.f)
+        void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads,const PulseWidthRead::Coordinate* widths=nullptr)
         {
             const int sampleCount=oversampled ? factor : 1;
             const uint32_t firstStart=osc1.getPhaseFixed27();
             std::conditional_t<ramp,FrameReads,const FrameReads&> audible=reads;
             auto& secondRead=audible.second;
-            const float stepWidth=ramp ? (finalWidth-startWidth)/sampleCount : 0.f;
             const bool ringUsesFmGain=input.ring && (input.fmDepth!=0 || input.fmTargetActive);
             const float* fineFirst=nullptr;
             const float* fineSecond=nullptr;
@@ -559,12 +566,12 @@ namespace synth1x::dsp {
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;
                 const uint32_t subPhase=subSharedPhase+firstOffset;
 
-                // Treat the envelope target as an end value. Only the
+                // Reach the mapped width on the final step. Only the
                 // output moves. FM always uses the unmodified substep sample.
                 bool shiftSecond=false;
                 if constexpr(ramp)
                 {
-                    const auto width=PulseWidthRead::prepare(finalWidth-(sampleCount-1-step)*stepWidth);
+                    const auto width=widths[step];
                     const auto apply=[&](Oscillator::WaveRead& read) {
                         read.pulseOffset=width.low*WaveTableRead::phaseStep;
                         read.pulseFraction=width.fraction;

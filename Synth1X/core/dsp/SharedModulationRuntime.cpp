@@ -190,6 +190,8 @@ namespace synth1x::dsp
             clock.advance(count);
         };
         sharedBlock.filterProjectionActive=false;
+        sharedBlock.pulseProjectionActive=false;
+        sharedBlock.sharedPulseFactor=0;
         // Both clocks advance even when there are no enabled receivers.
         if(!controls[0]->on && !controls[1]->on)
         {
@@ -198,7 +200,9 @@ namespace synth1x::dsp
             return;
         }
         const int offset = start-sharedBlock.startSample;
-        const bool projectFilter=filterFactor>1 && settings.filterReceiver;
+        const bool project=oversamplingFactor>1 && (settings.filterReceiver || settings.pulseWidthReceiver);
+        if(project && settings.pulseWidthReceiver)
+            std::fill_n(sharedBlock.pulseEndpoints.data()+2*offset,2*count,0.f);
         const bool requerySecondLfo=requerySecondLfoAtFirstBoundary(settings);
         for (int lfo = 0; lfo < 2; ++lfo)
         {
@@ -226,8 +230,10 @@ namespace synth1x::dsp
                 for(int j=0;j<length;++j)sharedBlock.controlRemaining[lfo][first+j]=length-j;
                 i+=length;
             }
-            if(projectFilter)addFilterEndpoints(static_cast<size_t>(lfo),*controls[lfo],offset,count);
+            if(project)addEndpoints(static_cast<size_t>(lfo),settings,offset,count);
             advanceClock(static_cast<size_t>(lfo));
         }
+        if(sharedBlock.pulseProjectionActive && settings.sharedPulseWidth>=0.f)
+            preparePulseWidths(settings.sharedPulseWidth,offset,count);
     }
 }

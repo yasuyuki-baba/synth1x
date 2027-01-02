@@ -89,9 +89,11 @@ neutral. No normalized signal projection or second per-slot consumption route
 remains. Filter/FM inputs enter before transfer/slew, pitch composes before the
 common pitch curve, and pulse composes with the physical oscillator envelope.
 
-Above 1x, the engine also projects sine, triangle and saw filter modulation
-from the shared phase and period before advancing each clock. Voices use
-the combined projection for [audible cutoff interpolation](audio-rendering.md#optional-audio-oversampling).
+Above 1x, project sine, triangle and saw modulation from the shared phase
+and period before advancing each clock. Sum the slots separately for
+unipolar filter cutoff and bipolar pulse width. Use the projected values for
+[audible interpolation](audio-rendering.md#optional-audio-oversampling).
+Preserve the high side of a saw reset on the first internal sample.
 Keep square and both random waveforms at their native held values. Use the
 held sine value when the period would wrap the 32-bit phase word. These
 projections leave native receiver queries, key sync and random draws unchanged.

@@ -9,6 +9,7 @@ namespace synth1x::render
     {
         return {{{p.lfo1,p.lfo2}},p.hostBpm,
             p.hasPitchLfo(),p.hasLfo(LfoDestination::Filter),p.hasLfo(LfoDestination::PulseWidth),
-            history.nativeMidiRoutingLoadHistory,history.nativeMidiRoutingControls};
+            history.nativeMidiRoutingLoadHistory,history.nativeMidiRoutingControls,
+            p.modEnv.on && p.modEnv.dest==3 ? -1.f : p.pulseWidth};
     }
 }

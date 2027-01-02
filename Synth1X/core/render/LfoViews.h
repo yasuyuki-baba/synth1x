@@ -18,6 +18,8 @@ namespace synth1x::render
                 view.values[slot]=block->controls[slot].data()+offset;
                 view.remaining[slot]=block->controlRemaining[slot].data()+offset;
             }
+            if(block->pulseProjectionActive)view.pulseEndpoints=block->pulseEndpoints.data()+2*offset;
+            if(block->sharedPulseFactor)view.pulseWidths=block->pulseWidths.data()+offset*block->sharedPulseFactor;
             view.available=true;
         }
         return view;

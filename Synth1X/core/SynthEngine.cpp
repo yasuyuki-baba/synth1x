@@ -77,7 +77,7 @@ namespace synth1x
     {
         if(!dsp::OversamplingSettings::valid(factor) || (factor==1 && audioFactor==1))return;
         audioFactor=factor;
-        sharedModulation.setFilterFactor(factor);
+        sharedModulation.setOversamplingFactor(factor);
         corePool.setAudioFactor(currentSampleRate,factor);
         audioDownsamplers.setFactor(factor);
         outputPipeline.setOversamplingFactor(factor);

@@ -678,6 +678,37 @@ TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtO
     EXPECT_FALSE(envelope.attackRamp().active(0));
 }
 
+TEST(OscillatorRead, ProjectedPulseAndEnvelopeCombineWithoutChangingTheFmCarrier)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    OscillatorSection osc;
+    osc.prepare({48000,64,2});
+    osc.params={3,1};
+    auto carrier=osc;
+    const OscillatorAudioSettings settings{.pulseReceiver=true,.pulseEnvelope=true,.pulseWidth=1.f};
+    FilterEnvelope envelope;
+    envelope.configure(4,64,8,0,0);
+    envelope.noteOn();
+    const auto attack=envelope.attackRamp();
+    const float endpoints[]{-12.f,-6.f};
+    ReceiverLfoView view;
+    view.pulseEndpoints=endpoints;
+    OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.mix=1.f,.envelope=2.f,
+        .fm={1048576.f,true}};
+    std::array<float,8> ramp{},held{};
+    OscillatorAudioRenderer::process(osc,settings,input,view,0,&bank,ramp.data(),8,&attack);
+    OscillatorAudioRenderer::process(carrier,settings,input,{},0,&bank,held.data(),8);
+    for(int step=0;step<8;++step)
+    {
+        // Six units from the LFO plus two from the envelope across eight substeps.
+        const float control=-12.f+step+1;
+        EXPECT_FLOAT_EQ(ramp[step],-(1024.f+8.f*control)/2048.f);
+    }
+    EXPECT_EQ(osc.readPhaseWords(),carrier.readPhaseWords());
+    EXPECT_EQ(osc.getSyncPhase(),carrier.getSyncPhase());
+}
+
 TEST(OscillatorRead, AudiblePulseAttackDoesNotRetuneTheFmCarrier)
 {
     using namespace synth1x::dsp;

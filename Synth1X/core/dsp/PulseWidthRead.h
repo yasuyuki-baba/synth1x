@@ -41,6 +41,13 @@ namespace synth1x::dsp
             return {low,bins-low};
         }
 
+        // The last substep lands on the exact mapped end width.
+        static void prepareRamp(Coordinate* widths,int factor,float start,float end) noexcept
+        {
+            const float delta=(end-start)/factor;
+            for(int i=0;i<factor;++i)widths[i]=prepare(end-(factor-1-i)*delta);
+        }
+
         template<class Sample> static float interpolate(float bins,Sample sample) noexcept
         {
             return prepare(bins).at(sample);

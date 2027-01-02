@@ -66,13 +66,16 @@ For Diode, interpolate the cutoff index before computing coefficients.
 Reach the frame's endpoint on the last internal sample in both scalar and
 paired processing.
 
-For audible pulse waves above 1x, refine the modulation envelope attack
-only when its native stride is one host frame. Map the linear attack's start
-and end levels for that frame to pulse widths using the same dial and LFO
-values. Interpolate the widths so the last internal sample reaches the end
-width. Apply this to OSC1 (including Stack) and audible OSC2. Keep the
-original OSC2 pulse width for the FM signal, including the Sync correction.
-Longer strides, decay and release retain the native width throughout the frame.
+For audible pulse waves above 1x, combine the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
+with the modulation envelope at both ends of each host frame. Only a linear
+attack with a native stride of one frame uses separate envelope endpoints.
+Longer strides, decay and release keep the native envelope level. Map the
+combined controls to widths before interpolating across the internal samples.
+The last sample reaches the end width. Share the resulting widths across
+voices when no envelope modulates pulse width.
+
+Use this interpolation for OSC1 (including Stack) and audible OSC2. The
+FM signal and Sync correction keep the original OSC2 width at every step.
 
 Output drive uses interpolation/decimation at the selected factor. Run its
 overdrive kernels and tone filters at that rate. At higher factors, the output

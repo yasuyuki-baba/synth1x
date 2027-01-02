@@ -83,7 +83,7 @@ set(synth1x_core_sources
     Synth1X/core/SynthVoice.cpp Synth1X/core/SynthVoicePairedFilter.cpp
     Synth1X/core/dsp/OscillatorAudioRenderer.cpp
     Synth1X/core/dsp/FilterControlRenderer.cpp
-    Synth1X/core/dsp/FilterModulation.cpp
+    Synth1X/core/dsp/LfoProjection.cpp
     Synth1X/core/dsp/OversampledFilter.cpp
     Synth1X/core/VoiceCorePool.cpp Synth1X/core/dsp/OutputPipeline.cpp Synth1X/core/dsp/SharedModulationRuntime.cpp
     Synth1X/core/render/RenderPolicy.cpp Synth1X/core/patch/PatchLoader.cpp Synth1X/core/patch/PatchMapper.cpp Synth1X/core/patch/Synth1PatchMapper.cpp
