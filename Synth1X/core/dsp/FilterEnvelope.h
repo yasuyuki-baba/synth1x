@@ -43,17 +43,35 @@ namespace synth1x::dsp
                     // would replace the remaining release trajectory.
                 }
             }
-            if(decayTail && (decayFrames!=decay || nextPeak!=peak || nextSustain!=sustain ||
-                             negative!=inverted || linear!=linearDecay))
-                decayTail=0;
+            const bool wasAD=hasExponentialAD();
+            const int oldAttack=attack,oldDecay=decay;
             attack=std::max(0,attackFrames);decay=std::max(0,decayFrames);
             release=std::max(0,releaseFrames);peak=nextPeak;
             sustain=nextSustain;inverted=negative;linearDecay=linear;
+            if(!hasExponentialAD())pulseRemaining=0;
+            else if(!wasAD)
+            {
+                // Switching from linear FM to PWM can happen mid-note.
+                if(phase==Phase::Attack)pulseRemaining=double(decay)+std::max(0,attack-counter);
+                else if(phase==Phase::Decay)pulseRemaining=std::max(0,decay-counter);
+            }
+            else if(pulseRemaining>0 && (oldAttack!=attack || oldDecay!=decay))
+            {
+                // A time edit keeps the fractional position in the current stage.
+                if(pulseRemaining>oldDecay)
+                    pulseRemaining=decay+(pulseRemaining-oldDecay)*attack/oldAttack;
+                else
+                    pulseRemaining=pulseRemaining*decay/oldDecay;
+            }
         }
-        void reset() noexcept { phase=Phase::Idle;level=initial=0;counter=boundary=step=decayTail=0; }
+        void reset() noexcept { phase=Phase::Idle;level=initial=0;counter=boundary=step=0;pulseRemaining=0; }
         void noteOn() noexcept
         {
-            phase=Phase::Attack;decayTail=0;
+            // Preserve the audible PWM level even after the native control
+            // has reached zero. Only the projected attack uses this position.
+            if(hasExponentialAD())
+                pulseRemaining=decay+attack*(1.0-pulseLevelRatio());
+            phase=Phase::Attack;
             // Restart position is discrete metadata; retain the real level.
             const float restartLevel=std::trunc(level);
             counter=level!=0 && peak>0 ? static_cast<int>(static_cast<float>(attack)*restartLevel/peak) : 0;
@@ -61,7 +79,7 @@ namespace synth1x::dsp
         void noteOff() noexcept
         {
             if(phase==Phase::Idle || phase==Phase::Release)return;
-            phase=Phase::Release;decayTail=0;initial=level;counter=boundary=0;updateResolution();
+            phase=Phase::Release;pulseRemaining=0;initial=level;counter=boundary=0;updateResolution();
         }
         bool isActive() const noexcept { return phase!=Phase::Idle; }
         Phase getPhase() const noexcept { return phase; }
@@ -78,42 +96,48 @@ namespace synth1x::dsp
             int first,duration;
             float target;
             int decayStart{},decayLength{};
+            float fraction{};
+            bool holdZero{};
+            bool operator==(const ModulationRamp&) const = default;
 
             bool inDecay(int frame) const noexcept
             {
-                return frame>=decayStart && frame-decayStart<decayLength;
+                return frame>=decayStart && frame<int64_t(decayStart)+decayLength;
             }
-            bool active(int frame) const noexcept { return frame<duration-first || inDecay(frame); }
+            bool active(int frame) const noexcept { return frame<duration-first || inDecay(frame) || holdZero; }
             float levelAt(int frame) const noexcept
             {
+                if(holdZero && frame>=int64_t(decayStart)+decayLength)return 0.f;
                 if(decayLength && frame>=decayStart)
                 {
-                    const float t=float(frame-decayStart)/decayLength;
+                    const float t=std::min(1.f,(float(frame-decayStart)+fraction)/decayLength);
                     return target*(std::exp(-8.f*t)*(1.f-t));
                 }
-                return float(first+frame)*target/duration;
+                return duration ? (float(first+frame)+fraction)*target/duration : 0.f;
             }
         };
         ModulationRamp modulationRamp(bool pulseWidth) const noexcept
         {
-            const bool attacking=phase==Phase::Attack;
-            if(peak<=0.f || (!attacking && phase!=Phase::Decay && !decayTail))return {};
-            ModulationRamp ramp{};
-            ramp.target=inverted ? -peak : peak;
-            if(attacking && attackStride()==1)
+            if(peak<=0.f)return {};
+            const float target=inverted ? -peak : peak;
+            if(!pulseWidth || !hasExponentialAD())
             {
-                ramp.first=counter;
-                ramp.duration=attack;
+                // Pitch and FM only project attacks with a one-frame stride.
+                if(phase==Phase::Attack && attackStride()==1)return {counter,attack,target};
+                return {};
             }
-            // Once a fast PWM decay starts, keep it continuous as the native
-            // control stride grows. Pitch and FM only project the attack.
-            if(pulseWidth && decay>0 && sustain==0.f && !linearDecay && initialDecayStride(decayUnit())==1)
-            {
-                ramp.decayStart=attacking ? std::max(0,attack-counter)
-                    : phase==Phase::Decay ? -counter : decayTail-decay;
-                ramp.decayLength=decay;
-            }
-            return ramp;
+
+            // A retrigger can finish the projected sweep before the native
+            // one. Keep outputting zero until the held control catches up.
+            const double left=pulseRemaining-decay;
+            const bool holdZero=(phase==Phase::Attack && left<std::max(0,attack-counter))
+                || (phase==Phase::Decay && left< -counter);
+            if(pulseRemaining<=0 && !holdZero)return {};
+
+            // Keep the fractional part separate so long sweeps retain precision.
+            const int untilPeak=static_cast<int>(std::ceil(left));
+            return {attack-std::max(0,untilPeak),attack,target,untilPeak,decay,
+                    static_cast<float>(untilPeak-left),holdZero};
         }
 
         template <typename Segment>
@@ -122,6 +146,7 @@ namespace synth1x::dsp
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
+            if(pulseRemaining>0.0)pulseRemaining=std::max(0.0,pulseRemaining-frames);
             if(phase==Phase::Attack)
             {
                 const int stride=attackStride();
@@ -170,22 +195,28 @@ namespace synth1x::dsp
                     if(releasing){phase=Phase::Idle;level=0;}
                     else
                     {
-                        // A truncated native target can reach zero early. Keep
-                        // the remaining time without delaying the phase change.
-                        decayTail=std::max(0,decay-counter);
                         phase=Phase::Sustain;level=sustain;counter=0;
                     }
                 }
                 else return;
             }
-            if(frames>0)
-            {
-                segment(phase==Phase::Sustain ? (inverted ? -sustain : sustain) : 0,frames);
-                if(decayTail)decayTail=std::max(0,decayTail-frames);
-            }
+            if(frames>0)segment(phase==Phase::Sustain ? (inverted ? -sustain : sustain) : 0,frames);
         }
 
     private:
+        bool hasExponentialAD() const noexcept
+        {
+            return !linearDecay && sustain==0.f && release==0;
+        }
+
+        double pulseLevelRatio() const noexcept
+        {
+            if(pulseRemaining>decay)return 1.0-(pulseRemaining-decay)/attack;
+            if(pulseRemaining<=0)return 0;
+            const double remaining=pulseRemaining/decay;
+            return remaining*std::exp(8.0*(remaining-1.0));
+        }
+
         int attackStride() const noexcept
         {
             return std::max(1,static_cast<int>(attack/std::max(1.0f,peak)));
@@ -211,8 +242,10 @@ namespace synth1x::dsp
             step=std::max(1,step);
         }
         Phase phase {Phase::Idle};
-        int attack {},decay {},release {},counter {},boundary {},step {},decayTail {};
+        int attack {},decay {},release {},counter {},boundary {},step {};
         float peak {},sustain {},level {},initial {};
         bool inverted {},linearDecay {};
+        // Total attack and decay frames left, including the fractional tail.
+        double pulseRemaining{};
     };
 }

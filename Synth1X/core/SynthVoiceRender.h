@@ -55,7 +55,7 @@ namespace synth1x
         std::array<dsp::FilterEnvelope::ModulationRamp,8> modRamps;
         std::array<dsp::VoiceControlBuffer,8> cutoffStarts;
 
-        bool projectModulation {};
+        bool projectModulation {},sharePulse {};
         void captureModulation()
         {
             if(audioFactor==1)return;
@@ -63,8 +63,15 @@ namespace synth1x
                 (mapWave(params.osc2WaveIndex)!=4 && (oscillatorAudio.pitchEnvelope ||
                  (oscillatorAudio.fmEnvelopeDial>=0.f && !ringEnabled)));
             if(!projectModulation)return;
+            sharePulse=oscillatorAudio.pulseEnvelope;
+            const dsp::FilterEnvelope::ModulationRamp* first=nullptr;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
-                modRamps[v]=voice.cores[v]->modulationEnvelope.modulationRamp(oscillatorAudio.pulseEnvelope);
+            {
+                auto& ramp=modRamps[v];
+                ramp=voice.cores[v]->modulationEnvelope.modulationRamp(oscillatorAudio.pulseEnvelope);
+                if(!first)first=&ramp;
+                else if(sharePulse && *first!=ramp)sharePulse=false;
+            }
         }
 
         RenderSpan(SynthVoice& owner,audio::AudioBuffer<float>& output,int start,int count,
@@ -342,6 +349,8 @@ namespace synth1x
             }
 
             const int factor=audioFactor;
+            dsp::OscillatorAudioRenderer::PulseFrame pulse;
+            auto* const shared=sharePulse ? &pulse : nullptr;
             for(int i=0;i<numSamples;++i)
             {
                 const auto pitch=dsp::OscillatorAudioRenderer::pitchAt(lfoView,i);
@@ -351,7 +360,7 @@ namespace synth1x
                     {
                         dsp::OscillatorAudioRenderer::process(voice.cores[0]->oscillator,
                             oscillatorAudio,oscillatorInput(0,i,pitch),lfoView,i,voice.waveTableBankPtr,
-                            deferred->highRate+i*factor,factor,projectModulation ? &modRamps[0] : nullptr);
+                            deferred->highRate+i*factor,factor,projectModulation ? &modRamps[0] : nullptr,shared);
                         continue;
                     }
 #endif
@@ -363,7 +372,7 @@ namespace synth1x
                     const auto render=[&](int slot,float* samples) {
                         dsp::OscillatorAudioRenderer::process(voice.cores[slot]->oscillator,
                             oscillatorAudio,oscillatorInput(slot,i,pitch),lfoView,i,voice.waveTableBankPtr,
-                            samples,factor,projectModulation ? &modRamps[slot] : nullptr);
+                            samples,factor,projectModulation ? &modRamps[slot] : nullptr,shared);
                     };
                     const auto mix=[&](int slot,const float* samples) {
                         const float gain=bypassEnv ? 1.f : amplitudeGains[slot][static_cast<size_t>(i+gainOffset)];

@@ -96,20 +96,27 @@ phase, FM carry and Sync history are preserved at the next frame boundary.
 Ring continues to bypass FM.
 
 For audible pulse waves above 1x, combine the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
-with the modulation envelope at both ends of each host frame. For a fast
-attack (one-frame stride), map the combined endpoints to pulse widths and
-interpolate the widths. For a decay that starts with a one-frame stride,
-follow the signed exponential to the end of the configured decay time,
-including the fractional tail after the native target first rounds to zero.
-Interpolate the combined control before mapping each internal sample to
-width. This preserves changes of slope at control knots. Longer initial
-strides and release keep the held envelope level. Preserve the native
-envelope clock, retrigger level and phase transitions in every case.
+with the modulation envelope at both ends of each host frame. During attack,
+map the combined endpoints to pulse widths and interpolate the widths. During
+decay, follow the signed exponential for the full configured time, including
+the fractional tail after the native target rounds to zero. Interpolate the
+combined control before mapping each internal sample to width to preserve
+changes of slope at control knots. Both stages apply at every native stride.
 
-The last sample reaches the end width. Share the resulting widths across
-voices when no envelope modulates pulse width. For any LFO waveform, reuse
-the held LFO controls if both projected endpoints match each slot's held
-value throughout the span.
+A retrigger starts the projected attack at the current fractional level.
+Live attack and decay edits preserve the normalized position in the active
+stage. When switching from linear FM modulation to PWM, use the native
+stage and elapsed frames. Once the sweep ends, keep its contribution at
+zero even if the native envelope still holds a nonzero level. Note-off and
+reset clear the projection. Preserve the native envelope clock, restart
+level, release and phase transitions.
+
+The last sample reaches the end width. Share LFO-only widths across voices.
+Unison cores with identical projected envelopes can share the mapped widths
+within a frame when the LFO input is common. Keep each core's held controls,
+oscillator phase and FM drive independent. For any LFO waveform, reuse the
+held LFO controls if both projected endpoints match each slot's held value
+throughout the span.
 
 For OSC1 (including Stack) and audible OSC2, resolve fractional pulse offsets
 between adjacent points on the 16,384-point saw table at intermediate samples.

@@ -7,54 +7,76 @@ namespace synth1x::dsp
     // A frame inside one knot interval can reuse the two mapped widths.
     static void preparePulseDecay(PulseWidthRead::Coordinate* widths,int factor,float dial,float start,float end)
     {
+        const float inverse=1.f/factor;
         const auto fill=[&](auto map) {
             for(int k=0;k<factor;++k)
             {
-                const float u=(k+1.f)/factor;
+                const float u=(k+1.f)*inverse;
                 widths[k]=PulseWidthRead::prepare(map(start*(1.f-u)+end*u));
             }
         };
         const float low=std::floor(start);
         if(low==std::floor(end) && dial==std::floor(dial))
         {
-            const float first=ModulationEnvelope::pulseWidthForDial(dial,low);
-            const float delta=ModulationEnvelope::pulseWidthForDial(dial,low+1.f)-first;
+            const float base=dial*(1.f/127.f);
+            const int knot=static_cast<int>(low);
+            const float first=ModulationEnvelope::pulseWidthBins(base,knot);
+            const float delta=ModulationEnvelope::pulseWidthBins(base,knot+1)-first;
             fill([&](float v){return first+delta*(v-low);});
         }
         else
             fill([&](float v){return ModulationEnvelope::pulseWidthForDial(dial,v);});
     }
 
+    static void preparePulseFrame(OscillatorAudioRenderer::PulseFrame& frame,int position,int factor,
+        float dial,float base,const float* projected,float held,const FilterEnvelope::ModulationRamp* ramp)
+    {
+        const auto pulse=[&](int edge) {
+            return projected ? base+projected[2*position+edge] : base;
+        };
+        float start=held,end=held;
+        if(ramp)
+        {
+            start=position>0 && frame.position==position-1 ? frame.lastLevel : ramp->levelAt(position);
+            end=ramp->levelAt(position+1);
+            frame.lastLevel=end;
+        }
+        start=pulse(0)+start;
+        end=pulse(1)+end;
+        if(ramp && ramp->inDecay(position))
+            preparePulseDecay(frame.widths.data(),factor,dial,start,end);
+        else
+            PulseWidthRead::prepareRamp(frame.widths.data(),factor,
+                ModulationEnvelope::pulseWidthForDial(dial,start),ModulationEnvelope::pulseWidthForDial(dial,end));
+        frame.position=position;
+    }
+
     void OscillatorAudioRenderer::processRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
         const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
         const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::ModulationRamp* ramp,
-        bool movePulse)
+        bool movePulse,PulseFrame* shared)
     {
         const auto native=sectionInput(oscillator,config,input,lfos,position,bank);
         const PulseWidthRead::Coordinate* widths=nullptr;
-        std::array<PulseWidthRead::Coordinate,OversamplingSettings::factors.back()> local;
+        PulseFrame local;
         if(movePulse)
         {
             if(!config.pulseEnvelope && lfos.pulseWidths && input.pulseControl==0.f)
                 widths=lfos.pulseWidths+position*factor;
             else
             {
-                const float* projected=config.pulseReceiver ? lfos.pulseEndpoints : nullptr;
-                const float base=projected ? input.pulseControl : pulseControl(config,input,lfos,position);
-                const float held=config.pulseEnvelope ? input.envelope : 0.f;
-                const float dial=fractionalDial(config.pulseWidth);
-                const auto control=[&](int edge) {
-                    const float pulse=projected ? base+projected[2*position+edge] : base;
-                    const float level=config.pulseEnvelope && ramp ? ramp->levelAt(position+edge) : held;
-                    return pulse+level;
-                };
-                const float start=control(0),end=control(1);
-                if(ramp && ramp->inDecay(position))
-                    preparePulseDecay(local.data(),factor,dial,start,end);
-                else
-                    PulseWidthRead::prepareRamp(local.data(),factor,
-                        ModulationEnvelope::pulseWidthForDial(dial,start),ModulationEnvelope::pulseWidthForDial(dial,end));
-                widths=local.data();
+                // Only the projected envelope is common. The held input and
+                // the FM drive still belong to each individual oscillator.
+                const auto* envelope=config.pulseEnvelope ? ramp : nullptr;
+                auto& pulse=shared && envelope && input.pulseControl==0.f ? *shared : local;
+                if(pulse.position!=position)
+                {
+                    const float* projected=config.pulseReceiver ? lfos.pulseEndpoints : nullptr;
+                    const float base=projected ? input.pulseControl : pulseControl(config,input,lfos,position);
+                    preparePulseFrame(pulse,position,factor,fractionalDial(config.pulseWidth),base,
+                        projected,config.pulseEnvelope ? input.envelope : 0.f,envelope);
+                }
+                widths=pulse.widths.data();
             }
         }
         if(!ramp || config.pulseEnvelope)

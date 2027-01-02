@@ -730,7 +730,12 @@ TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtO
     }
     envelope.configure(20,64,10,0,0);
     envelope.noteOn();
-    EXPECT_FALSE(envelope.modulationRamp(true).active(0));
+    const auto slow=envelope.modulationRamp(true);
+    ASSERT_TRUE(slow.active(0));
+    EXPECT_FLOAT_EQ(slow.levelAt(0),7.5f);
+    EXPECT_FLOAT_EQ(slow.levelAt(1),8.f);
+    EXPECT_FLOAT_EQ(slow.levelAt(5),10.f);
+    EXPECT_FALSE(envelope.modulationRamp(false).active(0));
 }
 
 TEST(OscillatorRead, PulseDecayMapsEachCombinedControlAndLeavesOneXUnchanged)
