@@ -16,7 +16,9 @@ namespace synth1x::render
             {
                 if(block->ampProjected[slot])view.ampEndpoints[slot]=block->ampEndpoints[slot].data()+2*offset;
                 view.sineAmplitudeMute[slot]=block->sineAmplitudeMute[slot].data()+offset;
-                const auto& values=block->pitchProjected[slot] ? block->pitchMidpoints[slot] : block->controls[slot];
+                if(block->midpointActive[slot] && view.receivers[slot].destination==LfoDestination::Fm)
+                    view.fmMidpoints=true;
+                const auto& values=block->midpointActive[slot] ? block->oscillatorMidpoints[slot] : block->controls[slot];
                 view.values[slot]=values.data()+offset;
                 view.remaining[slot]=block->controlRemaining[slot].data()+offset;
             }

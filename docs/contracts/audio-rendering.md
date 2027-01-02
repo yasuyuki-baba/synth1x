@@ -69,12 +69,17 @@ oscillator reads. Preserve the native control boundaries for FM, glide and
 envelopes. Smoother pitch modulation can make shallow vibrato more
 pronounced than at 1x.
 
+Sample the continuous portamento curve at the same midpoint. Carry its
+fractional distance through a retrigger. For FM amount, combine the projected
+unipolar LFO midpoint with the envelope before applying the usual slew.
+Ring retains the held FM control.
+
 Above 1x, interpolate each core's changing cutoff across the internal samples
 of each host frame. Use the [shared filter LFO projection](modulation.md#input-coordinates-and-consumption)
 for all six waveforms once the cutoff receiver reaches its target. With a
-steady envelope, interpolate between projected cutoff targets at most four
-host frames apart.
-Split at envelope changes, receiver boundaries and LFO discontinuities.
+settled receiver, sample the filter envelope at each host frame boundary
+through its full decay and release. Reuse the previous cutoff endpoint
+except at LFO discontinuities.
 Keep the native envelope and live-edit slew clocks unchanged.
 
 For LP12, HP12 and BP12, interpolate the frequency coefficient. For LP24,

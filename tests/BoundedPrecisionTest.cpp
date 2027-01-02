@@ -1005,3 +1005,17 @@ TEST(BoundedPrecision, LongRunningSlewClocksRemainSettledAndCanRestart)
     const auto moving=OscillatorControlRenderer::fm(settings,{},fm,64,envelope,spans,fmBuffer,&coarse,&exponents);
     EXPECT_FALSE(moving.coarseAtTarget);
 }
+
+TEST(BoundedPrecision, PortamentoRetriggersFromTheContinuousSweep)
+{
+    synth1x::dsp::Portamento glide;
+    glide.setDuration(1.f,48000);
+    glide.setNote(60,false);
+    glide.setNote(72,true);
+    glide.render(12000,[](float,int){});
+    const float distance=-128.f*.75f*std::exp(-1.f);
+    EXPECT_FLOAT_EQ(glide.sweep.at(0.),distance);
+    glide.setNote(60,true);
+    EXPECT_FLOAT_EQ(glide.sweep.at(0.),distance+128.f);
+    EXPECT_EQ(glide.sweep.at(48000.),0.f);
+}

@@ -44,10 +44,17 @@ namespace synth1x::dsp
                 }
             }
             const bool wasAD=hasAD() && linearDecay==linear;
-            const int oldAttack=attack,oldDecay=decay;
+            const int oldAttack=attack,oldDecay=decay,oldRelease=release;
             attack=std::max(0,attackFrames);decay=std::max(0,decayFrames);
             release=std::max(0,releaseFrames);peak=nextPeak;
             sustain=nextSustain;inverted=negative;linearDecay=linear;
+            if(filterTail>0)
+            {
+                const bool releasing=phase==Phase::Idle;
+                const int oldTime=releasing ? oldRelease : oldDecay;
+                const int nextTime=releasing ? release : decay;
+                if(oldTime!=nextTime)filterTail=std::max(0,nextTime-(oldTime-filterTail));
+            }
             if(!hasAD())projectedRemaining=0;
             else if(!wasAD)
             {
@@ -65,13 +72,14 @@ namespace synth1x::dsp
                     projectedRemaining=projectedRemaining*decay/oldDecay;
             }
         }
-        void reset() noexcept { phase=Phase::Idle;level=initial=0;counter=boundary=step=0;projectedRemaining=0; }
+        void reset() noexcept { phase=Phase::Idle;level=initial=0;counter=boundary=step=filterTail=0;projectedRemaining=0; }
         void noteOn() noexcept
         {
             // Retain the projected level even after the native control
             // has reached zero. Only the projected attack uses this position.
             if(hasAD())
                 projectedRemaining=decay+attack*(1.0-projectedLevelRatio());
+            filterTail=0;
             phase=Phase::Attack;
             // Restart position is discrete metadata; retain the real level.
             const float restartLevel=std::trunc(level);
@@ -80,7 +88,7 @@ namespace synth1x::dsp
         void noteOff() noexcept
         {
             if(phase==Phase::Idle || phase==Phase::Release)return;
-            phase=Phase::Release;projectedRemaining=0;initial=level;counter=boundary=0;updateResolution();
+            phase=Phase::Release;filterTail=0;projectedRemaining=0;initial=level;counter=boundary=0;updateResolution();
         }
         bool isActive() const noexcept { return phase!=Phase::Idle; }
         Phase getPhase() const noexcept { return phase; }
@@ -89,6 +97,35 @@ namespace synth1x::dsp
         int getCounter() const noexcept { return counter; }
         int getBoundary() const noexcept { return boundary; }
         int getStep() const noexcept { return step; }
+
+        // The native receiver may truncate to sustain or zero before the
+        // nominal end. Only the audible filter curve runs out that tail.
+        struct FilterCurve
+        {
+            int untilPeak{},attack{},decay{};
+            float peak{},sustain{};
+
+            float levelAt(double frame) const noexcept
+            {
+                const double elapsed=frame-untilPeak;
+                if(elapsed<0 && attack>0)return float(peak*(1.+elapsed/attack));
+                if(elapsed>=decay || peak==sustain || decay==0)return sustain;
+                const double t=elapsed/decay;
+                return float(sustain+(peak-sustain)*(1.-t)*std::exp(-8.*t));
+            }
+        };
+        FilterCurve filterCurve() const noexcept
+        {
+            const float sign=inverted ? -1.f : 1.f;
+            if(phase==Phase::Release || phase==Phase::Idle)
+            {
+                if(phase==Phase::Idle && !filterTail)return {};
+                return {phase==Phase::Release ? -counter : filterTail-release,0,release,sign*initial,0.f};
+            }
+            const int left=phase==Phase::Attack ? std::max(0,attack-counter)
+                : phase==Phase::Decay ? -counter : filterTail-decay;
+            return {left,attack,decay,sign*peak,sign*sustain};
+        }
 
         // A single snapshot covers a render span at any quality setting.
         // Measure time relative to the peak, including fractional retriggers.
@@ -172,6 +209,7 @@ namespace synth1x::dsp
                 }
                 if(counter>=duration || level<=end)
                 {
+                    filterTail=std::max(0,duration-counter);
                     if(releasing){phase=Phase::Idle;level=0;}
                     else
                     {
@@ -180,6 +218,7 @@ namespace synth1x::dsp
                 }
                 else return;
             }
+            if(filterTail>0)filterTail=std::max(0,filterTail-frames);
             if(frames>0)segment(phase==Phase::Sustain ? (inverted ? -sustain : sustain) : 0,frames);
         }
 
@@ -221,6 +260,7 @@ namespace synth1x::dsp
             else {boundary=duration/20;step=initialDecayStride(unit);}
             step=std::max(1,step);
         }
+        int filterTail{};
         Phase phase {Phase::Idle};
         int attack {},decay {},release {},counter {},boundary {},step {};
         float peak {},sustain {},level {},initial {};

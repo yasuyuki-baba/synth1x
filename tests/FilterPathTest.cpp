@@ -312,7 +312,7 @@ TEST(FilterPath, ProjectedCutoffSeparatesHeldJumpsAndPreservesNativeDispatch)
     lfos.values[0]=values;
     lfos.remaining[0]=remaining;
     // With base index 512 the positive LFO range has half the dial's scale.
-    // Interpolate four frames, then start on the high side of the reset.
+    // Follow each projected endpoint, then start on the high side of the reset.
     const float points[]{0,2, 2,4, 4,8, 8,16, 400,400, 400,400};
     auto render=[&] {
         FilterControlRenderer::renderProjected({true,true,512},lfos,envelope,cutoff,0,0,6,indices,starts,points);
@@ -320,8 +320,8 @@ TEST(FilterPath, ProjectedCutoffSeparatesHeldJumpsAndPreservesNativeDispatch)
     render();
     for(int i=0;i<4;++i)
     {
-        EXPECT_EQ(starts[i],512+2*i);
-        EXPECT_EQ(indices[i],514+2*i);
+        EXPECT_EQ(starts[i],512+points[2*i]*.5f);
+        EXPECT_EQ(indices[i],512+points[2*i+1]*.5f);
     }
     EXPECT_EQ(starts[4],712.f);
     EXPECT_EQ(indices[5],712.f);

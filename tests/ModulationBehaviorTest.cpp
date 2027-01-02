@@ -176,7 +176,7 @@ TEST(ModulationBehavior, SquarePitchSwitchesInsideAHeldSpanWhileOsc2FollowsRando
         ASSERT_EQ(projected.randomState().random.state,native.randomState().random.state);
         for(int slot:{0,1})
         {
-            ASSERT_FALSE(native.block().pitchProjected[slot]);
+            ASSERT_FALSE(native.block().midpointActive[slot]);
             ASSERT_EQ(projected.clock(slot).counter,native.clock(slot).counter);
         }
         const auto view=synth1x::render::receiverLfos(&projected.block(),0,settings.lfos[0],settings.lfos[1]);
@@ -222,7 +222,7 @@ TEST(ModulationBehavior, PitchFollowsTheCurrentWaveAndClearsProjectionAtZeroDept
         advance(runtime,settings);
         EXPECT_EQ(runtime.randomState().random.state,random);
         const auto& block=runtime.block();
-        EXPECT_EQ(block.pitchProjected[1],wave!=0);
+        EXPECT_EQ(block.midpointActive[1],wave!=0);
         const auto view=synth1x::render::receiverLfos(&block,0,settings.lfos[0],lfo);
         for(int i=0;i<64;++i)
         {
@@ -423,7 +423,7 @@ TEST(ModulationBehavior, FilterProjectionPreservesWrappedSineAndClearsInactiveSp
     ASSERT_GT(runtime.clock(1).period,1<<21);
     advance(runtime,settings);
     const auto& block=runtime.block();
-    EXPECT_FALSE(block.pitchProjected[0]);
+    EXPECT_FALSE(block.midpointActive[0]);
     ASSERT_TRUE(block.filterProjectionActive);
     for(int i=0;i<64;++i)
     {
@@ -1189,4 +1189,31 @@ TEST(ModulationInputs, GlidePublishesNestedFmDispatchSpansWithoutChangingPitch)
     OscillatorControlRenderer::fm(config,{},fm,64,envelope,spans,actual);
     for(int i=0;i<64;++i)EXPECT_EQ(actual[i].depth,manual[i]);
     EXPECT_EQ(fm.elapsed,expectedFm.elapsed);EXPECT_EQ(fm.remaining,expectedFm.remaining);
+}
+
+TEST(ModulationBehavior, FmMidpointsFollowTheSawWithoutChangingHeldControls)
+{
+    using namespace synth1x::dsp;
+    auto settings=sharedSettings();
+    settings.fmReceiver=true;
+    auto& lfo=settings.lfos[0];
+    lfo.dest=synth1x::LfoDestination::Fm;
+    lfo.wave=2;
+    lfo.amount=lfo.speed=1.f;
+    SharedModulationRuntime native,projected;
+    prepare(native,settings);
+    prepare(projected,settings);
+    projected.setOversamplingFactor(8);
+    const auto clock=projected.clock(0);
+    advance(native,settings);
+    advance(projected,settings);
+    EXPECT_EQ(native.block().controls,projected.block().controls);
+    EXPECT_FALSE(native.block().midpointActive[0]);
+    ASSERT_TRUE(projected.block().midpointActive[0]);
+    const float depth=LfoShape::DepthCurve(lfo.dest,127.f).projectedDepth();
+    for(int i=0;i<64;++i)
+    {
+        const double tick=(clock.counter+i)%clock.period+.5;
+        EXPECT_FLOAT_EQ(projected.block().oscillatorMidpoints[0][i],depth*float(1.-tick/clock.period));
+    }
 }

@@ -53,7 +53,8 @@ namespace synth1x::dsp
         const bool pitch=settings.pitchReceiver && (control.dest==LfoDestination::BothOscillators
             || control.dest==LfoDestination::Oscillator2);
         const bool amp=control.dest==LfoDestination::Amplitude;
-        if(!pulse && !filter && !pitch && !amp)return;
+        const bool fm=settings.fmReceiver && control.dest==LfoDestination::Fm;
+        if(!pulse && !filter && !pitch && !amp && !fm)return;
         const auto& clock=slots[slot].clock;
         const int period=clock.period;
         const int wave=control.wave;
@@ -63,7 +64,7 @@ namespace synth1x::dsp
         const bool wrappedSine=wave==0 && period>sineWrap;
         if(amp && (wrappedSine || period<2 || depth<=0.f))return;
         const int half=period/2;
-        const bool unipolar=filter || amp;
+        const bool unipolar=filter || amp || fm;
         // Random draws and their direction belong to the native clock. The
         // dispatcher splits the span before the next draw. Read both endpoints
         // once, including retained targets from before a depth edit.
@@ -94,19 +95,18 @@ namespace synth1x::dsp
             if(wave==3)
             {
                 if(amp)return counter<half ? 0.f : depth;
-                return counter<half ? depth : (filter ? 0.f : -depth);
+                return counter<half ? depth : ((filter || fm) ? 0.f : -depth);
             }
             if(wave>=4)return randomStart+randomDelta*static_cast<float>(tick/period);
             return amp ? depth-value(tick) : value(tick);
         };
 
-        if(pitch)
+        if(pitch || fm)
         {
-            if(wrappedSine)return;
-            // Estimate the frame's pitch at its midpoint. The oscillator
-            // still advances phase once, using that pitch for all substeps.
-            sharedBlock.pitchProjected[slot]=true;
-            auto* midpoints=sharedBlock.pitchMidpoints[slot].data()+offset;
+            if(wrappedSine || period<2)return;
+            // Retain the host-frame midpoint as the reference for phase and FM slew.
+            sharedBlock.midpointActive[slot]=true;
+            auto* midpoints=sharedBlock.oscillatorMidpoints[slot].data()+offset;
             for(int i=0;i<count;++i)
             {
                 midpoints[i]=sample(counter+0.5);

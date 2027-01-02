@@ -96,7 +96,7 @@ namespace synth1x
                     numSamples,envelopeOrAudio[v],envelopeRemaining[v]);
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
                 dsp::OscillatorControlRenderer::glide(oscillatorControl,lfoView,voice.cores[v]->portamento,
-                    numSamples,envelopeRemaining[v],glidePitch[v]);
+                    numSamples,envelopeRemaining[v],glidePitch[v],audioFactor>1);
             dsp::OscillatorControlRenderer::FmTargets targets;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
                 fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,voice.cores[v]->fm,
@@ -105,15 +105,15 @@ namespace synth1x
                     projectModulation && oscillatorControl.envelopeFm ? &modRamps[v] : nullptr,
                     shareModulation && oscillatorControl.envelopeFm ? &targets : nullptr);
             const auto* block=voice.globalLfoBlock;
-            projectCutoff=audioFactor>1 && filterControl.enabled && filterControl.filterLfo &&
-                block && block->filterProjectionActive;
+            projectCutoff=audioFactor>1 && filterControl.enabled;
+            const auto* endpoints=projectCutoff && filterControl.filterLfo && block && block->filterProjectionActive
+                ? block->filterEndpoints.data()+2*(startSample-block->startSample) : nullptr;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
             {
                 auto& core=*voice.cores[v];
                 if(projectCutoff)
                     dsp::FilterControlRenderer::renderProjected(filterControl,lfoView,core.filterEnvelope,core.cutoff,
-                        core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v],cutoffStarts[v],
-                        block->filterEndpoints.data()+2*(startSample-block->startSample));
+                        core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v],cutoffStarts[v],endpoints);
                 else
                     dsp::FilterControlRenderer::render(filterControl,lfoView,core.filterEnvelope,core.cutoff,
                         core.keyboardOffset,core.unisonOffset,numSamples,cutoffIndices[v]);

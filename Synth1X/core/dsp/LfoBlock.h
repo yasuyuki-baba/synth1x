@@ -13,9 +13,9 @@ namespace synth1x::dsp
         int startSample = 0;
         std::array<std::array<float,256>,2> controls {};
         std::array<std::array<int,256>,2> controlRemaining {};
-        // Keep pitch separate per slot. OSC2 can receive either or both.
-        std::array<bool,2> pitchProjected {};
-        std::array<std::array<float,256>,2> pitchMidpoints {};
+        // Keep pitch and FM midpoints separate per slot.
+        std::array<bool,2> midpointActive {};
+        std::array<std::array<float,256>,2> oscillatorMidpoints {};
         // Each amplitude slot attenuates the VCA independently.
         std::array<bool,2> ampProjected {};
         std::array<std::array<float,512>,2> ampEndpoints {};

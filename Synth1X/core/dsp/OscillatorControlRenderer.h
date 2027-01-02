@@ -43,7 +43,7 @@ namespace synth1x::dsp
             }
         }
         static void glide(const OscillatorControlSettings& config,const ReceiverLfoView& lfos,
-            Portamento& state,int count,VoiceSpanBuffer& remaining,VoiceControlBuffer& pitch)
+            Portamento& state,int count,VoiceSpanBuffer& remaining,VoiceControlBuffer& pitch,bool project=false)
         {
             if(config.portamentoDial<0 || !config.applyPortamento)
                 std::fill_n(pitch.data(),count,0);
@@ -51,13 +51,19 @@ namespace synth1x::dsp
             const float seconds=config.portamentoDial==0 ? 0.f : Portamento::timeSeconds(config.portamentoDial);
             if(state.seconds!=seconds || state.duration!=static_cast<int>(static_cast<float>(config.sampleRate)*seconds))
                 state.setDuration(seconds,static_cast<int>(config.sampleRate));
+            const auto sweep=state.sweep;
             int position=0;
             while(position<count)
             {
                 int frames=remaining[position];
                 if(config.oscillatorLfo)frames=lfos.oscillatorFrames(position,frames);
                 state.render(frames,[&](float control,int size) {
-                    if(config.applyPortamento)std::fill_n(pitch.data()+position,size,control);
+                    if(config.applyPortamento)
+                    {
+                        if(project && sweep.duration>0 && (sweep.active(position) || control!=0.f))
+                            for(int i=0;i<size;++i)pitch[position+i]=sweep.at(position+i+.5);
+                        else std::fill_n(pitch.data()+position,size,control);
+                    }
                     // FM dispatch is nested inside each glide region. The
                     // existing countdown already describes an unsplit region.
                     if(size!=remaining[position])
@@ -114,7 +120,8 @@ namespace synth1x::dsp
                             if(lfos.receivers[slot].destination==LfoDestination::Fm)control+=lfos.values[slot][position];
                         }
                     desired=FrequencyModulation::depth(dial,control);
-                    if(projected && targets)targets->depth[targets->count++]=desired;
+                    if(lfos.fmMidpoints)frames=1;
+                    if((projected || lfos.fmMidpoints) && targets)targets->depth[targets->count++]=desired;
                 }
                 if(coarse!=nullptr)frames=coarse->span(frames,static_cast<int>(config.sampleRate));
                 const int start=position;

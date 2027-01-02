@@ -99,7 +99,7 @@ immediately at their waveform boundaries. For smoothed random, interpolate
 the retained targets in the receiver's native direction at internal sample
 times.
 
-For pitch above 1x, evaluate all six waveforms at the midpoint of each host
+For pitch and FM amount above 1x, evaluate all six waveforms at the midpoint of each host
 frame. Preserve the high side of the saw reset. Square waves switch at the
 half-period and wrap. Sample-and-hold keeps its value until the next draw.
 Smoothed random interpolates between retained targets. OSC2 can receive

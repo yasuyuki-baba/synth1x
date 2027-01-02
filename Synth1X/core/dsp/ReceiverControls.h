@@ -20,7 +20,7 @@ namespace synth1x::dsp
         std::array<Receiver,2> receivers {};
         std::array<const ControlSignal*,2> values {};
         std::array<const int*,2> remaining {};
-        bool available {};
+        bool available {},fmMidpoints {};
         std::array<const bool*,2> sineAmplitudeMute {};
         std::array<const float*,2> ampEndpoints {};
         const float* pulseEndpoints {};

@@ -190,7 +190,7 @@ namespace synth1x::dsp
             clock.advance(count);
         };
         sharedBlock.ampProjected={};
-        sharedBlock.pitchProjected={};
+        sharedBlock.midpointActive={};
         sharedBlock.filterProjectionActive=false;
         sharedBlock.pulseProjectionActive=false;
         sharedBlock.sharedPulseFactor=0;
