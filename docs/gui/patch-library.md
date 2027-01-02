@@ -364,12 +364,16 @@ ZIP/RAR/7z banks and loose patches remain discoverable alongside managed records
 | Platform | Default library folder |
 | --- | --- |
 | Windows | `%APPDATA%/Synth1X/Library` |
-| macOS | `~/Library/Application Support/Synth1X/Library` |
+| macOS VST3 and CLAP | `~/Library/Application Support/Synth1X/Library` |
+| macOS app and AUv3 | `Library/Application Support/Synth1X/Library` in the extension sandbox |
 | Linux portable tools | `$XDG_DATA_HOME/Synth1X/Library` or `~/.local/share/Synth1X/Library` |
 
 On desktop, **Add... → Open library folder** reveals this folder.
 **Add... → Choose library folder...** changes the shared root without moving
-files. Other instances adopt the configured root on editor reopen.
+files. Other instances using the same settings adopt the configured root on
+editor reopen. The Mac app and a DAW both load the same AUv3 extension. To use
+a VST3 or CLAP library in that extension, select the folder in its editor to
+grant access.
 Back up the complete library directory to retain
 favorites, tags and Program Change assignments. URL links live separately
 in your user settings.
@@ -429,9 +433,9 @@ filters to the current catalog. If the initial scan is still pending, its result
 sets the bounds for the restored scroll offset. Project recall also supersedes
 pending jobs' browser and baseline updates.
 
-Standalone APP stores the same complete session on normal teardown and restores
-it on startup. Library root configuration is a shared per-user setting; browser
-state and the sounding patch are instance-owned.
+The standalone apps save their session on normal shutdown and restore it on
+startup. The Mac app stores AUv3 state in its own sandbox. The browser state
+and sounding patch belong to each instance.
 
 ## Developer references
 

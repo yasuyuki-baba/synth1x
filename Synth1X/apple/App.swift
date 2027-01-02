@@ -4,6 +4,8 @@ import CoreAudioKit
 import SwiftUI
 #if os(iOS)
 import UIKit
+#else
+import AppKit
 #endif
 
 // Host the installed extension, including its IGraphics view. The container
@@ -28,6 +30,27 @@ final class Player: ObservableObject {
     private var audioEvents: AnyCancellable?
     private var starting = false
     private var preparedEditor: Editor?
+    #if os(macOS)
+    let midi = MacMidi()
+    private var instrument: AUAudioUnit?
+    private let session = MacSession()
+
+    func showWindow() {
+        guard let instrument else { return }
+        if !engine.isRunning && resumeMessage == nil { resumeAudio() }
+        if audioEvents == nil { observeAudio() }
+        midi.open(instrument)
+    }
+
+    func closeWindow() {
+        guard audioEvents != nil else { return }
+        audioEvents = nil
+        midi.close()
+        engine.pause()
+        do { try session.save(instrument?.fullState) }
+        catch { NSLog("Could not save the standalone session: %@", error.localizedDescription) }
+    }
+    #endif
     #if targetEnvironment(simulator)
     private(set) var testUnit: AUAudioUnit?
     #endif
@@ -112,9 +135,17 @@ final class Player: ObservableObject {
             // A failed engine start leaves the AU and its editor attached.
             // Retry activation and start on the same graph.
             if preparedEditor == nil {
+                #if os(macOS)
+                // The earlier AUv2 uses the same codes. Only load an AUv3.
+                let subtype: OSType = 0x53793158 // Sy1X
+                let flags = AudioComponentFlags.isV3AudioUnit.rawValue
+                #else
+                let subtype: OSType = 0x53315833 // S1X3
+                let flags: UInt32 = 0
+                #endif
                 let description = AudioComponentDescription(
-                    componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53315833, // S1X3
-                    componentManufacturer: 0x42414241, componentFlags: 0, componentFlagsMask: 0)
+                    componentType: kAudioUnitType_MusicDevice, componentSubType: subtype,
+                    componentManufacturer: 0x42414241, componentFlags: flags, componentFlagsMask: flags)
                 let node = try await AVAudioUnit.instantiate(with: description, options: [.loadOutOfProcess])
                 #if targetEnvironment(simulator)
                 if CommandLine.arguments.contains("--check-midi") {
@@ -123,11 +154,17 @@ final class Player: ObservableObject {
                 }
                 testUnit = node.auAudioUnit
                 #endif
+                #if os(macOS)
+                if let saved = session.load() { node.auAudioUnit.fullState = saved }
+                #endif
                 guard let controller = await node.auAudioUnit.requestViewController() else {
                     throw CocoaError(.coderInvalidValue)
                 }
                 engine.attach(node)
                 engine.connect(node, to: engine.mainMixerNode, format: nil)
+                #if os(macOS)
+                instrument = node.auAudioUnit
+                #endif
                 preparedEditor = Editor(controller: controller)
             }
             #if targetEnvironment(simulator)
@@ -157,6 +194,13 @@ struct Synth1XApp: App {
     @ViewBuilder private var content: some View {
         if let editor = player.editor {
             editor
+                #if os(macOS)
+                .onAppear { player.showWindow() }
+                .onDisappear { player.closeWindow() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    player.closeWindow()
+                }
+                #endif
                 #if targetEnvironment(simulator)
                 .task {
                     guard CommandLine.arguments.contains("--check-rotation"), let unit = player.testUnit else { return }
@@ -193,6 +237,7 @@ struct Synth1XApp: App {
         Window("Synth1X", id: "instrument") {
             content.frame(minWidth: 640, idealWidth: 960, minHeight: 420, idealHeight: 630)
         }
+        .commands { MidiCommands(midi: player.midi) }
         #else
         WindowGroup {
             content

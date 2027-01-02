@@ -19,6 +19,7 @@
 | Before/after audio and loading comparisons | [Reference comparisons](validation/reference-comparisons.md) |
 | CI checks and candidate artifacts | [Continuous integration](ci.md) |
 | Native formats and toolchains | [Desktop build boundary](desktop-build.md) |
+| Mac and iOS apps and extensions | [Apple AUv3](apple-auv3.md) |
 | Library archives, tags and recall | [Patch library](gui/patch-library.md) |
 | Editor behavior and design | [GUI](gui/README.md) |
 
@@ -31,8 +32,8 @@ for editor interaction, DAW sessions and physical audio/MIDI devices.
 
 Original-instrument comparisons apply to the measured patches, pitches and
 render settings. See the [results and conditions](validation/reference-comparisons.md#rydeen-bank-comparison).
-For upgrades, the [migration guide](../MIGRATION.md) explains how changed plugin
-IDs affect existing DAW sessions.
+For upgrades, the [migration guide](../MIGRATION.md) covers the Mac AUv3
+transition and the earlier change from Synth2 to Synth1X.
 
 Use the [test guide](../tests/README.md) to run checks and the
 [distribution requirements](publication/README.md) when preparing packages.

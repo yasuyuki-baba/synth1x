@@ -69,8 +69,9 @@ jobs:
           "-DPython3_EXECUTABLE=${{ steps.python.outputs.python-path }}"
           -DIGRAPHICS_BACKEND=NANOVG
       - name: Build all selected formats
-        run: cmake --build build --config Release --parallel 4
-      - name: Check built plugin patch audio
+        shell: bash
+        run: cmake --build build --config Release --parallel 4 2>&1 | tee build/native-build.log
+      - name: Test native plug-ins and stage the embedded AUv3 on macOS
         run: ctest --test-dir build -C Release -L native --verbose --no-tests=error
       - name: Check VST3 patch host synchronization
         if: matrix.platform != 'macos'
@@ -78,19 +79,6 @@ jobs:
           cmake -S tests/sdk/vst3 -B build/vst3-test -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPython3_EXECUTABLE=${{ steps.python.outputs.python-path }}"
           cmake --build build/vst3-test --config Release --parallel 4
           ctest --test-dir build/vst3-test -C Release --output-on-failure
-      - name: Verify Apple Silicon products
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          for format in vst3 clap component app; do
-            binary="build/out/Synth1X.$format/Contents/MacOS/Synth1X"
-            architectures=$(lipo -archs "$binary")
-            if [[ "$architectures" != "arm64" ]]; then
-              echo "Unexpected architectures in $binary: $architectures" >&2
-              exit 1
-            fi
-          done
       - name: Validate built VST3 and CLAP plugins
         run: python tools/validate_native_plugins.py --build build --platform ${{ matrix.platform }}
       - name: Install pinned Inno Setup
@@ -123,6 +111,14 @@ jobs:
           path: dist/Synth1X-*
           if-no-files-found: error
           retention-days: ${{ inputs.retention_days }}
+      - name: Report Apple compiler and host errors on the PR
+        if: failure() && matrix.platform == 'macos'
+        run: |
+          for log in build/native-build.log build/Testing/Temporary/LastTest.log; do
+            if [[ -f "$log" ]]; then
+              awk '/error:|FAIL:|FATAL ERROR|failed validation|Fatal error/ { print "::error::" substr($0, 1, 600); if (++n == 5) exit }' "$log"
+            fi
+          done
       - name: Preserve native build diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -131,6 +127,7 @@ jobs:
           path: |
             build/CMakeFiles/CMakeConfigureLog.yaml
             build/CMakeCache.txt
+            build/native-build.log
             build/dependencies.json
             build/plugin-validation/
             build/Testing/Temporary/

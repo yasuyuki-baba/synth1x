@@ -21,7 +21,7 @@ inline void require(bool condition, const std::string& message)
     if (!condition) throw std::runtime_error(message);
 }
 
-// Test hosts use only public format APIs; no production test hooks or editor.
+// Test hosts use only public format APIs; no production test hooks.
 class Host
 {
 public:
@@ -33,6 +33,6 @@ public:
 std::unique_ptr<Host> makeVst3(const std::filesystem::path&, bool echoParameters = false);
 std::unique_ptr<Host> makeClap(const std::filesystem::path&);
 #ifdef __APPLE__
-std::unique_ptr<Host> makeAu(const std::filesystem::path&);
+std::unique_ptr<Host> makeAUv3(const std::filesystem::path&);
 #endif
 }

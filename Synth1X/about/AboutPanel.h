@@ -169,8 +169,6 @@ private:
         return "CLAP";
 #elif defined(AUv3_API)
         return "Audio Unit v3";
-#elif defined(AU_API)
-        return "Audio Unit v2";
 #else
         return "Standalone";
 #endif
@@ -180,7 +178,7 @@ private:
     {
 #if defined(VST3_API) || defined(VST3C_API)
         return "VST is a registered trademark of Steinberg Media Technologies GmbH.";
-#elif defined(AU_API) || defined(AUv3_API)
+#elif defined(AUv3_API)
         return "The Audio Units logo is a trademark of Apple Computer, Inc.";
 #else
         return nullptr;
@@ -197,8 +195,8 @@ private:
             g.FillRoundRect(ui::COLOR_WHITE, frame, 6);
             g.DrawSVG(mMark, frame.GetCentredInside(90.f, 90.f * mMark.H() / mMark.W()));
         }
-#elif defined(VST3_API) || defined(VST3C_API) || defined(AU_API) || defined(AUv3_API)
-#if defined(AU_API) || defined(AUv3_API)
+#elif defined(VST3_API) || defined(VST3C_API) || defined(AUv3_API)
+#if defined(AUv3_API)
         constexpr auto name = "babab-audio-units.png";
         constexpr float width = 84.f;
 #else

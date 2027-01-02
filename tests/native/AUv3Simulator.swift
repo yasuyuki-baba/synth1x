@@ -196,6 +196,15 @@ enum AUv3Simulator {
     }
 
     static func render(_ node: AVAudioUnit) async throws {
+        // Mobile sessions keep S1X3 even though the desktop AU now uses Sy1X.
+        guard let state = node.auAudioUnit.fullState,
+              (state["type"] as? NSNumber)?.uint32Value == kAudioUnitType_MusicDevice,
+              (state["subtype"] as? NSNumber)?.uint32Value == 0x53315833,
+              (state["manufacturer"] as? NSNumber)?.uint32Value == 0x42414241 else {
+            throw NSError(domain: "Simulator", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "Expected the mobile AU session identity aumu S1X3 BABA"
+            ])
+        }
         let engine = AVAudioEngine()
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)

@@ -55,13 +55,13 @@
     },
     {
       "name": "macos",
-      "displayName": "macOS VST3 / CLAP / AUv2 (Apple Silicon)",
+      "displayName": "macOS VST3 / CLAP (Apple Silicon)",
       "generator": "Xcode",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "SYNTH1X_BUILD_IPLUG2": "ON",
         "SYNTH1X_BUILD_TESTS": "OFF",
-        "SYNTH1X_IPLUG2_FORMATS": "VST3;CLAP;AU",
+        "SYNTH1X_IPLUG2_FORMATS": "VST3;CLAP",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
         "IPLUG2_UNIVERSAL": "OFF",
@@ -85,11 +85,12 @@
     },
     {
       "name": "macos-app",
-      "displayName": "macOS standalone (Apple Silicon)",
+      "displayName": "macOS standalone with AUv3 (Apple Silicon)",
       "inherits": "macos",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
-        "SYNTH1X_IPLUG2_FORMATS": "APP"
+        "SYNTH1X_IPLUG2_FORMATS": "AUV3",
+        "IGRAPHICS_RENDERER": "METAL"
       }
     },
     {
@@ -150,8 +151,7 @@
       "configuration": "Release",
       "targets": [
         "Synth1X-vst3",
-        "Synth1X-clap",
-        "Synth1X-au"
+        "Synth1X-clap"
       ]
     },
     {
@@ -159,7 +159,7 @@
       "configurePreset": "macos-app",
       "configuration": "Release",
       "targets": [
-        "Synth1X-app"
+        "Synth1X"
       ]
     },
     {

@@ -15,7 +15,7 @@ Check out the pinned iPlug2 SDK and required format dependencies as described in
 | Platform | Configure/build presets | Targets to load |
 | --- | --- | --- |
 | Windows | `windows`, `windows-app` | VST3, CLAP, standalone APP |
-| macOS | `macos`, `macos-app` | VST3, CLAP, AUv2, standalone APP |
+| macOS | `macos`, `macos-app` | VST3, CLAP, standalone app with AUv3 |
 | Linux (experimental) | `linux`, `linux-app` | VST3, CLAP, standalone APP |
 
 For example, run `cmake --preset windows`, then
@@ -23,6 +23,14 @@ For example, run `cmake --preset windows`, then
 A successful compile is a build result; verify each resulting format in a host.
 On macOS verify Apple Silicon products with a native arm64 host. Record the product and SDK commits, compiler, architecture, format,
 host/version, sample rate, block size and actual result outside this specification.
+
+For a [Mac installer](../../INSTALL.md#macos) check, install each choice on its
+own and then all three together. Open the app once, quit it and load AUv3 in
+a DAW. Verify that the app and AUv3 can read the same saved patch. For an
+[upgrade](../../MIGRATION.md#switch-from-synth1x-auv2-to-auv3), move AUv2 out
+of the scan paths after exporting the sounds. Confirm that the DAW finds one
+`aumu Sy1X BABA` instrument. Open a copy of an AUv2 project and record whether
+the host restores the sound, A/B slots and automation in AUv3.
 
 ## Host acceptance
 
@@ -33,7 +41,7 @@ explicitly imported bank. Record host input/output and steps when a failure occu
 | --- | --- |
 | Scan, instantiate and open/close editor repeatedly | Host recognizes the format; editor and audio remain functional |
 | Play note/chord, release keys, use sustain and release pedal | Audible notes; pedal holds released keys; release finishes without stuck notes |
-| Click the **Synth1X** logo and its subtitle on Synth, MIDI and Library at 50% and 100% scale | Version and active format are legible, only the current plug-in mark appears, and standalone has no format logo |
+| Click the **Synth1X** logo and its subtitle on Synth, MIDI and Library at 50% and 100% scale | Version and active format are legible, the Mac app shows the AUv3 editor's Audio Units mark, and the Windows and Linux apps show no format mark |
 | Open **About** while holding a computer key, then release it | The note stops. Playing keys and clicking the dimmed editor leave the synth unchanged. Escape, **×** and outside clicks dismiss the panel |
 | Resize with **About** open, then use Tab and Enter to follow each link | The panel stays centered. Links target the Synth1X product page and repository. On iOS check the visible addresses in portrait and landscape |
 | Record/play automation of source control and master volume | Correct named control moves and audible change; reopening the editor shows host state |
@@ -48,13 +56,17 @@ callback configuration. Arbitrary callback partitions can affect native receiver
 and gain boundaries. Host plugin-identity compatibility is a separate check from
 readability of an old state chunk.
 
-In the standalone app, confirm that the About menu item and the header logo
-open the same panel.
+In the Windows and Linux standalone apps, confirm that the About menu item and
+the header logo open the same panel. Verify audio and MIDI device selection.
+In the Mac app, switch the system output and change the sample rate. Under
+**MIDI Input**, choose a controller, then **To Synth1X**, then **Off**. Verify
+that only the selected source plays and no notes stick after a switch. Disconnect
+a controller while holding a note. Check that the note releases and MIDI input
+turns off.
 
-For standalone APP, repeat editor interaction and MIDI/pedal checks with a real
-MIDI/audio device, verify device selection and sample-rate changes, and close and
-reopen the application. Do not infer device latency or hard real-time guarantees
-from portable tests or successful offline rendering.
+Repeat MIDI/pedal checks with a real device. Edit a sound, close the window,
+reopen it and verify the sound. Repeat after quitting and relaunching the
+app. Measure device latency separately from portable tests and offline rendering.
 
 ## Synth section previews
 
@@ -253,15 +265,15 @@ corner, then shrink it again. Text and controls should scale together at a stabl
 aspect ratio and fit both available dimensions within the supported scale range.
 Check wide and tall windows, maximization/restoration and tiling layouts: the
 parent should retain its requested bounds, with unused space when its aspect
-ratio differs from the canvas. Test the editor corner handle too. Open/close
+ratio differs from the canvas. Test the editor corner handle where available. Open/close
 Keyboard at a changed scale and exercise popup, numeric-entry and note hit areas.
 In a DAW, resize the host-owned view and check the same uniform fit without
 resize-request loops. Repeat on Windows, macOS and Linux and on displays with
 different platform pixel scales.
 
-In Synth, MIDI and Library, verify Scale stays below the header logo, the sound
-count aligns below the patch display, and the footer groups Palette... (where
-available), Oversampling and Keyboard. Check that clicking beside the logo or
+Outside AUv3, check the Synth, MIDI and Library tabs. Scale stays below the
+header logo, the sound count aligns below the patch display, and the footer
+groups Palette... (where available), Oversampling and Keyboard. Check that clicking beside the logo or
 using Scale or View does not open About. Enlarge the view beyond the screen
 and reduce it through the header Scale control. Select 75/100/125% from its arrow, then click the numeric field
 and enter `112.5%`. Enter commits; Escape and invalid inputs retain the scale.

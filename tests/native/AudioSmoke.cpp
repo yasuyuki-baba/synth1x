@@ -106,7 +106,7 @@ int main(int argc, char** argv)
 {
     try
     {
-        smoke::require(argc == 4, "Usage: Synth1XAudioSmoke <vst3|clap|au> <binary> <patch-directory>");
+        smoke::require(argc == 4, "Usage: Synth1XAudioSmoke <vst3|clap|auv3> <binary-or-app> <patch-directory>");
         const std::string format = argv[1];
         std::unique_ptr<smoke::Host> host;
 #ifdef SYNTH1X_SMOKE_VST3
@@ -115,8 +115,8 @@ int main(int argc, char** argv)
 #ifdef SYNTH1X_SMOKE_CLAP
         if (format == "clap") host = smoke::makeClap(argv[2]);
 #endif
-#ifdef SYNTH1X_SMOKE_AU
-        if (format == "au") host = smoke::makeAu(argv[2]);
+#ifdef __APPLE__
+        if (format == "auv3") host = smoke::makeAUv3(argv[2]);
 #endif
         smoke::require(bool(host), "Unknown format: " + format);
         for (const int factor : {1, 8})

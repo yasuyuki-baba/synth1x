@@ -86,9 +86,6 @@ jobs:
             "-DSYNTH1X_RELEASE_TAG=$RELEASE_TAG" -DIGRAPHICS_BACKEND=NANOVG "-DPython3_EXECUTABLE=$BUILD_PYTHON"
           cmake --build build --config Release --parallel 4
           ctest --test-dir build -C Release -L native --verbose --no-tests=error
-          for format in vst3 clap component app; do
-            test "$(lipo -archs "build/out/Synth1X.$format/Contents/MacOS/Synth1X")" = arm64
-          done
           python tools/validate_native_plugins.py --build build --platform macos
       - name: Sign the installer in a temporary keychain
         shell: bash

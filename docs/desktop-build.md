@@ -12,7 +12,7 @@ The static RAR/7z reader needs no external decompressor or network download; see
 | Platform | Intended native formats |
 | --- | --- |
 | Windows | VST3, CLAP, standalone APP |
-| macOS | VST3, CLAP, AUv2, standalone APP |
+| macOS | VST3, CLAP, standalone app with AUv3 |
 | Linux (experimental) | VST3, CLAP, standalone APP |
 
 Use the root CMake presets for the configured toolchain/SDK. `core` disables the
@@ -86,7 +86,7 @@ different installed revisions and modified SDK code. Tracked iPlug2 readme
 placeholders are preserved; they are not compiled SDK files. Existing external
 SDKs can be selected using `--iplug2 /path/to/iPlug2`. Pin and review dependency
 updates in the lock file; upstream download-script defaults are moving branches.
-APP and AUv2 do not require VST3/CLAP SDKs just to build those formats.
+The dedicated AUv3 and standalone-only presets do not require VST3 or CLAP SDKs.
 
 Synth1X leaves the SDK WebView extra disabled; its dependency downloads and unused
 object library are excluded from native configuration/builds.
@@ -103,8 +103,8 @@ Return to the repository root and select the preset for the desired format:
 | --- | --- | --- | --- |
 | Windows | `windows` | `build/windows` | VST3, CLAP |
 | Windows | `windows-app` | `build/windows-app` | APP |
-| macOS | `macos` | `build/macos` | VST3, CLAP, AUv2 |
-| macOS | `macos-app` | `build/macos-app` | APP |
+| macOS | `macos` | `build/macos` | VST3, CLAP |
+| macOS | `macos-app` | `build/macos-app` | Standalone app with AUv3 |
 | Linux | `linux` | `build/linux` | VST3, CLAP |
 | Linux | `linux-app` | `build/linux-app` | APP |
 
@@ -113,11 +113,18 @@ For example:
 ```sh
 cmake --preset macos
 cmake --build --preset macos
+cmake --preset macos-app
+cmake --build --preset macos-app
 ```
 
-Use the corresponding Windows or APP preset on that platform. Native build
-presets select Release and disable portable tests. Portable validation uses
-`cmake --preset core`, `cmake --build --preset core` and `ctest --preset core`.
+The Mac app builds in a separate Xcode tree at
+`build/macos-app/Synth1X/Release/Synth1X.app`. It embeds `Synth1XUnit.appex`
+in `Contents/PlugIns`. The [AUv3 build script](apple-auv3.md#build-for-mac-and-ios-devices)
+uses its own build directory and checks the bundle contents.
+
+Native build presets select Release and disable portable tests. For portable
+validation, run `cmake --preset core`, `cmake --build --preset core` and
+`ctest --preset core`.
 
 ## Experimental Linux build
 
@@ -182,23 +189,27 @@ and are not tracked as missing automated tests.
 
 ## Product identity
 
-The plugin, editor and standalone window display `Synth1X`. Native filenames,
-product data paths and standalone audio and MIDI device preferences use
-`Synth1X`. The Linux standalone also uses `Synth1X` as its X11 window class.
+The plugin, editor and standalone window display `Synth1X`. The Linux
+standalone also uses `Synth1X` as its X11 window class.
 The displayed manufacturer name is `babab`, and the four-character manufacturer
-ID is `BABA`. The VST3 class ID uses the `Sy1X` code. The AUv2 component uses
-type `aumu`, subtype `Sy1X` and manufacturer `BABA`. The CLAP descriptor ID is
-`io.github.yasuyuki-baba.Synth1X`.
+ID is `BABA`. The VST3 class ID uses `Sy1X`. The CLAP descriptor ID is
+`io.github.yasuyuki-baba.Synth1X`. On macOS the AUv3 instrument uses
+`aumu Sy1X BABA` to match the released AUv2. iPhone and iPad keep
+`aumu S1X3 BABA`. See the [upgrade guide](../MIGRATION.md#switch-from-synth1x-auv2-to-auv3)
+before testing older projects.
 
-The macOS bundle IDs are `io.github.yasuyuki-baba.app.Synth1X` for the
-standalone, `io.github.yasuyuki-baba.clap.Synth1X` for CLAP,
-`io.github.yasuyuki-baba.vst3.Synth1X` for VST3, and
-`io.github.yasuyuki-baba.audiounit.Synth1X` for AUv2.
-The macOS standalone advertises its virtual MIDI input as `To Synth1X` and
-output as `From Synth1X`.
-Native target names are `Synth1X-vst3`, `Synth1X-clap`, `Synth1X-au` and
-`Synth1X-app` as applicable. Keep config.h, native resource metadata and build
-presets consistent. Internal class names do not define parameter identities.
+| macOS target | Default bundle ID |
+| --- | --- |
+| `Synth1X` | `io.github.yasuyuki-baba.Synth1X` |
+| `Synth1XUnit` | `io.github.yasuyuki-baba.Synth1X.AUv3` |
+| `Synth1X-vst3` | `io.github.yasuyuki-baba.vst3.Synth1X` |
+| `Synth1X-clap` | `io.github.yasuyuki-baba.clap.Synth1X` |
+
+The former Mac standalone app used `io.github.yasuyuki-baba.app.Synth1X`.
+The new app keeps the Apple AUv3 container ID and offers the virtual MIDI
+input `To Synth1X`. The Windows and Linux standalone target is `Synth1X-app`.
+Keep config.h, native resource metadata and build presets consistent.
+Internal class names do not define parameter identities.
 
 On Windows, the standalone SDK uses the app bundle name for its single-instance
 mutex and window lookup. Synth1X uses its own mutex.
@@ -212,7 +223,8 @@ contracts.
 Version numbers are generated at CMake configure time; do not edit version strings
 in source or resource templates. GitHub Actions tag builds use their `vMAJOR.MINOR.PATCH`
 ref, optionally with a prerelease suffix. Plugin numeric version words, Windows
-resource metadata and all macOS bundle metadata share that input.
+resource metadata and desktop macOS bundle versions share that input. The
+[App Store workflow](apple-store.md) also sets a separate upload build number.
 
 Local builds default to `0.0.0-dev.YYYYMMDD.g<commit>` (UTC date, with the Git suffix
 omitted for source archives). Numeric-only plugin/bundle fields use `0.0.0` for

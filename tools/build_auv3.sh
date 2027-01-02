@@ -5,8 +5,14 @@ cd "$(dirname "$0")/.."
 build_options=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
 ios_platform=OS
 app_name=Synth1X.app
+subtype=S1X3
 case "${1:-}" in
-  macos) platform=; sdk=macosx; minimum=13.0; plugins=Contents/PlugIns; contents=Contents/; app_name='Synth1X AUv3.app' ;;
+  macos)
+    platform=; sdk=macosx; minimum=13.0; plugins=Contents/PlugIns; contents=Contents/; subtype=Sy1X
+    # Local registration and unsigned installer checks need sandboxed ad hoc
+    # signatures. Leave generic archives unsigned and Store signing separate.
+    if [[ -z "${2:-}" ]]; then build_options=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-); fi
+    ;;
   ios) platform=iOS; sdk=iphoneos; minimum=16.0; plugins=PlugIns; contents= ;;
   simulator)
     platform=iOS; sdk=iphonesimulator; minimum=16.0; plugins=PlugIns; contents=
@@ -53,9 +59,9 @@ if [[ -n "${2:-}" ]]; then
   app="$archive/Products/$app_path"
 else
   cmake --build "$build" --config Release --target Synth1X -- "${build_options[@]}" -quiet
-  app=$(find "$build" -name "$app_name" -type d -print | sed -n '1p')
+  app="$build/Synth1X/Release${platform:+-$sdk}/$app_name"
 fi
-test -n "$app"
+test -d "$app"
 unit="$app/$plugins/Synth1XUnit.appex"
 app_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/${contents}Info.plist")
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$unit/${contents}Info.plist")" == "$app_id.AUv3" ]]
@@ -65,6 +71,11 @@ printf 'Verified Synth1X bundle IDs %s and %s.AUv3\n' "$app_id" "$app_id"
 notices="$app/notices"
 if [[ "$1" == macos ]]; then
   notices="$app/Contents/Resources/notices"
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" == Synth1X ]]
+  test -s "$app/Contents/Resources/AppIcon.icns"
+  if [[ -z "${2:-}" ]]; then
+    codesign --verify --deep --strict "$app"
+  fi
   cmp Synth1X/resources/RED-SWEATER-LICENSE.txt "$notices/Red-Sweater-LICENSE.txt"
 else
   test ! -e "$notices/Red-Sweater-LICENSE.txt"
@@ -109,6 +120,11 @@ PY
   executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
   lipo "$bundle/${contents}${contents:+MacOS/}$executable" -verify_arch arm64
 done
+# The macOS Audio Unit keeps the desktop codes. Mobile hosts use S1X3.
+component=NSExtension:NSExtensionAttributes:AudioComponents:0
+[[ "$(/usr/libexec/PlistBuddy -c "Print :$component:type" "$plist")" == aumu ]]
+[[ "$(/usr/libexec/PlistBuddy -c "Print :$component:manufacturer" "$plist")" == BABA ]]
+[[ "$(/usr/libexec/PlistBuddy -c "Print :$component:subtype" "$plist")" == "$subtype" ]]
 # Confirm the principal class and iPlug2 classes are in the embedded binary.
 principal=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$plist")
 strings -a "$unit/${contents}${contents:+MacOS/}$executable" > "$build/unit-strings.txt"

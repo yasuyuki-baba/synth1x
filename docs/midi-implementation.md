@@ -38,5 +38,5 @@ Instances using the same library share these assignments.
 
 In VST3, the host passes the number through the plugin's program parameter.
 Synth1X handles that number the same way as the MIDI message received in CLAP,
-AUv2, or standalone. A recall can wait for the library, and the latest number
+AUv3, or standalone. A recall can wait for the library, and the latest number
 takes effect if several requests are pending.

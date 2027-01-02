@@ -9,7 +9,7 @@ For a larger change, open an issue to discuss the approach before starting.
 
 - Include the Synth1X version, your operating system and CPU architecture, and
   whether you are using the standalone app or a plugin. For plugins, include
-  the DAW version and format (VST3, CLAP, or AUv2).
+  the DAW version and format (VST3, CLAP, or AUv3).
 - Describe how to reproduce the issue, what you expected, and what happened.
   For audio or performance issues, include the sample rate, buffer size,
   oversampling setting, and any relevant MIDI events.

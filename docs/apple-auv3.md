@@ -1,4 +1,4 @@
-# Experimental Apple AUv3 build
+# Apple AUv3 instrument and standalone app
 
 This target uses the pinned iPlug2 AUv3 wrapper, the Synth1X instrument and
 the desktop IGraphics panel with NanoVG and Metal. The app asks AVAudioUnit
@@ -6,12 +6,14 @@ to open the extension out of process and displays its view. Both the app and
 a DAW use the same editor. The extension embeds its fonts and Init patch in
 the binary.
 
-The AUv3 instrument registers as `aumu S1X3 BABA`. It can coexist with the
-desktop AUv2 (`aumu Sy1X BABA`). Existing AUv2 sessions still need AUv2.
-The app displays **Synth1X** on both platforms. Its macOS bundle is
-`Synth1X AUv3.app` so it can coexist with the desktop `Synth1X.app`.
-Remove any previous experimental Synth1X AUv3 app before testing. Prototype
-session formats and parameter addresses can change.
+Both Apple platforms use `Synth1X.app` with the embedded `Synth1XUnit.appex`.
+On Mac the [desktop installer](../INSTALL.md#macos) and App Store builds use
+`aumu Sy1X BABA`, the identifier of the released AUv2. iPhone and iPad keep
+`aumu S1X3 BABA`. Before replacing AUv2 or the experimental Mac AUv3 build,
+[back up your projects and patches](../MIGRATION.md#switch-from-synth1x-auv2-to-auv3).
+
+In the Mac app, choose a controller under **MIDI Input** or select **To Synth1X**
+for notes from another app. Audio follows the system output.
 
 If the app cannot start audio, check the output device and tap **Retry**.
 The app reuses the instrument if it was already attached. After an interruption,
@@ -150,11 +152,19 @@ bash tools/build_auv3.sh ios
 ```
 
 The script creates separate Xcode projects in `build/iplug-auv3-macos` and
-`build/iplug-auv3-ios`. It targets arm64 on macOS 13+ and iPhone/iPad with
-iOS/iPadOS 16+. The builds are unsigned. The checks inspect the app, embedded
+`build/iplug-auv3-ios`. The Mac app and extension target Apple Silicon on
+macOS 13+ and build without VST3 or CLAP SDKs. The mobile project targets
+iPhone and iPad with iOS/iPadOS 16+.
+
+The local Mac build uses ad hoc signing. The iOS device build
+and both `--archive` builds are unsigned. The checks inspect the app, embedded
 extension, metadata, architecture and linked Objective-C classes. On iOS both
 bundles must declare support for iPhone and iPad. The builds do not install
 or publish the app.
+
+For the Mac host check, use a clean test account without another registered
+Synth1X Audio Unit. Run the [macOS smoke test](../tests/native/README.md#macos-auv3)
+against the locally built app.
 
 ## Test the installed extension
 
@@ -168,7 +178,7 @@ or publish the app.
    check that opening and closing the keyboard fits the whole panel.
    Rotate the device and try a small host view.
 3. Relaunch an AUv3 host such as GarageBand. Insert babab's Synth1X AUv3 as
-   a software instrument. On Mac also run `auval -v aumu S1X3 BABA`.
+   a software instrument. On Mac also run `auval -v aumu Sy1X BABA`.
 4. Import a [test patch](../tests/native/patches/0-tone.sy1), send MIDI,
    automate cutoff and reopen the editor during playback. Check that two
    instances retain independent settings. Save and reload the project.

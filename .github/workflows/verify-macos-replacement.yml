@@ -72,25 +72,37 @@ jobs:
             test ! -e "$dir"
           done
           installer -showChoiceChangesXML -pkg "$pkg" -target / > "$work/choices.plist"
-          python3 - "$work/choices.plist" "$work/selected.plist" <<'PY'
+          python3 - "$work/choices.plist" <<'PYTHON'
           import plistlib
           import sys
           from pathlib import Path
           choices = plistlib.loads(Path(sys.argv[1]).read_bytes())
-          ids = {'app', 'component', 'clap', 'vst3'}
-          assert ids <= {choice['choiceIdentifier'] for choice in choices}
-          Path(sys.argv[2]).write_bytes(plistlib.dumps([
-              dict(choiceIdentifier=choice, choiceAttribute='selected', attributeSetting=1)
-              for choice in sorted(ids)
-          ]))
-          PY
-          sudo installer -pkg "$pkg" -target / -applyChoiceChangesXML "$work/selected.plist"
+          selected = {c['choiceIdentifier']: c['attributeSetting'] for c in choices
+                      if c['choiceAttribute'] == 'selected'}
+          assert 'component' not in selected and all(selected.get(k) == 1 for k in ('app', 'clap', 'vst3')), selected
+          PYTHON
+          sudo installer -pkg "$pkg" -target /
           for bundle in /Applications/Synth1X.app "$plugins/VST3/Synth1X.vst3" \
-            "$plugins/CLAP/Synth1X.clap" "$plugins/Components/Synth1X.component"; do
+            "$plugins/CLAP/Synth1X.clap"; do
             test -x "$bundle/Contents/MacOS/Synth1X"
             test -r "$bundle/Contents/_CodeSignature/CodeResources"
             codesign --verify --deep --strict --verbose=2 "$bundle"
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist")" == "${RELEASE_TAG#v}" ]]
           done
-          killall -u "$USER" AudioComponentRegistrar 2>/dev/null || true
+          test ! -e "$plugins/Components/Synth1X.component"
+          app=/Applications/Synth1X.app
+          unit="$app/Contents/PlugIns/Synth1XUnit.appex"
+          test -x "$unit/Contents/MacOS/Synth1XUnit"
+          test -r "$unit/Contents/_CodeSignature/CodeResources"
+          codesign --verify --strict --verbose=2 "$unit"
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$unit/Contents/Info.plist")" == io.github.yasuyuki-baba.Synth1X.AUv3 ]]
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$unit/Contents/Info.plist")" == "${RELEASE_TAG#v}" ]]
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          pluginkit -a "$unit"
+          for ((attempt = 1; attempt <= 30; ++attempt)); do
+            if auval -a | awk '$1 == "aumu" && $2 == "Sy1X" && $3 == "BABA" { found = 1 } END { exit !found }'; then
+              break
+            fi
+            sleep 1
+          done
           auval -v aumu Sy1X BABA
