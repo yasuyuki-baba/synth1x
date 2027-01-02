@@ -13,6 +13,16 @@ namespace synth1x::dsp
             uint32_t low;
             float fraction;
 
+            // An audible fine table has 2^bits samples per native width bin.
+            template<unsigned bits>
+            Coordinate onGrid() const noexcept
+            {
+                if constexpr(bits==0)return *this;
+                const float offset=fraction*(1u<<bits);
+                const auto whole=static_cast<uint32_t>(offset);
+                return {(low<<bits)+whole,offset-whole};
+            }
+
             // Ordinary oscillators halve each saw difference before blending.
             // Stack applies its gain after summing all lanes.
             template<bool halfAmplitude,bool skipIntegral=halfAmplitude,class Read>

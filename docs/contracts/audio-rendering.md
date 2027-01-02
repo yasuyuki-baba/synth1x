@@ -111,8 +111,12 @@ voices when no envelope modulates pulse width. For any LFO waveform, reuse
 the held LFO controls if both projected endpoints match each slot's held
 value throughout the span.
 
-Use this interpolation for OSC1 (including Stack) and audible OSC2. The
-FM signal and Sync correction keep the original OSC2 width at every step.
+For OSC1 (including Stack) and audible OSC2, resolve fractional pulse offsets
+between adjacent points on the 16,384-point saw table at intermediate samples.
+This applies to both static and moving widths. Keep the 2,048-point width grid
+at host sample boundaries and for the OSC2 signal driving FM and Sync correction
+at every step. The oscillator phase interpolation and Stack phase rounding stay
+unchanged.
 
 Output drive uses interpolation/decimation at the selected factor. Run its
 overdrive kernels and tone filters at that rate. In all three distortion

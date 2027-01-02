@@ -38,10 +38,21 @@ TEST(PwmPrecision, MovingPulseAndHeldFmMatchIndependentReadsAcrossWrap)
         const auto* wave=fine ? table.data() : nullptr;
         const float expectedDrive=held.fromSaw<true>(linear(0),linear);
         EXPECT_EQ(bits(read.fineAt(wave,phase)),bits(expectedDrive));
-        for(float bins:{10.f,10.125f,1024.f,2036.875f,2037.f})
+        for(float bins:{10.f,10.125f,10.3125f,1024.f,2036.875f,2036.9375f,2037.f})
         {
             const auto width=PulseWidthRead::prepare(bins);
-            const float expected=width.fromSaw<true>(linear(0),linear);
+            const auto step=fine ? WaveTableRead::phaseStep/synth1x::WaveTableBank::fineDensity
+                                 : WaveTableRead::phaseStep;
+            const auto sample=[&](int offset) {
+                const auto p=phase+offset*step;
+                const auto i=(p/step)%(kPhaseScale27/step);
+                const auto next=(i+1)%(kPhaseScale27/step);
+                return table[i]+(table[next]-table[i])*(float(p%step)/step);
+            };
+            const float offset=fine ? bins*synth1x::WaveTableBank::fineDensity : bins;
+            const int lo=static_cast<int>(offset);
+            const float a=.5f*(sample(0)-sample(lo)),b=.5f*(sample(0)-sample(lo+1));
+            const float expected=a+(b-a)*(offset-lo);
             float drive=0.f;
             EXPECT_EQ(bits(read.pulseAt(wave,phase,width,&drive)),bits(expected));
             EXPECT_EQ(bits(read.pulseAt(wave,phase,width)),bits(expected));

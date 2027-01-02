@@ -329,6 +329,12 @@ TEST(OscillatorRead, DirectAndPulseStackReadsSharePhaseRoundingAtWrap)
     EXPECT_EQ(OscillatorStack::read<bits>(table.data(),phase-1),table.back());
     EXPECT_EQ(OscillatorStack::read<bits>(table.data(),phase),0.f);
     EXPECT_EQ(OscillatorStack::readPulse<bits>(table.data(),phase,width),-10.25f*density);
+
+    // A linear ramp cannot distinguish interpolation on the two grids.
+    // At the wrapped origin the offset lands halfway between fine bins 82 and 83.
+    table[82]=.25f;
+    table[83]=.75f;
+    EXPECT_EQ(OscillatorStack::readPulse<bits>(table.data(),phase,{10,.3125f}),-.5f);
 }
 
 TEST(OscillatorRead, MutedStackPreservesZeroSignAndPhaseAcrossOversampledFrames)
@@ -831,6 +837,37 @@ TEST(OscillatorRead, AudiblePulseAttackDoesNotRetuneTheFmCarrier)
             for(size_t j=0;j<both.size();++j)EXPECT_FLOAT_EQ(both[j],.5f*(first[j]+second[j]));
             EXPECT_EQ(mix.readPhaseWords(),carrier.readPhaseWords());
             EXPECT_EQ(mix.getSyncPhase(),carrier.getSyncPhase());
+        }
+    }
+}
+
+TEST(OscillatorRead, FractionalWidthKeepsTheSameFmDriveWhenOsc2BecomesAudible)
+{
+    using namespace synth1x::dsp;
+    synth1x::WaveTableBank bank;
+    bank.loadNative(48000.f);
+    for(bool sync:{false,true})
+    {
+        OscillatorSection carrier,slave,mix;
+        for(auto* osc:{&carrier,&slave,&mix})
+        {
+            osc->prepare({48000,64,2});
+            osc->params={3,1};
+            osc->resetPhase(.9f);
+        }
+        OscillatorSection::Input input{.firstFrequency=3000,.secondFrequency=1500,
+            .fmDepth=1048576.f,.sync=sync,.bank=&bank,.pulseWidthBins=512.3125f,.correctFmPhase=true};
+        for(int i=0;i<48;++i)
+        {
+            std::array<float,8> first{},second{},both{};
+            input.mix=0.f;
+            carrier.processFrame(first.data(),8,input);
+            input.mix=1.f;
+            slave.processFrame(second.data(),8,input);
+            input.mix=.5f;
+            mix.processFrame(both.data(),8,input);
+            for(size_t j=0;j<both.size();++j)ASSERT_FLOAT_EQ(both[j],.5f*(first[j]+second[j]));
+            ASSERT_EQ(mix.readPhaseWords(),carrier.readPhaseWords());
         }
     }
 }

@@ -71,15 +71,16 @@ namespace synth1x::dsp {
                 const auto base=WaveTableRead::index<bits>(phase);
                 const float t=static_cast<float>(phase&(step-1))*(1.f/step);
                 const auto saw=[&](uint32_t offset) {
-                    const auto i=(base+(offset<<bits))&mask;
+                    const auto i=(base+offset)&mask;
                     const float a=wave[i];
                     return a+(wave[(i+1)&mask]-a)*t;
                 };
                 const float origin=saw(0);
+                const auto original=[&](uint32_t bin){return saw(bin<<bits);};
                 if constexpr(!moving)
-                    return pulseOffset ? width.fromSaw<true>(origin,saw) : origin;
-                if(drive)*drive=widthCoordinate().fromSaw<true>(origin,saw);
-                return width.fromSaw<true,false>(origin,saw);
+                    return pulseOffset ? width.fromSaw<true>(origin,original) : origin;
+                if(drive)*drive=widthCoordinate().fromSaw<true>(origin,original);
+                return width.onGrid<bits>().template fromSaw<true,false>(origin,saw);
             }
 
         public:

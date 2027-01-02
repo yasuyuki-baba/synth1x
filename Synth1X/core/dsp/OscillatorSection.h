@@ -493,8 +493,14 @@ namespace synth1x::dsp {
                 return value;
             };
             const uint32_t secondStart=osc2.getPhaseFixed27();
-            const bool moveSecond=movePulse && secondRead.pulseOffset && input.mix!=0.f;
-            // A moving audible pulse cannot reuse the held first sample.
+            const auto needsWidthRead=[&](const auto& read) {
+                return read.pulseOffset && (movePulse || (sampleCount>1 && read.pulseFraction!=0.f));
+            };
+            const auto widthAt=[&](const auto& read,int step) {
+                return movePulse ? widths[step] : read.widthCoordinate();
+            };
+            const bool moveSecond=needsWidthRead(secondRead) && input.mix!=0.f;
+            // The audible pulse can use a finer width grid than the FM drive.
             // Without FM nothing else consumes it.
             const float fmSource=moveSecond && !fineFm ? 0.f : scaleSecond(secondRead.at(secondStart));
 
@@ -549,7 +555,7 @@ namespace synth1x::dsp {
             // The audible pulse and the original FM drive share a saw read
             // at the same phase. Keep both only when both signals are needed.
             std::array<float,OversamplingSettings::factors.back()> native;
-            float* const drive=ramp && fineFm ? native.data() : output;
+            float* const drive=fineFm && (ramp || moveSecond) ? native.data() : output;
             std::array<double,OversamplingSettings::factors.back()> attackDelta;
             const auto readSecond=[&](int step) {
                 if constexpr(!oversampled)return fmSource;
@@ -563,7 +569,8 @@ namespace synth1x::dsp {
                 }
                 if(moveSecond)
                 {
-                    const float pulse=secondRead.pulseAt(step ? fineSecond : nullptr,phase,widths[step],
+                    const auto width=widthAt(secondRead,step);
+                    const float pulse=secondRead.pulseAt(step ? fineSecond : nullptr,phase,width,
                                                         fineFm ? drive+step : nullptr);
                     if constexpr(fineFm)drive[step]=scaleSecond(drive[step]);
                     return scaleSecond(pulse);
@@ -662,8 +669,8 @@ namespace synth1x::dsp {
                     }
                 }
                 else if constexpr(oversampled)
-                    first=movePulse && firstRead.pulseOffset
-                        ? firstRead.pulseAt(step ? fineFirst : nullptr,firstPhase,widths[step])
+                    first=needsWidthRead(firstRead)
+                        ? firstRead.pulseAt(step ? fineFirst : nullptr,firstPhase,widthAt(firstRead,step))
                         : step ? firstRead.fineAt(fineFirst,firstPhase) : firstRead.at(firstPhase);
                 else first=firstRead.at(firstPhase);
 

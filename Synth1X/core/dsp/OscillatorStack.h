@@ -21,8 +21,8 @@ namespace synth1x::dsp
         {
             const auto index=tableIndex<extraBits>(phase);
             const float origin=table[index];
-            return width.fromSaw<false>(origin,[&](uint32_t offset) {
-                return table[(index+(offset<<extraBits))&WaveTableRead::indexMask<extraBits>];
+            return width.onGrid<extraBits>().template fromSaw<false>(origin,[&](uint32_t offset) {
+                return table[(index+offset)&WaveTableRead::indexMask<extraBits>];
             });
         }
 
