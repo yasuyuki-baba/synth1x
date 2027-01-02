@@ -1,64 +1,79 @@
 #include "OscillatorAudioRenderer.h"
 #include "FrequencyModulation.h"
+#include <type_traits>
 
 namespace synth1x::dsp
 {
-    // Interpolate the combined modulation before mapping it to pulse width.
-    // A frame inside one knot interval can reuse the two mapped widths.
-    static void preparePulseDecay(PulseWidthRead::Coordinate* widths,int factor,float dial,float start,float end)
+    using Levels=std::array<float,OversamplingSettings::factors.back()>;
+
+    // Use one branch per frame on linear segments so the compiler can
+    // vectorize the independent samples. Preserve the original division.
+    static void sampleLevels(Levels& levels,const FilterEnvelope::ModulationRamp& ramp,
+                             int position,int factor,double offset)
     {
-        const float inverse=1.f/factor;
-        const auto fill=[&](auto map) {
-            for(int k=0;k<factor;++k)
-            {
-                const float u=(k+1.f)*inverse;
-                widths[k]=PulseWidthRead::prepare(map(start*(1.f-u)+end*u));
-            }
-        };
-        const float low=std::floor(start);
-        if(low==std::floor(end) && dial==std::floor(dial))
+        const double dt=1./factor;
+        const auto at=[&](int k){return position+(k+offset)*dt;};
+        const bool attack=at(factor-1)<ramp.untilPeak && ramp.attack>0;
+        const bool decay=ramp.linear && at(0)>=ramp.untilPeak && at(factor-1)-ramp.untilPeak<ramp.decay;
+        if(attack || decay)
         {
-            const float base=dial*(1.f/127.f);
-            const int knot=static_cast<int>(low);
-            const float first=ModulationEnvelope::pulseWidthBins(base,knot);
-            const float delta=ModulationEnvelope::pulseWidthBins(base,knot+1)-first;
-            fill([&](float v){return first+delta*(v-low);});
+            const double duration=attack ? ramp.attack : -ramp.decay;
+            for(int k=0;k<factor;++k)
+                levels[k]=float(ramp.target*(1.+(at(k)-ramp.untilPeak)/duration));
         }
-        else
-            fill([&](float v){return ModulationEnvelope::pulseWidthForDial(dial,v);});
+        else for(int k=0;k<factor;++k)levels[k]=ramp.levelAt(at(k));
     }
 
-    static void preparePulseFrame(OscillatorAudioRenderer::PulseFrame& frame,int position,int factor,
+    // On a monotonic span, the first and last controls bound every sample.
+    // Reuse the two calibrated knots only when the whole span fits one interval.
+    template<typename T,class Map,class Store>
+    static void mapLevels(const Levels& levels,int factor,T base,int limit,bool monotone,Map map,Store store)
+    {
+        const T low=std::floor(base+levels[0]);
+        const T last=base+levels[factor-1];
+        if(monotone && low>=-limit && low<limit && last>=low && last<low+1)
+        {
+            const T first=map(int(low));
+            const T delta=map(int(low)+1)-first;
+            for(int k=0;k<factor;++k)store(k,first+delta*((base+levels[k])-low));
+        }
+        else for(int k=0;k<factor;++k)store(k,map(base+levels[k]));
+    }
+
+    static void preparePulseFrame(OscillatorAudioRenderer::ModulationFrame& frame,int position,int factor,
         float dial,float base,const float* projected,float held,const FilterEnvelope::ModulationRamp* ramp)
     {
-        const auto pulse=[&](int edge) {
-            return projected ? base+projected[2*position+edge] : base;
-        };
-        float start=held,end=held;
-        if(ramp)
-        {
-            start=position>0 && frame.position==position-1 ? frame.lastLevel : ramp->levelAt(position);
-            end=ramp->levelAt(position+1);
-            frame.lastLevel=end;
-        }
-        start=pulse(0)+start;
-        end=pulse(1)+end;
-        if(ramp && ramp->inDecay(position))
-            preparePulseDecay(frame.widths.data(),factor,dial,start,end);
-        else
+        const float lo=projected ? base+projected[2*position] : base;
+        const float hi=projected ? base+projected[2*position+1] : base;
+        if(!ramp)
             PulseWidthRead::prepareRamp(frame.widths.data(),factor,
-                ModulationEnvelope::pulseWidthForDial(dial,start),ModulationEnvelope::pulseWidthForDial(dial,end));
+                ModulationEnvelope::pulseWidthForDial(dial,lo+held),ModulationEnvelope::pulseWidthForDial(dial,hi+held));
+        else if(lo==0.f && hi==0.f && dial==std::floor(dial))
+        {
+            Levels levels;
+            sampleLevels(levels,*ramp,position,factor,1.);
+            mapLevels(levels,factor,0.f,128,ramp->untilPeak<=position || ramp->untilPeak>position+1,
+                [&](float c){return ModulationEnvelope::pulseWidthForDial(dial,c);},
+                [&](int k,float bins){frame.widths[k]=PulseWidthRead::prepare(bins);});
+        }
+        else for(int k=0;k<factor;++k)
+        {
+            const float u=(k+1.f)/factor;
+            const float lfo=lo*(1.f-u)+hi*u;
+            const float control=lfo+ramp->levelAt(position+double(u));
+            frame.widths[k]=PulseWidthRead::prepare(ModulationEnvelope::pulseWidthForDial(dial,control));
+        }
         frame.position=position;
     }
 
     void OscillatorAudioRenderer::processRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
         const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
         const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::ModulationRamp* ramp,
-        bool movePulse,PulseFrame* shared)
+        bool movePulse,ModulationFrame* shared)
     {
-        const auto native=sectionInput(oscillator,config,input,lfos,position,bank);
+        auto native=sectionInput(oscillator,config,input,lfos,position,bank);
         const PulseWidthRead::Coordinate* widths=nullptr;
-        PulseFrame local;
+        ModulationFrame local;
         if(movePulse)
         {
             if(!config.pulseEnvelope && lfos.pulseWidths && input.pulseControl==0.f)
@@ -82,28 +97,59 @@ namespace synth1x::dsp
         if(!ramp || config.pulseEnvelope)
             return oscillator.processPulseRamp(frame,factor,native,widths);
 
-        const float start=ramp->levelAt(position),end=ramp->levelAt(position+1);
-        double pitchSlope=0,depthSlope=0;
-        if(config.pitchEnvelope)
+        const bool pitch=config.pitchEnvelope;
+        const bool fm=input.fm.depth>0.f && !input.ring && config.fmEnvelopeDial>=0.f;
+        if(!pitch && !fm)
         {
-            const float basePitch=input.secondPitch+(config.secondTracksKeyboard ? input.glidePitch : 0.f);
-            const auto frequency=[&](float level) {
-                return ModulationEnvelope::pitchFrequency(input.secondFrequency,
-                    config.pitchReceiver ? basePitch+level : level);
-            };
-            pitchSlope=(frequency(end)-frequency(start))*(double(kPhaseScale27)/oscillator.sampleRate);
+            if(widths)return oscillator.processPulseRamp(frame,factor,native,widths);
+            return oscillator.processFrame(frame,factor,native);
         }
-        else if(input.fm.depth>0.f && !input.ring && config.fmEnvelopeDial>=0.f)
+
+        // Detune and glide stay with each core. Common FM offsets also
+        // require the same current depth, since the slew bounds the offsets.
+        auto& modulation=shared ? *shared : local;
+        if(modulation.envelopePosition!=position)
+        {
+            sampleLevels(modulation.levels,*ramp,position,factor,.5);
+            modulation.envelopePosition=position;
+            modulation.depthBound=-1.f;
+        }
+        const auto& levels=modulation.levels;
+        auto& values=modulation.offsets;
+        const double dt=1./factor;
+        const bool monotone=ramp->untilPeak<=position || ramp->untilPeak>position+1;
+        double sum=0.;
+        if(pitch)
+        {
+            const float base=config.pitchReceiver
+                ? input.secondPitch+(config.secondTracksKeyboard ? input.glidePitch : 0.f) : 0.f;
+            mapLevels(levels,factor,base,ModulationEnvelope::pitchLimit,monotone,
+                [&](float c){return ModulationEnvelope::pitchFrequency(input.secondFrequency,c);},
+                [&](int k,float hz){values[k]=sum;sum+=hz;});
+            const double mean=sum*dt;
+            native.secondFrequency=float(mean);
+            native.secondPitch=0.f;
+            const double scale=double(kPhaseScale27)*dt/oscillator.sampleRate;
+            for(int k=0;k<factor;++k)values[k]=(values[k]-mean*k)*scale;
+        }
+        else if(modulation.depthBound!=input.fm.depth)
         {
             float held=0.f;
             if(lfos.available)for(size_t k=0;k<2;++k)
                 if(lfos.receivers[k].enabled && lfos.receivers[k].destination==LfoDestination::Fm)
                     held+=lfos.values[k][position];
             const double dial=fractionalDial(config.fmEnvelopeDial);
-            const double slope=FrequencyModulation::depth(dial,held+end)-FrequencyModulation::depth(dial,held+start);
-            // Anchor the slope to the slewed depth. Avoid negative depths near zero.
-            depthSlope=std::clamp(slope,-2.*input.fm.depth,2.*input.fm.depth);
+            mapLevels(levels,factor,double(held),512,monotone && dial==std::floor(dial),
+                [&](auto c) -> double {
+                    if constexpr(std::is_same_v<decltype(c),int>)return FrequencyModulation::depth(int(dial),c);
+                    else return FrequencyModulation::depth(dial,c);
+                },
+                [&](int k,double depth){values[k]=depth;sum+=depth;});
+            const double mean=sum*dt;
+            modulation.depthBound=input.fm.depth;
+            const double bound=input.fm.depth;
+            for(int k=0;k<factor;++k)values[k]=std::clamp(values[k]-mean,-bound,bound);
         }
-        oscillator.processAttackFrame(frame,factor,native,widths,pitchSlope,depthSlope);
+        oscillator.processModulatedFrame(frame,factor,native,widths,values.data(),pitch);
     }
 }

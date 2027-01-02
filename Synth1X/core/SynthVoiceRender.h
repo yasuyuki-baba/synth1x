@@ -55,7 +55,7 @@ namespace synth1x
         std::array<dsp::FilterEnvelope::ModulationRamp,8> modRamps;
         std::array<dsp::VoiceControlBuffer,8> cutoffStarts;
 
-        bool projectModulation {},sharePulse {};
+        bool projectModulation {},shareModulation {};
         void captureModulation()
         {
             if(audioFactor==1)return;
@@ -63,14 +63,14 @@ namespace synth1x
                 (mapWave(params.osc2WaveIndex)!=4 && (oscillatorAudio.pitchEnvelope ||
                  (oscillatorAudio.fmEnvelopeDial>=0.f && !ringEnabled)));
             if(!projectModulation)return;
-            sharePulse=oscillatorAudio.pulseEnvelope;
+            shareModulation=oscillatorAudio.pulseEnvelope || voice.activeCoreCount()>1;
             const dsp::FilterEnvelope::ModulationRamp* first=nullptr;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
             {
                 auto& ramp=modRamps[v];
-                ramp=voice.cores[v]->modulationEnvelope.modulationRamp(oscillatorAudio.pulseEnvelope);
+                ramp=voice.cores[v]->modulationEnvelope.modulationRamp();
                 if(!first)first=&ramp;
-                else if(sharePulse && *first!=ramp)sharePulse=false;
+                else if(shareModulation && *first!=ramp)shareModulation=false;
             }
         }
 
@@ -97,10 +97,13 @@ namespace synth1x
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
                 dsp::OscillatorControlRenderer::glide(oscillatorControl,lfoView,voice.cores[v]->portamento,
                     numSamples,envelopeRemaining[v],glidePitch[v]);
+            dsp::OscillatorControlRenderer::FmTargets targets;
             for(int v=0;v<voice.activeCoreCount();++v)if(renderCore[v])
                 fmSpans[v]=dsp::OscillatorControlRenderer::fm(oscillatorControl,lfoView,voice.cores[v]->fm,
                     numSamples,envelopeOrAudio[v],envelopeRemaining[v],fmControls[v],
-                    &voice.cores[v]->coarse,&coarsePitch[v]);
+                    &voice.cores[v]->coarse,&coarsePitch[v],
+                    projectModulation && oscillatorControl.envelopeFm ? &modRamps[v] : nullptr,
+                    shareModulation && oscillatorControl.envelopeFm ? &targets : nullptr);
             const auto* block=voice.globalLfoBlock;
             projectCutoff=audioFactor>1 && filterControl.enabled && filterControl.filterLfo &&
                 block && block->filterProjectionActive;
@@ -349,8 +352,8 @@ namespace synth1x
             }
 
             const int factor=audioFactor;
-            dsp::OscillatorAudioRenderer::PulseFrame pulse;
-            auto* const shared=sharePulse ? &pulse : nullptr;
+            dsp::OscillatorAudioRenderer::ModulationFrame modulation;
+            auto* const shared=shareModulation ? &modulation : nullptr;
             for(int i=0;i<numSamples;++i)
             {
                 const auto pitch=dsp::OscillatorAudioRenderer::pitchAt(lfoView,i);

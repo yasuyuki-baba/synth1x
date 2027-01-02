@@ -72,26 +72,53 @@ namespace synth1x::dsp
             bool hasFm {};
         };
 
+        // Common targets for cores with the same envelope, upstream of
+        // their independent slew, coarse-pitch and FM phase state.
+        struct FmTargets
+        {
+            std::array<double,256> depth;
+            int count=0;
+        };
+
         static FmSpan fm(const OscillatorControlSettings& config,const ReceiverLfoView& lfos,
             FrequencyModulation& state,int count,const VoiceControlBuffer& envelopePitch,
             const VoiceSpanBuffer& remaining,FmControlBuffer& fm,
-            OscillatorCoarsePitch* coarse=nullptr,std::array<float,256>* exponents=nullptr)
+            OscillatorCoarsePitch* coarse=nullptr,std::array<float,256>* exponents=nullptr,
+            const FilterEnvelope::ModulationRamp* fmEnvelope=nullptr,FmTargets* targets=nullptr)
         {
             FmSpan result;
+            const double dial=fractionalDial(config.fmAmount);
             int position=0;
             while(position<count)
             {
-                float control=config.envelopeFm ? envelopePitch[position] : 0;
                 int frames=remaining[position];
-                if(config.fmLfo && lfos.available)
-                    for(size_t slot=0;slot<2;++slot)if(ReceiverLfoView::reachesOscillator(lfos.receivers[slot]))
+                double desired;
+                if(targets && position<targets->count)
+                {
+                    frames=1;
+                    desired=targets->depth[position];
+                }
+                else
+                {
+                    const bool projected=fmEnvelope && fmEnvelope->active(position);
+                    float control=config.envelopeFm ? envelopePitch[position] : 0;
+                    if(projected)
                     {
-                        frames=std::min(frames,lfos.remaining[slot][position]);
-                        if(lfos.receivers[slot].destination==LfoDestination::Fm)control+=lfos.values[slot][position];
+                        control=fmEnvelope->levelAt(position+0.5);
+                        frames=1;
                     }
+                    if(config.fmLfo && lfos.available)
+                        for(size_t slot=0;slot<2;++slot)if(ReceiverLfoView::reachesOscillator(lfos.receivers[slot]))
+                        {
+                            frames=std::min(frames,lfos.remaining[slot][position]);
+                            if(lfos.receivers[slot].destination==LfoDestination::Fm)control+=lfos.values[slot][position];
+                        }
+                    desired=FrequencyModulation::depth(dial,control);
+                    if(projected && targets)targets->depth[targets->count++]=desired;
+                }
                 if(coarse!=nullptr)frames=coarse->span(frames,static_cast<int>(config.sampleRate));
                 const int start=position;
-                state.renderSpans(FrequencyModulation::depth(static_cast<float>(fractionalDial(config.fmAmount)),control),
+                state.renderSpans(desired,
                     frames,static_cast<int>(config.sampleRate),
                     [&](double value,int count) {
                         const auto depth=static_cast<float>(value);

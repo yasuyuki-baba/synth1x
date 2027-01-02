@@ -83,40 +83,42 @@ For Diode, interpolate the cutoff index before computing coefficients.
 Reach the frame's endpoint on the last internal sample in both scalar and
 paired processing.
 
-Above 1x, when a Mod Env attack advances every host frame, use its start
-and end levels for tonal OSC2 pitch and FM amount. Keep longer strides,
-decay and release on the native clock. For OSC2 pitch, integrate the
-frequency slope around the frame's existing advance. Skip this bend on
-frames containing a Sync reset.
-For FM amount, evaluate the depth curve at both endpoints with the held FM
-LFO input. Center the slope on the slewed depth and limit it to keep the
-ramp nonnegative. Subtract the mean of the additional FM drive in either
-case. The extra phase affects intermediate reads only, so the original
-phase, FM carry and Sync history are preserved at the next frame boundary.
-Ring continues to bypass FM.
+Above 1x, evaluate the signed Mod Env attack and decay directly at internal
+sample times for tonal OSC2 pitch, FM amount and audible pulse width.
+Use the full configured duration even during long native strides and after
+the native level rounds to zero. Pitch and pulse width use exponential
+decay. FM amount uses linear decay. Keep the 1x control path unchanged.
 
-For audible pulse waves above 1x, combine the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
-with the modulation envelope at both ends of each host frame. During attack,
-map the combined endpoints to pulse widths and interpolate the widths. During
-decay, follow the signed exponential for the full configured time, including
-the fractional tail after the native target rounds to zero. Interpolate the
-combined control before mapping each internal sample to width to preserve
-changes of slope at control knots. Both stages apply at every native stride.
+- For OSC2 pitch, sample the envelope at each internal midpoint. Combine
+  it with the frame's pitch controls, then map each value to Hz with the
+  usual frequency ceiling. Advance OSC2 by the mean frequency. Use the
+  running frequency sum for intermediate phase reads, except in a frame
+  with a Sync reset, where the reset clock determines the read positions.
+- For FM amount, use the envelope at the host frame midpoint to set the
+  target for the existing slew. Map each internal midpoint with the held FM
+  LFO input. Center the depths on the slewed value and limit the deviations
+  to its magnitude. Remove the mean of the resulting extra FM drive
+  before integration so this correction adds no phase carry. Ring bypasses
+  FM. OSC2 noise keeps its native control path.
+- For pulse width, combine the envelope at the end of each internal step
+  with the [projected pulse-width LFO](modulation.md#input-coordinates-and-consumption)
+  at that time, then map the combined control to width. The last step
+  reaches the host frame endpoint.
 
 A retrigger starts the projected attack at the current fractional level.
 Live attack and decay edits preserve the normalized position in the active
-stage. When switching from linear FM modulation to PWM, use the native
+stage. When switching between exponential and linear decay, use the native
 stage and elapsed frames. Once the sweep ends, keep its contribution at
 zero even if the native envelope still holds a nonzero level. Note-off and
 reset clear the projection. Preserve the native envelope clock, restart
 level, release and phase transitions.
 
-The last sample reaches the end width. Share LFO-only widths across voices.
-Unison cores with identical projected envelopes can share the mapped widths
-within a frame when the LFO input is common. Keep each core's held controls,
-oscillator phase and FM drive independent. For any LFO waveform, reuse the
-held LFO controls if both projected endpoints match each slot's held value
-throughout the span.
+Share LFO-only widths across voices. Within one Unison voice, cores with
+identical projected envelopes may reuse envelope levels, common FM targets
+and widths with matching inputs. Reuse FM offsets only when the current
+depths also agree. Keep each core's tuning, glide, FM slew, drive, phase and
+Sync history independent. For any LFO waveform, reuse the held LFO controls
+if both projected endpoints match each slot's held value throughout the span.
 
 For OSC1 (including Stack) and audible OSC2, resolve fractional pulse offsets
 between adjacent points on the 16,384-point saw table at intermediate samples.

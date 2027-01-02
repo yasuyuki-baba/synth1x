@@ -1071,6 +1071,60 @@ TEST(AmplitudeInputs, RepeatedGainSpansStopAtTheDeclaredEventBoundary)
     EXPECT_EQ(actual.getLevel(),expected.getLevel());
 }
 
+TEST(ModulationInputs, UnisonSharesMidpointFmTargetsUntilTheEnvelopeEnds)
+{
+    using namespace synth1x::dsp;
+    OscillatorControlSettings config;
+    config.envelopeFm=config.fmLfo=true;
+    config.fmAmount=32.f/127.f;
+    FilterEnvelope envelope;
+    envelope.configure(2,4,64.f,0,0,false,true);
+    envelope.noteOn();
+    const auto ramp=envelope.modulationRamp();
+    VoiceControlBuffer held{},lfo{};
+    VoiceSpanBuffer spans{};
+    constexpr int frames=8;
+    for(int i=0;i<frames;++i)
+    {
+        spans[i]=frames-i;
+        lfo[i]=i<4 ? 2.f : -3.f;
+    }
+    ReceiverLfoView view;
+    view.available=true;
+    view.receivers[0]={true,synth1x::LfoDestination::Fm};
+    view.values[0]=lfo.data();
+    view.remaining[0]=spans.data();
+    OscillatorControlRenderer::FmTargets targets;
+    FrequencyModulation first;
+    FmControlBuffer output{};
+    OscillatorControlRenderer::fm(config,view,first,frames,held,spans,output,nullptr,nullptr,&ramp,&targets);
+    // Sample a two-frame linear attack and four-frame linear decay at their midpoints.
+    const std::array<int,6> expected{16,48,56,40,24,8};
+    ASSERT_EQ(targets.count,int(expected.size()));
+    for(int i=0;i<targets.count;++i)
+        EXPECT_EQ(targets.depth[i],FrequencyModulation::depth(32,expected[i]+int(lfo[i])));
+
+    FrequencyModulation second;
+    second.settle=false;
+    second.current=second.target=4096.;
+    second.elapsed=32;
+    auto isolated=second;
+    FmControlBuffer reference{};
+    // Beyond the projected segment each core still consumes its own held input.
+    held[6]=held[7]=7.f;
+    OscillatorControlRenderer::fm(config,view,second,frames,held,spans,output,nullptr,nullptr,&ramp,&targets);
+    OscillatorControlRenderer::fm(config,view,isolated,frames,held,spans,reference,nullptr,nullptr,&ramp);
+    EXPECT_EQ(output[0].depth,4096.f);
+    for(int i=0;i<frames;++i)
+    {
+        EXPECT_EQ(output[i].depth,reference[i].depth);
+        EXPECT_EQ(output[i].targetActive,reference[i].targetActive);
+    }
+    EXPECT_EQ(second.target,FrequencyModulation::depth(32,4));
+    EXPECT_EQ(second.current,isolated.current);
+    EXPECT_EQ(second.remaining,isolated.remaining);
+}
+
 TEST(ModulationInputs, RingRetainsPhysicalFmSlewAndResumesWhenDisabled)
 {
     using namespace synth1x::dsp;

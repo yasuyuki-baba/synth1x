@@ -102,14 +102,14 @@ namespace synth1x::dsp {
                 renderPreparedFrame<true>(output,factor,input,reads);
         }
 
-        void processAttackFrame(float* output,int factor,const Input& input,
-            const PulseWidthRead::Coordinate* widths,double pitchSlope,double depthSlope)
+        void processModulatedFrame(float* output,int factor,const Input& input,
+            const PulseWidthRead::Coordinate* widths,const double* offsets,bool pitch)
         {
             const auto reads=prepareFrame(input);
             if(usesFineFm(input))
-                renderPreparedFrame<true,true,Ramp::attack>(output,factor,input,reads,widths,pitchSlope,depthSlope);
+                renderPreparedFrame<true,true,Ramp::modulated>(output,factor,input,reads,widths,offsets,pitch);
             else
-                renderPreparedFrame<true,false,Ramp::attack>(output,factor,input,reads,widths,pitchSlope,depthSlope);
+                renderPreparedFrame<true,false,Ramp::modulated>(output,factor,input,reads,widths,offsets,pitch);
         }
 
         void processPulseRamp(float* output,int factor,const Input& input,const PulseWidthRead::Coordinate* widths)
@@ -466,15 +466,15 @@ namespace synth1x::dsp {
             else osc2.advancePhase();
         }
 
-        enum class Ramp { none, pulse, attack };
+        enum class Ramp { none, pulse, modulated };
 
         template<bool oversampled,bool fineFm=false,Ramp mode=Ramp::none>
         void renderPreparedFrame(float* output,int factor,const Input& input,const FrameReads& reads,const PulseWidthRead::Coordinate* widths=nullptr,
-                                double pitchSlope=0.,double depthSlope=0.)
+                                const double* offsets=nullptr,bool pitch=false)
         {
-            constexpr bool attack=mode==Ramp::attack;
+            constexpr bool modulated=mode==Ramp::modulated;
             constexpr bool ramp=mode!=Ramp::none;
-            const bool movePulse=mode==Ramp::pulse || (attack && widths);
+            const bool movePulse=mode==Ramp::pulse || (modulated && widths);
             const int sampleCount=oversampled ? factor : 1;
             const uint32_t firstStart=osc1.getPhaseFixed27();
             const auto& secondRead=reads.second;
@@ -556,16 +556,15 @@ namespace synth1x::dsp {
             // at the same phase. Keep both only when both signals are needed.
             std::array<float,OversamplingSettings::factors.back()> native;
             float* const drive=fineFm && (ramp || moveSecond) ? native.data() : output;
-            std::array<double,OversamplingSettings::factors.back()> attackDelta;
+            std::array<double,OversamplingSettings::factors.back()> depthDelta;
             const auto readSecond=[&](int step) {
                 if constexpr(!oversampled)return fmSource;
                 auto phase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
-                if constexpr(attack)
+                if constexpr(modulated)
                 {
-                    const double t=double(step)/sampleCount;
-                    // Integral of a linear frequency ramp about its mean. Respect sync resets.
-                    if(slaveFrame.resetStep==sampleCount)
-                        phase+=static_cast<int32_t>(0.5*pitchSlope*t*(t-1.));
+                    // The existing Sync clock owns any frame with a reset.
+                    if(pitch && slaveFrame.resetStep==sampleCount)
+                        phase+=static_cast<int32_t>(offsets[step]);
                 }
                 if(moveSecond)
                 {
@@ -590,30 +589,21 @@ namespace synth1x::dsp {
                     if constexpr(fineFm)
                     {
                         if(ramp && !moveSecond)drive[step]=output[step];
-                        if constexpr(attack)
+                        if constexpr(modulated)if(!pitch)
                         {
-                            const double t=(step+0.5)/sampleCount;
-                            attackDelta[step]=drive[step]*depthSlope*(t-0.5);
-                            if(pitchSlope!=0. && step!=0 && !input.ring && input.fmDepth!=0.f)
-                            {
-                                // Keep the old FM drive integral, even for a modulated pulse.
-                                const auto heldPhase=slaveFrame.phaseAt(step,(slaveIncrement*step)>>shift);
-                                const float held=scaleSecond(secondRead.fineAt(fineSecond,heldPhase));
-                                attackDelta[step]+=input.fmDepth*(double(drive[step])-held);
-                                drive[step]=held;
-                            }
-                            change+=attackDelta[step];
+                            depthDelta[step]=drive[step]*offsets[step];
+                            change+=depthDelta[step];
                         }
                         sum+=drive[step];
                     }
                 }
                 if(fineFm && input.sync)center=sum/sampleCount;
-                if constexpr(attack && fineFm)
+                if constexpr(modulated && fineFm)if(!pitch)
                 {
                     // Center the extra modulation so the next frame inherits
                     // exactly the same FM phase as the held control.
                     const double mean=change/sampleCount;
-                    for(int i=0;i<sampleCount;++i)attackDelta[i]=(attackDelta[i]-mean)/sampleCount;
+                    for(int i=0;i<sampleCount;++i)depthDelta[i]=(depthDelta[i]-mean)/sampleCount;
                 }
             }
             // Unsigned fixed-point wraps preserve the extra octave bit of Sub.
@@ -621,7 +611,7 @@ namespace synth1x::dsp {
             const double fineDepth=fineFm && !input.ring && params.osc2Wave!=4
                 ? double(input.fmDepth)*(1u<<(fractionBits-shift)) : 0.;
             uint64_t correction=fineFm ? fineFmOffset : 0;
-            double attackOffset=0.;
+            double depthOffset=0.;
             for(int step=0;step<sampleCount;++step)
             {
                 const auto offset=[&](int64_t delta) {
@@ -629,10 +619,10 @@ namespace synth1x::dsp {
                     return static_cast<uint32_t>((product+(product<0 ? sampleCount-1 : 0))>>shift);
                 };
                 uint32_t fmOffset=static_cast<uint32_t>(correction>>fractionBits);
-                if constexpr(attack && fineFm)
+                if constexpr(modulated && fineFm)if(!pitch)
                 {
-                    fmOffset+=static_cast<int32_t>(attackOffset);
-                    attackOffset+=attackDelta[step];
+                    fmOffset+=static_cast<int32_t>(depthOffset);
+                    depthOffset+=depthDelta[step];
                 }
                 const uint32_t firstOffset=offset(firstAdvance)+fmOffset;
                 const uint32_t firstPhase=(firstStart+firstOffset)&kPhaseMask27;

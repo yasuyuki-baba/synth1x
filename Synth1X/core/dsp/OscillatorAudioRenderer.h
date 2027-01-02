@@ -119,23 +119,25 @@ namespace synth1x::dsp
             return oscillator.processSample(oscillatorInput);
         }
 
-        // Shared only within a voice span with identical per-core PWM trajectories.
-        struct PulseFrame
+        // Shared only within a voice span with identical per-core envelope trajectories.
+        struct ModulationFrame
         {
             std::array<PulseWidthRead::Coordinate,OversamplingSettings::factors.back()> widths;
-            int position{-1};
-            float lastLevel{};
+            int position{-1},envelopePosition{-1};
+            std::array<float,OversamplingSettings::factors.back()> levels;
+            std::array<double,OversamplingSettings::factors.back()> offsets;
+            float depthBound{};
         };
 
         static void processRamp(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
             const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::ModulationRamp* ramp,
-            bool movePulse,PulseFrame* shared);
+            bool movePulse,ModulationFrame* shared);
 
         static float process(OscillatorSection& oscillator,const OscillatorAudioSettings& config,
             const OscillatorAudioInput& input,const ReceiverLfoView& lfos,int position,
             const synth1x::WaveTableBank* bank,float* frame,int factor,const FilterEnvelope::ModulationRamp* ramp,
-            PulseFrame* shared=nullptr)
+            ModulationFrame* shared=nullptr)
         {
             const bool envelope=ramp && ramp->active(position);
             const bool movePulse=((config.pulseEnvelope && envelope) || (config.pulseReceiver && lfos.pulseEndpoints))

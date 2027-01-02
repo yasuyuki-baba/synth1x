@@ -184,10 +184,10 @@ low notes or patches with a low filter cutoff may sound similar across
 settings. Above 1×, smoother pitch modulation can make subtle vibrato
 more noticeable. A smoothed random LFO glides between pitches.
 Changes in square-wave LFO timing can stand out when modulating pitch
-over a wide range or filter cutoff at high resonance. Fast Mod Env attacks
-on OSC2 pitch and FM amount also change within each sample. Pulse-width
-sweeps stay smooth through slow attacks and the end of the decay. If the
-envelope retriggers during a sweep, it picks up from the current level.
+over a wide range or filter cutoff at high resonance. The Mod Env follows
+the full attack and decay at the higher sample rate for OSC2 pitch,
+FM amount and pulse width. If the envelope retriggers during a sweep,
+it picks up from the current level.
 On patches with distortion, the more precise 100 Hz high-pass filter can
 change the bass response. Choose 1× to keep the original sound.
 

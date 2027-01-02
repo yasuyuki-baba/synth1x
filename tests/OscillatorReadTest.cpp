@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "dsp/OscillatorAudioRenderer.h"
+#include "dsp/FmTables.h"
 #include "dsp/AudioOversampler.h"
 #include "dsp/OscillatorTables.h"
 #include "dsp/StackTableData.h"
@@ -704,9 +705,9 @@ TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtO
     envelope.configure(4,64,10,0,0,true);
     envelope.noteOn();
     envelope.render(2,[](float,int){});
-    const auto attack=envelope.modulationRamp(true);
+    const auto attack=envelope.modulationRamp();
     ASSERT_TRUE(attack.active(1));
-    EXPECT_TRUE(attack.inDecay(2));
+    EXPECT_FLOAT_EQ(attack.levelAt(2),-10.f);
     const OscillatorAudioSettings settings{.pulseEnvelope=true,.pulseWidth=1.f};
     float native{};
     envelope.render(1,[&](float level,int){native=level;});
@@ -730,12 +731,12 @@ TEST(OscillatorRead, FinePulseAttackResumesBetweenBlocksAndKeepsNativeTargetsAtO
     }
     envelope.configure(20,64,10,0,0);
     envelope.noteOn();
-    const auto slow=envelope.modulationRamp(true);
+    const auto slow=envelope.modulationRamp();
     ASSERT_TRUE(slow.active(0));
     EXPECT_FLOAT_EQ(slow.levelAt(0),7.5f);
     EXPECT_FLOAT_EQ(slow.levelAt(1),8.f);
     EXPECT_FLOAT_EQ(slow.levelAt(5),10.f);
-    EXPECT_FALSE(envelope.modulationRamp(false).active(0));
+    EXPECT_FLOAT_EQ(slow.levelAt(.5),7.75f);
 }
 
 TEST(OscillatorRead, PulseDecayMapsEachCombinedControlAndLeavesOneXUnchanged)
@@ -746,8 +747,8 @@ TEST(OscillatorRead, PulseDecayMapsEachCombinedControlAndLeavesOneXUnchanged)
     envelope.configure(4,512,64.f,0,0);
     envelope.noteOn();
     envelope.render(4,[](float,int){});
-    const auto ramp=envelope.modulationRamp(true);
-    ASSERT_TRUE(ramp.inDecay(0));
+    const auto ramp=envelope.modulationRamp();
+    ASSERT_FLOAT_EQ(ramp.levelAt(0),64.f);
     float held{};
     envelope.render(1,[&](float value,int){held=value;});
 
@@ -766,11 +767,12 @@ TEST(OscillatorRead, PulseDecayMapsEachCombinedControlAndLeavesOneXUnchanged)
         OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.envelope=held};
         std::array<float,16> samples{};
         OscillatorAudioRenderer::process(osc,settings,input,view,0,&bank,samples.data(),factor,&ramp);
-        const float end=endpoints[1]+float(64.*(511./512.)*std::exp(-8./512.));
         for(int step=0;step<factor;++step)
         {
             const float u=(step+1.f)/factor;
-            const float value=factor==1 ? held : (start+64.f)*(1.f-u)+end*u;
+            const double t=u/512.;
+            const float decay=float(64.*(1.-t)*std::exp(-8.*t));
+            const float value=factor==1 ? held : start*(1.f-u)+endpoints[1]*u+decay;
             const float bins=ModulationEnvelope::pulseWidthForDial(dial,value);
             EXPECT_NEAR(samples[step],-bins/2048.f,2.e-6f);
         }
@@ -789,7 +791,7 @@ TEST(OscillatorRead, ProjectedPulseAndEnvelopeCombineWithoutChangingTheFmCarrier
     FilterEnvelope envelope;
     envelope.configure(4,64,8,0,0);
     envelope.noteOn();
-    const auto attack=envelope.modulationRamp(true);
+    const auto attack=envelope.modulationRamp();
     const float endpoints[]{-12.f,-6.f};
     ReceiverLfoView view;
     view.pulseEndpoints=endpoints;
@@ -825,7 +827,7 @@ TEST(OscillatorRead, AudiblePulseAttackDoesNotRetuneTheFmCarrier)
         FilterEnvelope envelope;
         envelope.configure(8,64,64,0,0);
         envelope.noteOn();
-        const auto attack=envelope.modulationRamp(true);
+        const auto attack=envelope.modulationRamp();
         OscillatorAudioInput input{.firstFrequency=3000,.secondFrequency=1500,.sync=sync,.fm={1048576.f,true}};
         for(int i=0;i<16;++i)
         {
@@ -877,7 +879,7 @@ TEST(OscillatorRead, FractionalWidthKeepsTheSameFmDriveWhenOsc2BecomesAudible)
     }
 }
 
-TEST(OscillatorRead, PitchAttackBendsTheSlaveReadWithoutCarryingExtraFmPhase)
+TEST(OscillatorRead, PitchAttackIntegratesMidpointFrequenciesAndHonorsSyncResets)
 {
     using namespace synth1x::dsp;
     const auto bank=generatedBank();
@@ -885,35 +887,41 @@ TEST(OscillatorRead, PitchAttackBendsTheSlaveReadWithoutCarryingExtraFmPhase)
     controls.modEnv.on=true;
     controls.modEnv.dest=0;
     const auto settings=synth1x::render::oscillatorAudio(controls,false);
-    const FilterEnvelope::ModulationRamp attack{0,1,128.f};
-    for(int factor:{1,2,4,8,16})
+    FilterEnvelope envelope;
+    envelope.configure(1,128,128.f,0,0);
+    envelope.noteOn();
+    const auto attack=envelope.modulationRamp();
+    for(int factor:{1,2,4,8,16})for(bool sync:{false,true})
     {
         OscillatorSection osc;
         osc.prepare({48000,64,2});
+        if(sync)osc.resetPhase(.9375f); // A 6 kHz master wraps halfway through this frame.
         auto held=osc;
-        OscillatorAudioInput input{.firstFrequency=1500,.secondFrequency=375,.mix=1.f,
-            .envelope=128.f,.fm={1048576.f,true}};
+        OscillatorAudioInput input{.firstFrequency=sync ? 6000.f : 1500.f,.secondFrequency=375,.mix=1.f,
+            .sync=sync,.envelope=128.f,.fm={sync ? 0.f : 1048576.f,!sync}};
         std::array<float,16> actual{},reference{};
         OscillatorAudioRenderer::process(osc,settings,input,{},0,&bank,actual.data(),factor,&attack);
-        OscillatorAudioRenderer::process(held,settings,input,{},0,&bank,reference.data(),factor);
+
+        // All midpoints land on calibrated integer pitch knots. Integrate
+        // in Hz independently of the fixed-point phase correction.
+        double sum=0.;
         for(int step=0;step<factor;++step)
         {
-            // An octave adds 375 Hz. Center that slope on the held 750 Hz
-            // and integrate it over the frame. The saw reads 2 * phase - 1.
-            const float t=float(step)/factor;
-            EXPECT_FLOAT_EQ(actual[step],t*(3.f+t)/128.f-1.f);
+            if(!sync)EXPECT_NEAR(actual[step],2.*sum/(48000.*factor)-1.,1.e-7);
+            const int control=factor==1 ? 128 : (2*step+1)*64/factor;
+            sum+=375.f*pitchRatioWords[128+control];
         }
+        input.secondFrequency=float(sum/factor);
+        input.envelope=0.f;
+        OscillatorAudioRenderer::process(held,settings,input,{},0,&bank,reference.data(),factor);
         EXPECT_EQ(osc.readPhaseWords(),held.readPhaseWords());
         EXPECT_EQ(osc.getSyncPhase(),held.getSyncPhase());
-        // Listen to the carrier alone once the attack has ended.
-        input.mix=0.f;
-        OscillatorAudioRenderer::process(osc,settings,input,{},1,&bank,actual.data(),factor,&attack);
-        OscillatorAudioRenderer::process(held,settings,input,{},1,&bank,reference.data(),factor);
-        EXPECT_EQ(actual,reference);
+        // The reset clock owns the entire crossing frame at its mean frequency.
+        if(sync || factor==1)EXPECT_EQ(actual,reference);
     }
 }
 
-TEST(OscillatorRead, FmAttackIsCenteredOnTheSlewedDepthAndBoundedAtZero)
+TEST(OscillatorRead, FmAttackAndDecayCenterTheCalibratedDepthWithinSlewBounds)
 {
     using namespace synth1x::dsp;
     auto bank=generatedBank();
@@ -921,29 +929,84 @@ TEST(OscillatorRead, FmAttackIsCenteredOnTheSlewedDepthAndBoundedAtZero)
     constant.infos.push_back({0,2048,100000});
     constant.data.assign(2048,.5f);
     bank.setShapeTables(2,std::move(constant));
-    for(float sign:{-1.f,1.f})for(int factor:{1,2,4,8,16})
+    for(bool inverted:{false,true})for(int peak:{32,512})
+    for(int factor:{1,2,4,8,16})for(int frame:{0,1})
     {
         synth1x::RenderControls controls;
         controls.modEnv.on=true;
         controls.modEnv.dest=2;
-        controls.osc1FmAmount=sign>0 ? 0.f : 1.f;
+        controls.osc1FmAmount=inverted ? 1.f : 0.f;
         const auto settings=synth1x::render::oscillatorAudio(controls,false);
-        const FilterEnvelope::ModulationRamp attack{0,1,sign*512.f};
+        FilterEnvelope envelope;
+        envelope.configure(1,1,float(peak),0,0,inverted,true);
+        envelope.noteOn();
+        const auto ramp=envelope.modulationRamp();
         OscillatorSection osc;
         osc.prepare({48000,64,2});
         osc.params={0,2};
-        OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.fm={1048576.f,true}};
+        constexpr float depth=1048576.f;
+        OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375,.fm={depth,true}};
         std::array<float,16> samples{};
-        OscillatorAudioRenderer::process(osc,settings,input,{},0,&bank,samples.data(),factor,&attack);
-        // The full-range target is limited to a ramp between zero and twice
-        // the current depth. A constant +0.5 source adds 1/256 cycle on average.
+        OscillatorAudioRenderer::process(osc,settings,input,{},frame,&bank,samples.data(),factor,&ramp);
+
+        // At either dial extreme the signed control selects an exact 1/512
+        // dial coordinate. The small peak also exercises unclipped offsets.
+        std::array<double,16> offsets{};
+        double mean=0.;
         for(int step=0;step<factor;++step)
         {
-            const float t=float(step)/factor;
-            EXPECT_FLOAT_EQ(samples[step],t*(3.f+sign*(t-1.f))/128.f-1.f);
+            const int index=frame ? factor-1-step : step;
+            const int level=peak*(2*index+1)/(2*factor);
+            offsets[step]=fmDepthWords[127*(inverted ? 512-level : level)];
+            mean+=offsets[step]/factor;
+        }
+        double clippedMean=0.;
+        for(int step=0;step<factor;++step)
+        {
+            offsets[step]=std::clamp(offsets[step]-mean,-double(depth),double(depth));
+            clippedMean+=offsets[step]/factor;
+        }
+        // A constant +0.5 source adds 1/256 cycle on average. The audible
+        // correction must not move the carrier or Sync clock at the boundary.
+        double phase=0.;
+        for(int step=0;step<factor;++step)
+        {
+            EXPECT_NEAR(samples[step],2.*phase/kPhaseScale27-1.,1.e-7);
+            phase+=(depth+.5*(depth+offsets[step]-clippedMean))/factor;
         }
         EXPECT_EQ(osc.getOsc1Phase(),3u<<19);
         EXPECT_EQ(osc.getSyncPhase(),osc.getOsc1Phase());
+    }
+}
+
+TEST(OscillatorRead, SharedModulationPreservesCoreDetuneAndIndividualFmSlews)
+{
+    using namespace synth1x::dsp;
+    const auto bank=generatedBank();
+    for(bool pitch:{false,true})
+    {
+        FilterEnvelope envelope;
+        envelope.configure(4,64,128.f,0,0,false,!pitch);
+        envelope.noteOn();
+        const auto ramp=envelope.modulationRamp();
+        const OscillatorAudioSettings settings{.secondTracksKeyboard=true,.pitchReceiver=true,
+            .pitchEnvelope=pitch,.correctFmPhase=true,.fmEnvelopeDial=pitch ? -1.f : .6f};
+        OscillatorAudioRenderer::ModulationFrame shared;
+        for(int slot=0;slot<3;++slot)
+        {
+            OscillatorSection osc;
+            osc.prepare({48000,64,2});
+            osc.resetPhase(slot*.125f);
+            auto separate=osc;
+            OscillatorAudioInput input{.firstFrequency=375,.secondFrequency=375.f+10.f*slot,.mix=.5f,
+                .glidePitch=2.5f*slot,.fm={slot==2 ? 16384.f : 1048576.f,true}};
+            std::array<float,8> actual{},reference{};
+            OscillatorAudioRenderer::process(osc,settings,input,{},0,&bank,actual.data(),8,&ramp,&shared);
+            OscillatorAudioRenderer::process(separate,settings,input,{},0,&bank,reference.data(),8,&ramp);
+            EXPECT_EQ(actual,reference);
+            EXPECT_EQ(osc.readPhaseWords(),separate.readPhaseWords());
+            EXPECT_EQ(osc.getSyncPhase(),separate.getSyncPhase());
+        }
     }
 }
 
