@@ -139,7 +139,64 @@ TEST(ModulationBehavior, PitchUsesFrameMidpointsAcrossSawResetsAndKeepsTheNative
     }
 }
 
-TEST(ModulationBehavior, PitchRevertsToHeldValuesAfterChangingWaveOrDepth)
+TEST(ModulationBehavior, SquarePitchSwitchesInsideAHeldSpanWhileOsc2FollowsRandomTargets)
+{
+    using namespace synth1x::dsp;
+    using synth1x::LfoDestination;
+    auto settings=sharedSettings();
+    settings.pitchReceiver=true;
+    settings.lfos[0]={true,3,LfoDestination::BothOscillators,109.f/127,1.f,false,true};
+    settings.lfos[1]={true,5,LfoDestination::Oscillator2,1.f,1.f,false,true};
+    LfoHistoryEvent load;
+    load.kind=LfoHistoryEvent::Kind::Load;
+    load.randomAdmitted=true;
+    load.randomControls={{{2,2,127},{1,4,127}}};
+    SharedModulationRuntime native,projected;
+    for(auto* runtime:{&native,&projected})
+    {
+        runtime->applyHistory(load,120);
+        prepare(*runtime,settings);
+    }
+    projected.setOversamplingFactor(8);
+    const auto seed=native.randomState().random.state;
+    bool crossedHeldEdge=false;
+    for(int span=0;span<64;++span)
+    {
+        const auto square=native.clock(0),smooth=native.clock(1);
+        const auto target=native.randomState().targets[1];
+        const int n=native.randomBoundary(64,settings);
+        ASSERT_EQ(projected.randomBoundary(64,settings),n);
+        for(auto* runtime:{&native,&projected})
+        {
+            runtime->beginChunk(0);
+            runtime->renderSpan(0,n,settings);
+        }
+        ASSERT_EQ(projected.block().controls,native.block().controls);
+        ASSERT_EQ(projected.block().controlRemaining,native.block().controlRemaining);
+        ASSERT_EQ(projected.randomState().random.state,native.randomState().random.state);
+        for(int slot:{0,1})
+        {
+            ASSERT_FALSE(native.block().pitchProjected[slot]);
+            ASSERT_EQ(projected.clock(slot).counter,native.clock(slot).counter);
+        }
+        const auto view=synth1x::render::receiverLfos(&projected.block(),0,settings.lfos[0],settings.lfos[1]);
+        for(int i=0;i<n;++i)
+        {
+            const int tick=(square.counter+i)%square.period;
+            const double shared=tick<square.period/2 ? 640. : -640.;
+            const double phase=(smooth.counter+i+.5)/smooth.period;
+            const double second=target.previous+(target.current-target.previous)*phase;
+            const auto pitch=OscillatorAudioRenderer::pitchAt(view,i);
+            ASSERT_EQ(pitch[0],shared);
+            ASSERT_NEAR(pitch[1],shared+second,.0002);
+            crossedHeldEdge|=native.block().controls[0][i]!=shared;
+        }
+    }
+    EXPECT_TRUE(crossedHeldEdge);
+    EXPECT_NE(native.randomState().random.state,seed);
+}
+
+TEST(ModulationBehavior, PitchFollowsTheCurrentWaveAndClearsProjectionAtZeroDepth)
 {
     using namespace synth1x::dsp;
     auto settings=sharedSettings();
@@ -160,12 +217,20 @@ TEST(ModulationBehavior, PitchRevertsToHeldValuesAfterChangingWaveOrDepth)
         if(wave==0)lfo.amount=0.f;
         else runtime.applyHistory({LfoHistoryEvent::Kind::RandomEdit,47,wave-1},120);
         const auto random=runtime.randomState().random.state;
+        const auto target=runtime.randomState().targets[1];
+        const auto clock=runtime.clock(1);
         advance(runtime,settings);
         EXPECT_EQ(runtime.randomState().random.state,random);
         const auto& block=runtime.block();
+        EXPECT_EQ(block.pitchProjected[1],wave!=0);
         const auto view=synth1x::render::receiverLfos(&block,0,settings.lfos[0],lfo);
         for(int i=0;i<64;++i)
-            EXPECT_EQ(OscillatorAudioRenderer::pitchAt(view,i)[1],block.controls[1][i]);
+        {
+            const double cycle=(clock.counter+i+.5)/clock.period;
+            const double expected=wave==5
+                ? target.previous+(target.current-target.previous)*cycle : block.controls[1][i];
+            EXPECT_NEAR(OscillatorAudioRenderer::pitchAt(view,i)[1],expected,.0001);
+        }
     }
 }
 

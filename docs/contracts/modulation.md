@@ -99,11 +99,13 @@ immediately at their waveform boundaries. For smoothed random, interpolate
 the retained targets in the receiver's native direction at internal sample
 times.
 
-For pitch, evaluate sine, triangle and saw at the midpoint of each host
-frame. Preserve the high side of the saw reset and keep square and both
-random waveforms at their native held values. OSC2 can receive both pitch
-routes while OSC1, Stack and Sub follow only the shared route. Keep the
-original depth knots and apply the pitch curve after combining the controls.
+For pitch above 1x, evaluate all six waveforms at the midpoint of each host
+frame. Preserve the high side of the saw reset. Square waves switch at the
+half-period and wrap. Sample-and-hold keeps its value until the next draw.
+Smoothed random interpolates between retained targets. OSC2 can receive
+both pitch routes while OSC1, Stack and Sub follow only the shared route.
+Keep the original depth knots and apply the pitch curve after combining
+the controls.
 
 Use the projected values for [audible interpolation](audio-rendering.md#optional-audio-oversampling).
 Keep the held sine value when the period would wrap the 32-bit phase word.

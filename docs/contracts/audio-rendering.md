@@ -63,10 +63,11 @@ still zero. A saw reset or square edge can therefore sound sharper,
 especially at full depth.
 
 Above 1x, use the [projected pitch LFO](modulation.md#input-coordinates-and-consumption)
-at the midpoint of each host frame to set the phase advance for that frame.
-Use the same LFO pitch for the intermediate oscillator reads. Preserve the native
-control boundaries for FM, glide and envelopes. Removing the held pitch steps
-can make shallow vibrato more pronounced than at 1x.
+at the midpoint of each host frame for all six waveforms. Set the phase
+advance once per frame and use the same LFO pitch for all intermediate
+oscillator reads. Preserve the native control boundaries for FM, glide and
+envelopes. Smoother pitch modulation can make shallow vibrato more
+pronounced than at 1x.
 
 Above 1x, interpolate each core's changing cutoff across the internal samples
 of each host frame. Use the [shared filter LFO projection](modulation.md#input-coordinates-and-consumption)

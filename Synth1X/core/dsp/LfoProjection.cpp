@@ -62,14 +62,13 @@ namespace synth1x::dsp
         constexpr int sineWrap=1 << (32-11);
         const bool wrappedSine=wave==0 && period>sineWrap;
         if(amp && (wrappedSine || period<2 || depth<=0.f))return;
-        const bool heldShape=wave>=3 || wrappedSine;
         const int half=period/2;
         const bool unipolar=filter || amp;
         // Random draws and their direction belong to the native clock. The
         // dispatcher splits the span before the next draw. Read both endpoints
         // once, including retained targets from before a depth edit.
         float randomStart=0.f,randomDelta=0.f;
-        if(!pitch && wave>=4)
+        if(wave>=4)
         {
             const float dial=fractionalDial(control.amount);
             randomStart=random.query(slot,0,period,1,dial).first;
@@ -90,17 +89,27 @@ namespace synth1x::dsp
             return depth*(unipolar ? unit : 2.f*unit-1.f);
         };
 
+        int counter=clock.counter;
+        const auto sample=[&](double tick) {
+            if(wave==3)
+            {
+                if(amp)return counter<half ? 0.f : depth;
+                return counter<half ? depth : (filter ? 0.f : -depth);
+            }
+            if(wave>=4)return randomStart+randomDelta*static_cast<float>(tick/period);
+            return amp ? depth-value(tick) : value(tick);
+        };
+
         if(pitch)
         {
-            if(heldShape)return;
+            if(wrappedSine)return;
             // Estimate the frame's pitch at its midpoint. The oscillator
             // still advances phase once, using that pitch for all substeps.
             sharedBlock.pitchProjected[slot]=true;
             auto* midpoints=sharedBlock.pitchMidpoints[slot].data()+offset;
-            int counter=clock.counter;
             for(int i=0;i<count;++i)
             {
-                midpoints[i]=value(counter+0.5);
+                midpoints[i]=sample(counter+0.5);
                 if(++counter==period)counter=0;
             }
             return;
@@ -133,16 +142,6 @@ namespace synth1x::dsp
         // The ramp advances before each internal sample. Its first step must
         // land on the current tick, including the high side of a saw reset.
         const double step=1.0/oversamplingFactor;
-        int counter=clock.counter;
-        const auto sample=[&](double tick) {
-            if(wave==3)
-            {
-                if(amp)return counter<half ? 0.f : depth;
-                return counter<half ? depth : (filter ? 0.f : -depth);
-            }
-            if(wave>=4)return randomStart+randomDelta*static_cast<float>(tick/period);
-            return amp ? depth-value(tick) : value(tick);
-        };
         float previous=sample((counter==0 && wave<2 ? period : counter)-step);
         for(int i=0;i<count;++i)
         {
